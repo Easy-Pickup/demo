@@ -18,6 +18,7 @@ import urllib.error
 import urllib.parse
 from pathlib import Path
 from http.cookies import SimpleCookie, CookieError
+from ride_store import RideStore
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIServer, WSGIRequestHandler, make_server
 
@@ -239,14 +240,28 @@ DRIVER_COOKIE = 'ep_driver'
 DRIVER_SESSION_SECONDS = 8 * 60 * 60
 
 class Pickup:
-    def __init__(self, admin, clock=None, flight_lookup=None):
+    def __init__(self, admin, clock=None, flight_lookup=None, store=None):
         self.admin = admin.encode()
         self.clock = clock or (lambda: dt.datetime.now(TW))
         self.flight_lookup = flight_lookup or AirportFeed()
         self.lock = threading.RLock()
         self.rides, self.by_hash = {}, {}
         self.driver_sessions = {}
-        self.invite_key = secrets.token_bytes(32)
+        self.store = store
+        self.invite_key = store.invite_key if store else secrets.token_bytes(32)
+        if store:
+            for ident, ride in store.load():
+                ride['expires']=dt.datetime.fromisoformat(ride['expires'])
+                ride['viewer']=bytes.fromhex(ride['viewer']) or None
+                ride['hash']=hashlib.sha256(self.invite_token(ident,ride['invite_version']).encode()).digest()
+                ride.update(latest=None,active=False,stream=None)
+                self.rides[ident]=ride
+                self.by_hash[ride['hash']]=ident
+            self.cleanup(self.now())
+
+    def save_ride(self, ident, ride, **options):
+        if self.store is not None:
+            self.store.save(ident, ride, **options)
 
     def invite_token(self, ident, version):
         mac=hmac.digest(self.invite_key, b'easy-pickup-invite-v1:' + ident.encode() + b':' + version.encode(), 'sha256')
@@ -259,15 +274,18 @@ class Pickup:
         for ident, expires in list(self.driver_sessions.items()):
             if now >= expires:
                 self.driver_sessions.pop(ident,None)
-        for ident, ride in list(self.rides.items()):
-            if now >= ride['expires'] or ride['ended']:
-                self.by_hash.pop(ride['hash'], None)
-                self.rides.pop(ident, None)
-            else:
-                if ride['latest'] and (now - ride['latest']['received']).total_seconds() >= 45:
-                    ride['latest'] = None
-                if ride.get('passenger_point') and (now - ride['passenger_point']['received']).total_seconds() >= 120:
-                    ride['passenger_point'] = None
+        for ride in self.rides.values():
+            if now >= ride['expires']:
+                # Expired links and location are not itinerary deletions.
+                self.by_hash.pop(ride['hash'],None)
+                ride.update(active=False,latest=None,stream=None,passenger_point=None)
+                ride.pop('meeting',None)
+                ride.pop('progress',None)
+                continue
+            if ride['latest'] and (now - ride['latest']['received']).total_seconds() >= 45:
+                ride['latest'] = None
+            if ride.get('passenger_point') and (now - ride['passenger_point']['received']).total_seconds() >= 120:
+                ride['passenger_point'] = None
 
     def is_admin(self, key):
         return hmac.compare_digest(key.encode(), self.admin) if len(key) < 200 else False
@@ -328,7 +346,9 @@ class Pickup:
                             return 409, {'error':'請用原瀏覽器開啟，或聯絡司機。'}, None
                     else:
                         ticket = secrets.token_urlsafe(32)
-                        ride['viewer'] = hashlib.sha256(ticket.encode()).digest()
+                        candidate=dict(ride,viewer=hashlib.sha256(ticket.encode()).digest())
+                        self.save_ride(self.by_hash[hashed],candidate)
+                        ride['viewer']=candidate['viewer']
                         secure = env.get('wsgi.url_scheme') == 'https' or os.getenv('PICKUP_SECURE_COOKIES') == '1'
                         age = int((ride['expires'] - now).total_seconds())
                         env['ep.set_cookie'] = (f'{cookie_name}={ticket}; Path=/api/passenger; Max-Age={age}; HttpOnly; SameSite=Strict'
@@ -428,7 +448,8 @@ class Pickup:
         if path == '/api/driver/rides' and method == 'GET':
             with self.lock:
                 self.cleanup(now)
-                return 200, {'rides':[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'])
+                return 200, {'persistent':self.store is not None,'rides':[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'],
+                                             dispatch_time=r['dispatch_time'],link_expired=now >= r['expires'])
                                       for i,r in self.rides.items()]}, None
         if path == '/api/driver/rides' and method == 'POST':
             date = data.get('day')
@@ -455,20 +476,26 @@ class Pickup:
             phone=phone.strip().replace(' ','').replace('-','')
             if plate and not re.fullmatch(r'[A-Z0-9-]{2,12}',plate) or phone and not re.fullmatch(r'\+?[0-9]{8,15}',phone):
                 return 400, {'error':'請核對車牌和聯絡電話'}, None
+            dispatch_time=data.get('dispatch_time','')
+            if not isinstance(dispatch_time,str) or (dispatch_time and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',dispatch_time)):
+                return 400, {'error':'請核對行程時間'},None
             with self.lock:
                 self.cleanup(now)
-                if len(self.rides) >= 30:
-                    return 409, {'error':'暫存行程已滿，請結束不再使用的行程'},None
+                if sum(now < r['expires'] for r in self.rides.values()) >= 30:
+                    return 409, {'error':'未到期行程已滿，請結束不再使用的行程'},None
                 ident = secrets.token_urlsafe(12)
                 version=secrets.token_urlsafe(16)
                 passenger = self.invite_token(ident,version)
                 hashed = hashlib.sha256(passenger.encode()).digest()
                 expires = dt.datetime.combine(day+dt.timedelta(days=1),dt.time.min,tzinfo=TW)
-                self.rides[ident] = dict(day=date,flight=f,kind=kind,hash=hashed,expires=expires,latest=None,active=False,ended=False,stream=None,viewer=None)
-                self.rides[ident]['invite_version']=version
-                self.rides[ident]['vehicle'] = dict(plate=plate,phone=phone)
+                ride=dict(day=date,flight=f,kind=kind,hash=hashed,expires=expires,latest=None,active=False,
+                          stream=None,viewer=None,invite_version=version,vehicle=dict(plate=plate,phone=phone),
+                          dispatch_time=dispatch_time)
+                self.save_ride(ident,ride,create=True)
+                self.rides[ident]=ride
                 self.by_hash[hashed] = ident
-                return 201, {'id':ident,'day':date,'flight':f,'kind':kind,'passenger':passenger,'expires':expires.isoformat(),'vehicle':self.rides[ident]['vehicle']},None
+                return 201, {'id':ident,'day':date,'flight':f,'kind':kind,'passenger':passenger,
+                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time},None
         lm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/link',path)
         if lm and method == 'GET':
             ident=lm.group(1)
@@ -476,6 +503,7 @@ class Pickup:
                 self.cleanup(now)
                 ride=self.rides.get(ident)
                 if not ride:return 404, notfound, None
+                if now>=ride['expires']:return 409, {'error':'乘客連結已到期'},None
                 return 200, {'passenger':self.invite_token(ident,ride['invite_version']),
                              'vehicle':ride.get('vehicle',{})}, None
         pm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/passenger-point',path)
@@ -508,22 +536,26 @@ class Pickup:
             if not ride:
                 return 404, notfound, None
             if command == 'renew':
+                if now>=ride['expires']:return 409, {'error':'乘客連結已到期'},None
+                version=secrets.token_urlsafe(16)
+                passenger=self.invite_token(ident,version)
+                new_hash=hashlib.sha256(passenger.encode()).digest()
+                candidate=dict(ride,invite_version=version,hash=new_hash,viewer=None)
+                self.save_ride(ident,candidate)
                 self.by_hash.pop(ride['hash'],None)
-                ride['invite_version']=secrets.token_urlsafe(16)
-                passenger = self.invite_token(ident,ride['invite_version'])
-                ride['hash'] = hashlib.sha256(passenger.encode()).digest()
-                ride['viewer'] = None
+                ride.update(candidate)
                 ride.pop('meeting',None)
                 ride.pop('progress',None)
-                ride['passenger_point'] = None
-                self.by_hash[ride['hash']] = ident
-                ride['active'],ride['latest'] = False,None
+                ride.update(passenger_point=None,active=False,latest=None,stream=None)
+                self.by_hash[new_hash]=ident
                 return 200, {'passenger':passenger,'vehicle':ride.get('vehicle',{})}, None
-            if command == 'pause' or command == 'end':
-                ride['active'],ride['latest'] = False,None
-                if command == 'end':
-                    ride['ended'] = True
-                    self.cleanup(now)
+            if command == 'end':
+                if self.store is not None:self.store.delete(ident)
+                self.by_hash.pop(ride['hash'],None)
+                del self.rides[ident]
+                return 200, {'sharing':False},None
+            if command == 'pause':
+                ride.update(active=False,latest=None,stream=None)
                 return 200, {'sharing':False},None
             if ride['day'] != now.date().isoformat():
                 return 409, {'error':'到行程當天才能分享位置'},None
@@ -565,7 +597,10 @@ def create_app():
     key = os.environ.get('PICKUP_ADMIN_KEY','')
     if len(key) < 24:
         raise RuntimeError('PICKUP_ADMIN_KEY must be a random secret of at least 24 characters')
-    return Pickup(key)
+    dsn=os.getenv('PICKUP_DATABASE_URL','').strip()
+    path=os.getenv('PICKUP_DB_PATH','').strip()
+    store=RideStore(dsn=dsn or None,path=path or None) if dsn or path else None
+    return Pickup(key,store=store)
 
 class LocalServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True

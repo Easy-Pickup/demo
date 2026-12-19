@@ -1,0 +1,61 @@
+"""Driver order records only. Do not store GPS, passenger messages, or driver sessions."""
+import json
+import secrets
+import sqlite3
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+
+class RideStore:
+    def __init__(self, *, path=None, dsn=None):
+        if bool(path) == bool(dsn):
+            raise ValueError('Configure exactly one ride store')
+        if path:
+            path=Path(path).expanduser().resolve()
+            if not path.exists():
+                try:
+                    with path.open('xb'):
+                        pass
+                    path.chmod(0o600)
+                except FileExistsError:
+                    pass
+            self.connect=lambda:sqlite3.connect(path, timeout=8)
+            self.mark='?'
+        else:
+            import psycopg
+            self.connect=lambda:psycopg.connect(dsn, connect_timeout=8)
+            self.mark='%s'
+        with self.db() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS ep_trip_record (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS ep_trip_setting (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute(f"INSERT INTO ep_trip_setting VALUES ('invite', {self.mark}) ON CONFLICT (id) DO NOTHING",
+                       (secrets.token_hex(32),))
+            self.invite_key=bytes.fromhex(db.execute("SELECT body FROM ep_trip_setting WHERE id = 'invite'").fetchone()[0])
+
+    @contextmanager
+    def db(self):
+        with closing(self.connect()) as connection:
+            with connection:
+                yield connection
+
+    def load(self):
+        with self.db() as db:
+            return [(i,json.loads(body)) for i,body in db.execute('SELECT id, body FROM ep_trip_record ORDER BY id')]
+
+    def save(self, ident, ride, *, create=False):
+        record={key:ride[key] for key in ('day','flight','kind','vehicle','invite_version','dispatch_time')}
+        record['expires']=ride['expires'].isoformat()
+        record['viewer']=ride['viewer'].hex() if ride['viewer'] else ''
+        body=json.dumps(record, ensure_ascii=False)
+        m=self.mark
+        with self.db() as db:
+            if create:
+                db.execute(f'INSERT INTO ep_trip_record VALUES ({m}, {m})', (ident,body))
+            else:
+                updated=db.execute(f'UPDATE ep_trip_record SET body = {m} WHERE id = {m}', (body,ident))
+                if updated.rowcount!=1:
+                    raise RuntimeError('Ride is no longer stored')
+
+    def delete(self, ident):
+        with self.db() as db:
+            db.execute(f'DELETE FROM ep_trip_record WHERE id = {self.mark}', (ident,))

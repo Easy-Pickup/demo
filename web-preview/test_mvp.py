@@ -234,6 +234,42 @@ class HTTP(unittest.TestCase):
         a['passenger']=renewed['passenger'];new=self.claim(a)
         self.assertFalse(self.req('/api/passenger',a['passenger'],cookie=new)[1]['sharing'])
 
+    def test_persisted_ride_survives_logout_real_app_restart_and_midnight(self):
+        import tempfile
+        from pathlib import Path
+        from ride_store import RideStore
+        def restart(store):
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,lambda f,d:{'state':'unavailable'},store=store))
+
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/'rides.sqlite3'
+            restart(RideStore(path=path))
+            status,a,_=self.req('/api/driver/rides',KEY,dict(day=TODAY,flight='KE2021',dispatch_time='21:25'))
+            self.assertEqual(status,201)
+            ca=self.claim(a)
+            self.assertEqual(self.driver(a,'start')[0],200)
+            self.assertEqual(self.req('/api/passenger/point',a['passenger'],dict(lat=25,lon=121,accuracy=10),ca)[0],200)
+            _,_,cookie=self.req('/api/driver/session',data={'password':KEY})
+            cookie=cookie.split(';')[0]
+            self.assertEqual(self.req('/api/driver/logout',data={},cookie=cookie)[0],200)
+            self.assertEqual(self.req('/api/driver/rides',cookie=cookie)[0],401)
+            self.assertEqual(self.req('/api/driver/rides',KEY)[1]['rides'][0]['id'],a['id'])
+            restart(RideStore(path=path))
+            state=self.req('/api/passenger/state',a['passenger'],cookie=ca)
+            self.assertEqual(state[0],200)
+            self.assertIsNone(state[1]['location'])
+            self.assertFalse(state[1]['passenger_shared'])
+            self.clock+=dt.timedelta(days=1)
+            self.assertEqual(self.req('/api/passenger/state',a['passenger'],cookie=ca)[0],404)
+            lst=self.req('/api/driver/rides',KEY)[1]
+            self.assertTrue(lst['persistent'])
+            self.assertEqual(lst['rides'][0]['dispatch_time'],'21:25')
+            self.assertTrue(lst['rides'][0]['link_expired'])
+            self.assertEqual(self.driver(a,'renew')[0],409)
+            self.assertEqual(self.driver(a,'end')[0],200)
+            restart(RideStore(path=path))
+            self.assertEqual(self.req('/api/driver/rides',KEY)[1]['rides'],[])
+
     def test_old_stream_is_not_accepted_after_restart(self):
         a=self.book()
         _,old,_=self.driver(a,'start');self.driver(a,'pause')
