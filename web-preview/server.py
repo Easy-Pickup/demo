@@ -340,6 +340,22 @@ class AirportFeed:
 DRIVER_COOKIE = 'ep_driver'
 DRIVER_SESSION_SECONDS = 8 * 60 * 60
 
+# Only these structured dispatch fields are eligible for driver sync.
+def dispatch_fields(data):
+    limits={'recipient':16,'pickup':120,'dropoff':120,'note':300}
+    if not isinstance(data,dict) or data.keys()-limits.keys():
+        return None
+    fields={}
+    for key,value in data.items():
+        if not isinstance(value,str) or len(value)>limits[key]:
+            return None
+        value=value.strip()
+        if key=='recipient' and value and not re.fullmatch(r'\+?[0-9]{8,15}',value):
+            return None
+        fields[key]=value
+    return fields
+
+
 class Pickup:
     def __init__(self, admin, clock=None, flight_lookup=None, store=None, departure_lookup=None):
         self.admin = admin.encode()
@@ -618,6 +634,9 @@ class Pickup:
             dispatch_time=data.get('dispatch_time','')
             if not isinstance(dispatch_time,str) or (dispatch_time and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',dispatch_time)):
                 return 400, {'error':'請核對行程時間'},None
+            details=dispatch_fields(data.get('details',{}))
+            if details is None:
+                return 400, {'error':'請核對派單明細'},None
             with self.lock:
                 self.cleanup(now)
                 if sum(now < r['expires'] for r in self.rides.values()) >= 30:
@@ -629,12 +648,38 @@ class Pickup:
                 expires = dt.datetime.combine(day+dt.timedelta(days=1),dt.time.min,tzinfo=TW)
                 ride=dict(day=date,flight=f,kind=kind,hash=hashed,expires=expires,latest=None,active=False,
                           stream=None,viewer=None,invite_version=version,vehicle=dict(plate=plate,phone=phone),
-                          dispatch_time=dispatch_time,flight_day=flight_day)
+                          dispatch_time=dispatch_time,flight_day=flight_day,details=details)
                 self.save_ride(ident,ride,create=True)
                 self.rides[ident]=ride
                 self.by_hash[hashed] = ident
                 return 201, {'id':ident,'day':date,'flight':f,'kind':kind,'passenger':passenger,
-                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day},None
+                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':details},None
+        dm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/details',path)
+        if dm:
+            ident=dm.group(1)
+            with self.lock:
+                ride=self.rides.get(ident)
+                if ride is None:
+                    return 404, notfound, None
+                saved=ride.get('details',{})
+                if method=='GET':
+                    return 200, {'details':saved,'dispatch_time':ride['dispatch_time']},None
+                patch=dispatch_fields(data.get('details',{}))
+                mode=data.get('mode','edit')
+                time=data.get('dispatch_time','')
+                if (patch is None or mode not in ('edit','fill') or
+                    not isinstance(time,str) or
+                    (time and (mode!='fill' or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',time)))):
+                    return 400, {'error':'請核對派單明細'},None
+                if mode=='fill':
+                    # Legacy phone may have stale values. Never replace any
+                    # value already saved, including a deliberately cleared field.
+                    patch={k:v for k,v in patch.items() if v and k not in saved}
+                details={**saved,**patch}
+                candidate=dict(ride,details=details,dispatch_time=ride['dispatch_time'] or time)
+                self.save_ride(ident,candidate)
+                ride.update(candidate)
+                return 200, {'details':details,'dispatch_time':ride['dispatch_time']},None
         lm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/link',path)
         if lm and method == 'GET':
             ident=lm.group(1)

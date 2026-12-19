@@ -408,6 +408,63 @@ class HTTP(unittest.TestCase):
             restart(RideStore(path=path))
             self.assertEqual(self.req('/api/driver/rides',KEY)[1]['rides'],[])
 
+    def test_dispatch_details_sync_and_passenger_isolation(self):
+        def driver_login():
+            return self.req('/api/driver/session',data={'password':KEY})[2].split(';')[0]
+        phone_a,phone_b=driver_login(),driver_login()
+        d=dict(pickup='測試上車點',dropoff='測試下車點',recipient='0900000001',note='測試備註')
+        status,r,_=self.req('/api/driver/rides',data=dict(day=TODAY,flight='KE2021',details=d),cookie=phone_a)
+        self.assertEqual(status,201)
+        path='/api/driver/rides/'+r['id']+'/details'
+        self.assertEqual(self.req(path,cookie=phone_b)[1]['details'],d)
+        self.assertNotIn('details',self.req('/api/driver/rides',cookie=phone_b)[1]['rides'][0])
+        passenger=self.claim(r)
+        for url in ('/api/passenger','/api/passenger/state'):
+            status,state,_=self.req(url,r['passenger'],cookie=passenger)
+            self.assertEqual(status,200)
+            self.assertNotIn('details',state)
+            for value in d.values():
+                self.assertNotIn(value,json.dumps(state,ensure_ascii=False))
+        for data in (None,{'details':{'note':'testing'}}):
+            self.assertEqual(self.req(path,r['passenger'],data,cookie=passenger)[0],401)
+            self.assertEqual(self.req(path,data=data)[0],401)
+        self.assertEqual(self.req(path,data={'details':{'rawOrder':'must stay local'}},cookie=phone_a)[0],400)
+        self.assertEqual(self.req(path,data={'details':{'recipient':'bad'}},cookie=phone_a)[0],400)
+        self.assertEqual(self.req(path,data={'details':{'dropoff':'新版地址'}},cookie=phone_a)[0],200)
+        self.assertEqual(self.req(path,data={'details':{'recipient':''}},cookie=phone_b)[0],200)
+        self.assertEqual(self.req(path,data={'mode':'fill','details':d},cookie=phone_a)[1]['details'],
+                         dict(d,dropoff='新版地址',recipient=''))
+
+    def test_legacy_dispatch_backfill_survives_restart_and_end_deletes_details(self):
+        import tempfile
+        import sqlite3
+        from pathlib import Path
+        from ride_store import RideStore
+
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/'rides.sqlite3'
+            def restart():
+                self.srv.set_app(Pickup(KEY,lambda:self.clock,store=RideStore(path=path)))
+            restart()
+            ride=self.book()
+            api='/api/driver/rides/'+ride['id']+'/details'
+            with sqlite3.connect(path) as db:
+                body=json.loads(db.execute('SELECT body FROM ep_trip_record').fetchone()[0])
+                body.pop('details')
+                db.execute('UPDATE ep_trip_record SET body=?',(json.dumps(body),))
+            restart()
+            self.assertEqual(self.req(api,KEY)[1]['details'],{})
+            self.assertEqual(self.req(api,KEY,{'mode':'fill','details':{'pickup':'原手機地址'},
+                                               'dispatch_time':'09:30'})[:2],
+                             (200,{'details':{'pickup':'原手機地址'},'dispatch_time':'09:30'}))
+            old_invite=self.claim(ride)
+            restart()
+            self.assertEqual(self.req(api,KEY)[1]['details'],{'pickup':'原手機地址'})
+            self.assertEqual(self.req('/api/passenger/state',ride['passenger'],cookie=old_invite)[0],200)
+            self.assertEqual(self.driver(ride,'end')[0],200)
+            restart()
+            self.assertEqual(self.req(api,KEY)[0],404)
+
     def test_old_stream_is_not_accepted_after_restart(self):
         a=self.book()
         _,old,_=self.driver(a,'start');self.driver(a,'pause')

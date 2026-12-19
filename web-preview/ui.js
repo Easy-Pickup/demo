@@ -398,6 +398,7 @@ if (document.body.dataset.role === 'passenger') {
   const dispatchTimes = new Map(), dispatchNotes = new Map(), recipients = new Map();
   const recipientKey=id=>'ep-recipient-'+id;
   function recipientOf(id){
+    if(current?.id===id&&Object.hasOwn(current.details||{},'recipient'))return current.details.recipient;
     try{return normalizeRecipient(recipients.get(id)||sessionStorage.getItem(recipientKey(id)));}catch{return normalizeRecipient(recipients.get(id));}
   }
   function saveRecipient(id,number){
@@ -419,13 +420,14 @@ if (document.body.dataset.role === 'passenger') {
     link.setAttribute('aria-disabled',String(!valid));
     if(valid)link.href='sms:'+saved;else link.removeAttribute('href');
   };
-  $('recipient-form').onsubmit=e=>{
+  $('recipient-form').onsubmit=async e=>{
     e.preventDefault();
     if(!current)return;
     const raw=$('recipient').value.trim(), number=normalizeRecipient(raw);
     if(raw&&!number){tell('feedback','請核對收件號碼。');return;}
-    saveRecipient(current.id,number);paintRecipient(current.id);
-    tell('feedback',number?'已儲存':'已清除');
+    const r=current;
+    if(isLocal(r)){saveRecipient(r.id,number);paintRecipient(r.id);return;}
+    if(await writeDetails(r,{recipient:number})&&current===r)paintRecipient(r.id);
   };
   const departures=new Map(), addresses=new Map();
   const isLocal=r=>departures.has(r.id);
@@ -451,7 +453,7 @@ if (document.body.dataset.role === 'passenger') {
     try{return addresses.get(id)||JSON.parse(sessionStorage.getItem(addressKey(id))||'{}')||{};}catch{return addresses.get(id)||{};}
   }
   function paintRoute(r) {
-    const saved=addressesOf(r.id);
+    const saved={...addressesOf(r.id),...(r.details||{})};
     $('route-pickup').value=saved.pickup||'';
     $('route-dropoff').value=saved.dropoff||'';
     const link=$('route-link');
@@ -460,13 +462,87 @@ if (document.body.dataset.role === 'passenger') {
     link.hidden=!address;
     if(address)link.href=directionsUrl(address);else link.removeAttribute('href');
   }
-  $('route-form').onsubmit=e=>{
+  $('route-form').onsubmit=async e=>{
     e.preventDefault();if(!current)return;
-    saveAddress(current.id,$('route-pickup').value,$('route-dropoff').value);
-    paintRoute(current);tell('feedback','已儲存');
+    const r=current, patch={pickup:$('route-pickup').value.trim(),dropoff:$('route-dropoff').value.trim()};
+    if(isLocal(r)){saveAddress(r.id,patch.pickup,patch.dropoff);paintRoute(r);return;}
+    if(await writeDetails(r,patch)&&current===r)paintRoute(r);
   };
   $('route-pickup').oninput=$('route-dropoff').oninput=()=>{
     $('route-link').hidden=true;$('route-link').removeAttribute('href');
+  };
+  function oldDetails(r) {
+    // Old per-device storage is only a source for the explicit import.
+    const {pickup='',dropoff=''}=addressesOf(r.id);
+    let recipient=recipients.get(r.id)||'', time=dispatchTimes.get(r.id)||'';
+    try{
+      recipient=recipient||sessionStorage.getItem(recipientKey(r.id))||'';
+      time=time||sessionStorage.getItem('ep-dispatch-time-'+r.id)||'';
+    }catch{}
+    return {details:{pickup,dropoff,recipient:normalizeRecipient(recipient)},dispatch_time:time};
+  }
+  function syncStatus(message=''){
+    $('dispatch-sync-status').hidden=!message;tell('dispatch-sync-status',message);
+  }
+  function paintDetailControls(r){
+    const local=isLocal(r), draft=oldDetails(r);
+    const busy=Boolean(r.detailsBusy);
+    $('dispatch-sync').hidden=local||!r.detailsReady||!((!r.dispatch_time&&draft.dispatch_time)||
+      Object.entries(draft.details).some(([k,v])=>v&&!Object.hasOwn(r.details||{},k)));
+    $('dispatch-sync').disabled=busy;
+    for(const id of ['route-pickup','route-dropoff','recipient','dispatch-memo']){
+      $(id).disabled=local?id==='dispatch-memo':busy||!r.detailsReady;
+    }
+  }
+  function paintDetails(r){
+    paintRecipient(r.id);paintRoute(r);
+    $('dispatch-memo').value=r.details?.note||'';
+    paintDetailControls(r);
+  }
+  function applyDetails(r, result, oldTime=r.dispatch_time){
+    r.details=result.details||{};r.detailsReady=true;
+    r.dispatch_time=result.dispatch_time??r.dispatch_time;
+    if(current===r&&oldTime!==r.dispatch_time){
+      tell('dispatch-time-display',r.dispatch_time?timeLabel(r.kind==='departure')+'：'+r.dispatch_time:'');
+      paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind,r.flight_time);
+      paintShare(r,token);
+    }
+  }
+  async function readDetails(r){
+    if(isLocal(r)||r.detailsBusy)return;
+    r.detailsBusy=true;paintDetailControls(r);
+    try{
+      const result=await api('/api/driver/rides/'+r.id+'/details',null);
+      if(current!==r)return;
+      applyDetails(r,result);paintDetails(r);syncStatus();
+    }catch{
+      if(current===r)syncStatus('明細暫時讀不到。回行程清單再開一次。');
+    }finally{
+      r.detailsBusy=false;if(current===r)paintDetailControls(r);
+    }
+  }
+  async function writeDetails(r,details,extra={}){
+    if(r.detailsBusy||!r.detailsReady||isLocal(r))return false;
+    r.detailsBusy=true;paintDetailControls(r);
+    try{
+      const result=await command('details',{details,...extra},r.id);
+      applyDetails(r,result);
+      if(current===r)syncStatus(extra.mode==='fill'?'已同步這筆行程':'已儲存');
+      return true;
+    }catch{
+      if(current===r)syncStatus('未確認儲存，請重試。');
+      return false;
+    }finally{
+      r.detailsBusy=false;if(current===r)paintDetailControls(r);
+    }
+  }
+  $('dispatch-memo-form').onsubmit=async e=>{
+    e.preventDefault();const r=current;if(!r)return;
+    if(await writeDetails(r,{note:$('dispatch-memo').value.trim()})&&current===r)$('dispatch-memo').value=r.details.note||'';
+  };
+  $('dispatch-sync').onclick=async()=>{
+    const r=current;if(!r)return;const old=oldDetails(r);
+    if(await writeDetails(r,old.details,{mode:'fill',dispatch_time:old.dispatch_time})&&current===r)paintDetails(r);
   };
   function timeLabel(departure){return departure?'上車時間':'預計班機到達時間';}
   $('ride-kind').onchange=()=>{
@@ -530,6 +606,7 @@ if (document.body.dataset.role === 'passenger') {
       const option=document.createElement('option');option.value=number;return option;
     }));
     $('recipient-draft').value=numbers.length===1?numbers[0]:'';
+    $('dispatch-memo-draft').value='';
     $('book').hidden=false;
     dispatchStatus(numbers.length>1?'請選聯絡電話。':'');
     $('day').focus();
@@ -645,7 +722,7 @@ if (document.body.dataset.role === 'passenger') {
   $('overview-tab').onclick=()=>{setTab(null);refresh().catch(feedback);};
   function openRide(r){
     if(current?.id===r.id&&Boolean(current.link_expired)!==Boolean(r.link_expired)){stopWatch();show(r);return;}
-    if(current?.id===r.id){setTab(r.id);if(!isLocal(r)&&!r.link_expired&&renewingId!==r.id)recoverShare(r.id);return;}
+    if(current?.id===r.id){setTab(r.id);readDetails(current);if(!isLocal(r)&&!r.link_expired&&renewingId!==r.id)recoverShare(r.id);return;}
     if(watch!==null){tell('feedback','先暫停位置分享。');return;}
     show(r);
   }
@@ -753,7 +830,7 @@ if (document.body.dataset.role === 'passenger') {
     }catch(error){feedback(error);}
   };
   function show(r, passenger='') {
-    linkRevision++;current=r;token=passenger;setTab(r.id);paintRecipient(r.id);paintRoute(r);
+    linkRevision++;current=r;token=passenger;setTab(r.id);r.detailsReady=Boolean(r.details);paintDetails(r);syncStatus();
     const departure=r.kind==='departure';
     $('arrival-flight').hidden=true;
     $('arrival-progress').hidden=true;drawRiderUpdates(riderUpdates(r.id));
@@ -779,6 +856,7 @@ if (document.body.dataset.role === 'passenger') {
     clearTimeout(flightTimer);$('driver-flight-times').replaceChildren();$('allow-map').checked=false;tell('driver-flight','');if(!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
     tell('gps',r.active?'分享中，可重新開始。':'');
     smsStatus();paintShare(r,token);
+    if(!local&&!r.detailsReady)readDetails(r);
     if(!token&&!local&&!r.link_expired)recoverShare(r.id);
   }
   function paintShare(r,invite){
@@ -887,14 +965,17 @@ if (document.body.dataset.role === 'passenger') {
       const departure=$('ride-kind').value==='departure', day=$('day').value, flight=$('flight').value.trim().toUpperCase();
       if(departure&&(day!==today&&day!==tomorrow)){tell('feedback','上車日限今天或明天。');return;}
       if(departure&&(!time||!/^([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])\d{1,4}[A-Z]?$/.test(flight))){tell('feedback','請核對時間與航班。');return;}
-      const r=await api('/api/driver/rides',null,{day,flight,kind:departure?'departure':'arrival',dispatch_time:time,flight_day:departure?$('flight-day').value:day,...v});
-      saveAddress(r.id,$('pickup-draft').value,$('dropoff-draft').value);
+      const details={
+        pickup:$('pickup-draft').value.trim(),dropoff:$('dropoff-draft').value.trim(),
+        recipient,note:$('dispatch-memo-draft').value.trim()
+      };
+      const r=await api('/api/driver/rides',null,{day,flight,details,kind:departure?'departure':'arrival',dispatch_time:time,flight_day:departure?$('flight-day').value:day,...v});
       $('pickup-draft').value='';$('dropoff-draft').value='';
       if(time){
         dispatchTimes.set(r.id,time);
         try{sessionStorage.setItem('ep-dispatch-time-'+r.id,time);}catch{}
       }
-      saveDispatchNote(r.id,note);saveRecipient(r.id,recipient);
+      saveDispatchNote(r.id,note);
       $('recipient-draft').value='';$('recipient-options').replaceChildren();
       $('dispatch-text').value='';hideDraft();
       $('ride-time').value='';
@@ -909,7 +990,8 @@ if (document.body.dataset.role === 'passenger') {
     const button=$('enable-link');button.disabled=true;
     try{
       const vehicle={plate:$('plate').value.trim(),phone:$('phone').value.trim()};
-      const next=await api('/api/driver/rides',null,{day:old.day,flight:old.flight,kind:'departure',dispatch_time:dispatchTimes.get(old.id)||sessionStorage.getItem('ep-dispatch-time-'+old.id)||'',...vehicle});
+      const legacy=oldDetails(old);
+      const next=await api('/api/driver/rides',null,{day:old.day,flight:old.flight,kind:'departure',...legacy,...vehicle});
       for(const prefix of ['ep-dispatch-time-','ep-dispatch-note-','ep-recipient-','ep-address-']){
         try{const value=sessionStorage.getItem(prefix+old.id);if(value!==null)sessionStorage.setItem(prefix+next.id,value);sessionStorage.removeItem(prefix+old.id);}catch{}
       }
