@@ -237,7 +237,7 @@ class HTTP(unittest.TestCase):
         self.assertIn(b'id="driver"', help_page)
         self.assertNotIn(b'<script', help_page)
         for path, section in (('/', 'driver'), ('/p', 'passenger')):
-            self.assertIn(f'href="/help#{section}" target="_blank" rel="noopener noreferrer"'.encode(), self.req(path)[1])
+            self.assertIn(f'href="/help#{section}" target="_blank" rel="noopener noreferrer">使用說明</a>'.encode(), self.req(path)[1])
 
 class AirportCSV(unittest.TestCase):
     def test_airport_day_and_flight_are_all_required(self):

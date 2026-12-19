@@ -67,3 +67,29 @@ h1{margin:5px 0 0;font-size:clamp(1.55rem,6vw,2.1rem)}
 .help-card h3{margin:12px 0 3px;font-size:1rem}
 .help-card p{margin:0 0 12px}
 @media (max-width:370px){main{padding:14px 10px 30px}.card{padding:12px 11px}}
+
+#trip-note{padding:10px 12px;margin:8px 0 12px;border:1px solid #dfebea;border-radius:10px}
+.dispatch-original{white-space:pre-wrap;overflow-wrap:anywhere;margin:.4rem 0}
+#dispatch-review{margin-bottom:12px}
+
+/* One column of tasks. Keep details off the initial view. */
+:root{background:#f7f8f8;color:#172929}
+main{max-width:34rem;padding-top:18px}
+.card{border-radius:12px;padding:14px}
+.row-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.row-heading h2{margin:0}
+.row-heading button,.back{width:auto}
+.back{margin-bottom:12px}
+.trip-list{display:grid;gap:6px}
+.trip-list button{text-align:left;background:#f0f5f4;color:#123e39}
+.entry-section{margin-top:12px;padding-top:10px;border-top:1px solid #dfebea}
+#book>.entry-section{border:0;padding-top:0}
+#book details{margin:10px 0}
+#trip-empty{margin-bottom:0;color:#476460}
+.trip-identity{font-weight:750;margin:0 0 4px}
+#meeting-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 7px;align-items:end}
+#meeting-form label,#meeting-readback{grid-column:1/-1}
+#meeting-form input{margin:0}
+#meeting-send{width:auto}
+#progress-driver:empty,#meeting-driver:empty,#passenger-point:empty,#gps:empty,#position:empty{display:none}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
