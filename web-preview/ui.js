@@ -673,10 +673,16 @@ if (document.body.dataset.role === 'passenger') {
       const f=await api('/api/driver/rides/'+id+'/flight',null);
       if(current?.id!==id||revision!==flightRevision)return;
       paintDriverTerminal(f.state==='available'?f.terminal:'');
-      $('arrival-flight').hidden=f.state!=='available'||!paintFlight(f,'driver-flight','driver-flight-times',current.kind);
+      $('arrival-flight').hidden=false;
+      paintFlight(f,'driver-flight','driver-flight-times',current.kind);
+      if(f.state!=='available'){
+        tell('driver-flight',({refreshing:'正在查詢桃機',unavailable:'暫時讀不到桃機資料',not_found:'桃機沒有符合這個日期和方向的航班',ambiguous:'桃機有多筆符合，請核對看板'})[f.state]||'暫時讀不到桃機資料');
+      }else if(!terminalLabel(f.terminal)){
+        tell('driver-flight',[f.remark,'桃機未提供可辨識的航廈'].filter(Boolean).join('　'));
+      }
     } catch {
       if(current?.id!==id||revision!==flightRevision)return;
-      $('arrival-flight').hidden=true;paintDriverTerminal('');
+      $('arrival-flight').hidden=false;paintDriverTerminal('');$('driver-flight-times').replaceChildren();tell('driver-flight','暫時讀不到桃機資料');
     }
     flightTimer=setTimeout(()=>driverFlight(id),15000);
   };
@@ -703,7 +709,7 @@ if (document.body.dataset.role === 'passenger') {
     $('edit-flight-day').hidden=!departure||local||r.link_expired;
     $('edit-flight-day').open=departure&&!r.flight_day&&!local&&!r.link_expired;
     $('flight-day-value').value=r.flight_day||r.day;
-    $('driver-airport-board').href=departure?'https://web.taoyuan-airport.com/flight_timetable':'https://web.taoyuan-airport.com/flight_arrival';
+    $('driver-airport-board').href=departure?'https://www.taoyuan-airport.com/flight_depart':'https://www.taoyuan-airport.com/flight_arrival';
     paintDriverTerminal(r.terminal);
     $('link-expired').hidden=!r.link_expired;
     $('enable-link').hidden=!local||r.link_expired;

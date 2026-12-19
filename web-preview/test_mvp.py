@@ -483,6 +483,16 @@ class AirportCSV(unittest.TestCase):
         self.assertEqual(choose_flight([ROWS[0],dict(ROWS[0],DepartureAirportID='NRT')],'JX714',TODAY)['state'],'ambiguous')
         self.assertEqual(choose_flight([dict(ROWS[0],FlightNumber='714A')],'JX714A',TODAY)['state'],'available')
 
+    def test_flight_number_padding_matches_without_weakening_date_direction_or_suffix(self):
+        r=dict(ROWS[0],AirlineID='BR',FlightNumber='88',DepartureAirportID='CDG')
+        self.assertEqual(choose_flight([r],'BR088',TODAY)['other_end'],'CDG')
+        self.assertEqual(choose_flight([dict(r,FlightNumber='BR0088')],'BR88',TODAY)['state'],'available')
+        self.assertEqual(choose_flight([r],'BR088A',TODAY)['state'],'not_found')
+        self.assertEqual(choose_flight([r],'BR88','2026-12-20')['state'],'not_found')
+        self.assertEqual(choose_flight([r],'BR88',TODAY,kind='departure')['state'],'not_found')
+        dup=dict(r,FlightNumber='0088',DepartureAirportID='NRT')
+        self.assertEqual(choose_flight([r,dup],'BR088',TODAY)['state'],'ambiguous')
+
     def test_official_csv_units_and_cache(self):
         fixture=('航廈,方向,航空公司代碼,班次,表訂日期,表訂時間,預計日期,預計時間,往來地點,備註,航班動態中文\n'
                  'T1,D,JX,714,2026-12-19,10:20:00,2026-12-19,10:38:00,NRT,已飛,離場\n'

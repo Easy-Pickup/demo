@@ -60,8 +60,17 @@ def stamp(v):
     except ValueError:
         return None
 
+def flight_match_key(value):
+    """Compare the carrier, numeric flight number, and suffix without zero padding."""
+    m=re.fullmatch(r'([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])([0-9]{1,4})([A-Z]?)', value)
+    return (m[1],int(m[2]),m[3]) if m else None
+
+
 def choose_flight(rows, flight, day, kind="arrival"):
     local, other, moment = (("DepartureAirportID","ArrivalAirportID","Departure") if kind=="departure" else ("ArrivalAirportID","DepartureAirportID","Arrival"))
+    wanted=flight_match_key(flight)
+    if wanted is None:
+        return {'state':'not_found'}
     matches = []
     for row in rows:
         if not isinstance(row, dict):
@@ -71,7 +80,7 @@ def choose_flight(rows, flight, day, kind="arrival"):
         number = str(row.get('FlightNumber') or '').strip().upper()
         carrier = str(row.get('AirlineID') or '').strip().upper()
         ident = number if FLIGHT.fullmatch(number) and (not carrier or number.startswith(carrier)) else carrier + number
-        if ident != flight:
+        if flight_match_key(ident) != wanted:
             continue
         scheduled = stamp(row.get('Schedule'+moment+'Time'))
         if (scheduled[:10] if scheduled else str(row.get('FlightDate') or '')[:10]) != day:
