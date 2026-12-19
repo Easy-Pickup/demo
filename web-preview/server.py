@@ -566,7 +566,8 @@ class Pickup:
                 rows=[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'],
                            dispatch_time=r['dispatch_time'],link_expired=now>=r['expires'],
                            flight_day=r.get('flight_day',''),
-                           passenger_stage=(r.get('progress') or {}).get('stage',''))
+                           passenger_stage=(r.get('progress') or {}).get('stage',''),
+                           meeting_number=(r.get('meeting') or {}).get('number') if r['kind']=='arrival' else None)
                       for i,r in self.rides.items()]
             if env.get('QUERY_STRING')=='summary=1':
                 results={}

@@ -215,6 +215,20 @@ class HTTP(unittest.TestCase):
         self.assertEqual(driver_flight_labels(arrival,now,'arrival')['flight_time']['type'],'actual')
         self.assertNotIn('flight_time',driver_flight_labels(dict(base,remark='取消'),now,'departure'))
 
+    def test_list_pillar_is_per_ride_and_clears_when_expired(self):
+        a,b=self.book(),self.book()
+        ca=self.claim(a)
+        self.assertEqual(self.req('/api/driver/rides?summary=1',a['passenger'])[0],401)
+        def listing():
+            return {r['id']:r for r in self.req('/api/driver/rides',KEY)[1]['rides']}
+        self.assertEqual(self.req('/api/passenger/meeting',a['passenger'],{'number':6},ca)[0],200)
+        self.assertEqual(listing()[a['id']]['meeting_number'],6)
+        self.assertIsNone(listing()[b['id']]['meeting_number'])
+        self.assertEqual(self.req('/api/passenger/meeting',a['passenger'],{'number':9},ca)[0],200)
+        self.assertEqual(listing()[a['id']]['meeting_number'],9)
+        self.clock+=dt.timedelta(days=1)
+        self.assertIsNone(listing()[a['id']]['meeting_number'])
+
     def test_passenger_navigation_requires_explicit_new_consent(self):
         a=self.book()
         cookie=self.claim(a)

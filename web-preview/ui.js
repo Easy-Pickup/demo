@@ -668,7 +668,8 @@ if (document.body.dataset.role === 'passenger') {
       const change=flightTimeParts(r.flight_change,r.kind,r.flight_time,r.flight_day||r.day);
       route.textContent=[r.day.replaceAll('-','/').slice(5),change&&r.kind==='arrival'?'':timeOf(r),r.kind==='departure'?'送機':'接機',r.flight].filter(Boolean).join('　');
       const summary=flightLine(r.terminal);
-      status.textContent=r.link_expired?'已逾期':stageLabels[r.passenger_stage]||'';
+      const pillar=r.kind!=='departure'&&Number.isInteger(r.meeting_number)&&r.meeting_number>=1&&r.meeting_number<=99?r.meeting_number+' 號柱':'';
+      status.textContent=r.link_expired?'已逾期':pillar||stageLabels[r.passenger_stage]||'';
       status.hidden=!status.textContent;
       b.replaceChildren(route,status);
       if(summary||r.flight_label||change){
@@ -694,7 +695,7 @@ if (document.body.dataset.role === 'passenger') {
       b.onclick=()=>openRide(r);return b;
     });
     const list=$('trip-tabs');
-    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.link_expired,timeOf(r),r.passenger_stage,r.flight_label,r.terminal,r.flight_day,r.flight_change,r.flight_time]));
+    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.link_expired,timeOf(r),r.passenger_stage,r.meeting_number,r.flight_label,r.terminal,r.flight_day,r.flight_change,r.flight_time]));
     if(list.dataset.signature!==signature){list.replaceChildren(...buttons);list.dataset.signature=signature;}
     return rides;
   };
