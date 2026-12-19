@@ -6,13 +6,13 @@
 <section id="console" hidden>
 <nav class="trip-tabs" aria-label="接機分頁"><button id="overview-tab" type="button" aria-pressed="true">管理</button><div id="trip-tabs"></div></nav>
 <div id="overview">
-<details class="card"><summary>貼上派單文字</summary>
+<details class="card" open><summary>貼上 LINE 派單</summary>
 <p>貼上 LINE 派單文字，確認後再開單。</p>
 <label for="dispatch-text">派單文字</label><textarea id="dispatch-text" rows="4" maxlength="6000" autocomplete="off" placeholder="例如 12/19（09:50）接機 KE2021"></textarea>
-<button id="parse-dispatch" type="button">辨識日期與航班</button><p id="dispatch-result" role="status"></p><ul id="dispatch-options"></ul></details>
-<form id="book" class="card"><label for="day">桃機表定抵達日（台灣）</label><input id="day" type="date" required><label for="flight">航班號</label><input id="flight" placeholder="例如 5J310" maxlength="10" required autocomplete="off"><details><summary>車牌與聯絡電話（只給本單乘客）</summary><label for="plate">車牌</label><input id="plate" maxlength="12" autocomplete="off"><label for="phone">電話</label><input id="phone" type="tel" maxlength="20" autocomplete="off"><label class="map-consent"><input id="remember" type="checkbox"> 在這台裝置記住車牌與電話</label></details><button>確認並開單</button></form>
+<button id="parse-dispatch" type="button">辨識行程</button><p id="dispatch-result" role="status"></p><ul id="dispatch-options"></ul></details>
+<form id="book" class="card"><h2>行程資料</h2><label for="day">桃機表定抵達日（台灣）</label><input id="day" type="date" required><label for="flight">航班號</label><input id="flight" placeholder="例如 5J310" maxlength="10" required autocomplete="off"><label for="ride-time">派單時間（選填）</label><input id="ride-time" type="time"><details><summary>車牌與聯絡電話（只給本單乘客）</summary><label for="plate">車牌</label><input id="plate" maxlength="12" autocomplete="off"><label for="phone">電話</label><input id="phone" type="tel" maxlength="20" autocomplete="off"><label class="map-consent"><input id="remember" type="checkbox"> 在這台裝置記住車牌與電話</label></details><button>確認並開單</button></form>
 <button id="refresh" class="quiet" type="button">更新行程分頁</button></div>
-<section id="manage" class="card" hidden><h2 id="trip"></h2><section class="flight-card"><h3>乘客進度與會面點</h3><p id="progress-driver" class="progress-driver" aria-live="polite">尚未回報進度。</p><p id="meeting-driver" aria-live="polite">尚未收到會面點。</p><p id="passenger-point" aria-live="polite">乘客尚未回傳位置。</p><button id="rider-map" type="button" class="quiet" hidden>在此頁查看乘客位置</button><iframe id="rider-frame" title="乘客回傳位置地圖" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe></section>
+<section id="manage" class="card" hidden><h2 id="trip"></h2><p id="dispatch-time-display" hidden></p><section class="flight-card"><h3>乘客進度與會面點</h3><p id="progress-driver" class="progress-driver" aria-live="polite">尚未回報進度。</p><p id="meeting-driver" aria-live="polite">尚未收到會面點。</p><p id="passenger-point" aria-live="polite">乘客尚未回傳位置。</p><button id="rider-map" type="button" class="quiet" hidden>在此頁查看乘客位置</button><iframe id="rider-frame" title="乘客回傳位置地圖" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe></section>
 <div class="actions"><button id="sms">複製簡訊</button><button id="copy-link" class="quiet">複製連結</button></div><details id="share-details"><summary>查看簡訊與連結</summary><label for="link">乘客專屬連結</label><input id="link" type="url" readonly>
 <p>只傳給這一單的乘客。</p>
 <button id="renew" class="quiet">重發連結（舊連結失效）</button>
