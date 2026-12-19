@@ -88,6 +88,14 @@ function parseDispatch(input,today) {
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
   let mapEnabled=false, point=null, expiryTimer=null;
+  function showContact(phone) {
+    const valid=typeof phone==='string' && /^\+?[0-9]{8,15}$/.test(phone);
+    $('driver-contact').hidden=!valid;
+    for (const [id, scheme] of [['call','tel'],['text-driver','sms']]) {
+      if(valid) $(id).href=scheme+':'+phone;
+      else $(id).removeAttribute('href');
+    }
+  }
   function hideMap() {
     $('mapframe').hidden=true;
     $('mapframe').removeAttribute('src');
@@ -185,8 +193,7 @@ if (document.body.dataset.role === 'passenger') {
       const v=d.vehicle||{};
       $('vehicle').hidden=!v.plate;
       tell('vehicle',v.plate?'接機車牌：'+v.plate:'');
-      $('call').hidden=!v.phone;
-      if(v.phone)$('call').href='tel:'+v.phone;else $('call').removeAttribute('href');
+      showContact(v.phone);
       $('clear-point').hidden=!d.passenger_shared;
       if(!$('meeting-send').disabled)showMeeting(d.meeting);
       if(!progressBusy&&(d.progress?.updated||null)!==savedProgress)paintProgress(d.progress);
@@ -207,7 +214,7 @@ if (document.body.dataset.role === 'passenger') {
       }
     } catch(e) {
       clearLocation(e.status===404||e.status===401);
-      $('vehicle').hidden=true;$('call').hidden=true;$('call').removeAttribute('href');
+      $('vehicle').hidden=true;showContact();
       $('plane').hidden=true;$('rider').hidden=true;clearTimeout(flightTimer);
       tell('position',e.status===404 ? '這個連結無效、未到分享日、已關閉或已過期。' : '暫時無法更新，請回覆原訊息聯絡司機。');
       if(e.status===404||e.status===401){$('claim').hidden=false;return;}

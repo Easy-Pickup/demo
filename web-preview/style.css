@@ -53,7 +53,8 @@ h1{margin:5px 0 0;font-size:clamp(1.55rem,6vw,2.1rem)}
 #meeting-form label{margin-top:0}
 #meeting-form input{margin-bottom:8px}
 #vehicle{margin-bottom:3px;font-weight:700}
-#call{display:inline-block;line-height:44px}
+.contact-actions{display:flex;flex-wrap:wrap;column-gap:16px}
+.contact-actions a{display:inline-flex;align-items:center;min-height:44px;text-underline-offset:3px}
 #position,#pointnote,#progress-readback,#meeting-readback,#rider-feedback{font-size:.9rem;margin:.35rem 0 .6rem}
 [role=status]:empty{display:none}
 .map-consent{align-items:center;font-size:.9rem;min-height:44px}
