@@ -135,7 +135,7 @@ function dispatchAddresses(raw) {
 function directionsUrl(address) {
   if(!address)return '';
   const url=new URL('https://www.google.com/maps/dir/');
-  url.search=new URLSearchParams({api:'1',destination:address,travelmode:'driving',dir_action:'navigate'});
+  url.search=new URLSearchParams({api:'1',destination:address,travelmode:'driving'});
   return url.href;
 }
 function clock24(value) {
@@ -476,8 +476,10 @@ if (document.body.dataset.role === 'passenger') {
     $('route-pickup').value=saved.pickup||'';
     $('route-dropoff').value=saved.dropoff||'';
     const link=$('route-link');
-    const departure=r.kind==='departure', address=departure?saved.pickup:saved.dropoff;
-    tell('route-link',departure?'導航到上車點':'導航到下車地點');
+    const departure=r.kind==='departure', address=(departure?saved.pickup:saved.dropoff)||'';
+    tell('route-label',departure?'上車地點':'下車地點');
+    tell('route-address',address);
+    $('route-preview').hidden=!address;
     link.hidden=!address;
     if(address)link.href=directionsUrl(address);else link.removeAttribute('href');
   }
@@ -488,7 +490,7 @@ if (document.body.dataset.role === 'passenger') {
     if(await writeDetails(r,patch)&&current===r)paintRoute(r);
   };
   $('route-pickup').oninput=$('route-dropoff').oninput=()=>{
-    $('route-link').hidden=true;$('route-link').removeAttribute('href');
+    $('route-preview').hidden=true;$('route-link').hidden=true;$('route-link').removeAttribute('href');
   };
   function oldDetails(r) {
     // Old per-device storage is only a source for the explicit import.

@@ -97,7 +97,7 @@ main{max-width:34rem;padding-top:18px}
 .recipient-row{grid-template-columns:minmax(0,1fr) auto;margin:5px 0 10px}
 .recipient-row input{margin:0}
 
-#ride-kind{font:inherit;width:100%;min-height:44px;border:1px solid #8ca5aa;border-radius:8px;padding:8px;margin:5px 0 10px;color:inherit;background:#fff}#route-link{margin-top:12px}
+#ride-kind{font:inherit;width:100%;min-height:44px;border:1px solid #8ca5aa;border-radius:8px;padding:8px;margin:5px 0 10px;color:inherit;background:#fff}#route-address{margin:.25em 0 .7em}
 
 .button[aria-disabled=true]{background:#e6eceb;color:#52706b;cursor:default}
 
