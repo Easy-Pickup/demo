@@ -86,6 +86,25 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.driver(a,'end')[0],200)
         self.assertEqual(self.req('/api/passenger',a['passenger'],cookie=c1)[0],404)
 
+    def test_inline_map_driver_permission_is_per_share(self):
+        a=self.book(); c=self.claim(a)
+        for allowed in (False,True,False):
+            _,session,_=self.driver(a,'start',{'map_allowed':allowed})
+            self.assertEqual(self.driver(a,'point',dict(lat=25,lon=121,accuracy=10,stream=session['stream']))[0],200)
+            _,out,_=self.req('/api/passenger',a['passenger'],cookie=c)
+            self.assertIs(out['map_allowed'],allowed)
+            self.assertGreater(out['location']['ttl_ms'],0)
+            self.driver(a,'pause')
+            _,out,_=self.req('/api/passenger',a['passenger'],cookie=c)
+            self.assertIsNone(out['location'])
+            self.assertFalse(out['map_allowed'])
+
+    def test_invalid_flight_and_date_are_distinguished(self):
+        for day,flight,message in ((TODAY,'APJ23','三字'),('x','5J310','日期')):
+            status,out,_=self.req('/api/driver/rides',KEY,dict(day=day,flight=flight))
+            self.assertEqual(status,400)
+            self.assertIn(message,out['error'])
+
     def test_day_and_point_expiry(self):
         self.assertEqual(self.req('/api/driver/rides',KEY,{'flight':'JX714','day':'2026-12-18'})[0],400)
         f=self.book(date='2026-12-20')
@@ -127,6 +146,7 @@ class HTTP(unittest.TestCase):
 class AirportCSV(unittest.TestCase):
     def test_airport_day_and_flight_are_all_required(self):
         self.assertEqual(choose_flight(ROWS,'JX714',TODAY)['terminal'],'2')
+        self.assertEqual(choose_flight(ROWS,'JX714',TODAY)['departure'],'SGN')
         self.assertEqual(choose_flight(ROWS,'JX714','2026-12-21')['state'],'not_found')
         self.assertEqual(choose_flight(ROWS,'BR714',TODAY)['state'],'not_found')
         self.assertEqual(choose_flight([dict(ROWS[0],ArrivalAirportID='KHH')],'JX714',TODAY)['state'],'not_found')

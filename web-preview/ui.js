@@ -16,14 +16,58 @@ async function api(path, key, data) {
 }
 const viewTime = v => v ? taipei.format(new Date(v)) : '尚無資料';
 
+const flightMessages = {
+  not_found:'桃機看板找不到這個日期的航班，請核對日期及機票上的實際執飛航班。',
+  ambiguous:'桃機看板有多筆可能符合，暫不顯示，以免抓錯。',
+  unavailable:'桃機航班資料暫時取不到，請用下方官方看板。'
+};
+function paintFlight(f, stateId, rowsId) {
+  tell(stateId,f.state === 'available' ? (f.remark || '已取得桃機航班資料') : (flightMessages[f.state] || '暫無航班資料'));
+  const rows = f.state === 'available' ? [
+    ['出發地',f.departure || '尚無資料'],['抵達航廈',f.terminal || '尚無資料'],
+    ['表定抵達',viewTime(f.scheduled)],['桃機預計抵達',viewTime(f.estimated)],
+    ...(f.actual ? [['實際抵達',viewTime(f.actual)]] : []),
+    ['資料來源','桃園國際機場即時航班'],['本站讀取時間',viewTime(f.fetched_at || f.source_updated)]
+  ] : [];
+  $(rowsId).replaceChildren(...rows.flatMap(([label,val])=>{
+    const a=document.createElement('dt'),b=document.createElement('dd');
+    a.textContent=label;b.textContent=val;return [a,b];
+  }));
+}
+function osmUrl({lat,lon}) {
+  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85||Math.abs(lon)>180)return null;
+  const clamp=(x,m)=>Math.max(-m,Math.min(m,x)).toFixed(5);
+  const url=new URL('https://www.openstreetmap.org/export/embed.html');
+  url.search=new URLSearchParams({
+    bbox:[clamp(lon-.007,180),clamp(lat-.005,85),clamp(lon+.007,180),clamp(lat+.005,85)].join(','),
+    layer:'mapnik',marker:lat.toFixed(5)+','+lon.toFixed(5)
+  });
+  return url.href;
+}
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
-  const clearLocation = () => { $('map').hidden=true;$('map').removeAttribute('href');$('pointnote').hidden=true; };
-  const flightMessages = {
-    unconfigured:'尚未接通自動航班資料。請用下方桃機官方看板。',
-    not_found:'找不到這個日期的航班，請用官方看板核對。',
-    ambiguous:'來源出現多筆相同航班，暫不顯示，以免抓錯。',
-    unavailable:'航班資料目前無法取得，請用官方看板。'
+  let mapEnabled=false, point=null, expiryTimer=null;
+  function hideMap() {
+    $('mapframe').hidden=true;
+    $('mapframe').removeAttribute('src');
+  }
+  function clearLocation() {
+    clearTimeout(expiryTimer);
+    point=null;mapEnabled=false;
+    $('map').hidden=true;$('pointnote').hidden=true;
+    tell('map','顯示頁內地圖');hideMap();
+  }
+  function paintMap() {
+    if(!mapEnabled||!point){hideMap();return;}
+    const url=osmUrl(point);
+    if(!url){hideMap();return;}
+    if($('mapframe').getAttribute('src')!==url)$('mapframe').src=url;
+    $('mapframe').hidden=false;
+  }
+  $('map').onclick=()=>{
+    if(!point)return;
+    mapEnabled=!mapEnabled;
+    tell('map',mapEnabled?'收起頁內地圖':'顯示頁內地圖');paintMap();
   };
   async function update() {
     if (!key) { tell('position','缺少專屬連結。請從司機原本傳的訊息重新開啟。'); return; }
@@ -31,22 +75,18 @@ if (document.body.dataset.role === 'passenger') {
       const d = await api('/api/passenger',key);
       tell('trip',d.day+'　'+d.flight);
       $('plane').hidden=false;
-      const f = d.flight_status;
-      tell('flightstate',f.state === 'available' ? (f.remark || '已取得航班資料')+'（'+f.source+'）' : (flightMessages[f.state] || '無航班資訊'));
-      const rows = f.state === 'available' ? [
-        ['航廈',f.terminal || '尚無資料'],['表定抵達',viewTime(f.scheduled)],
-        ['桃機預計時間',viewTime(f.estimated)],
-        ...(f.actual ? [['實際抵達',viewTime(f.actual)]] : []),
-        ['讀取時間',viewTime(f.fetched_at || f.source_updated)]
-      ] : [];
-      $('flighttimes').replaceChildren(...rows.flatMap(([label,val])=>{
-        const a=document.createElement('dt'),b=document.createElement('dd');
-        a.textContent=label;b.textContent=val;return [a,b];
-      }));
-      if (d.location) {
+      paintFlight(d.flight_status,'flightstate','flighttimes');
+      if (d.location && d.location.ttl_ms > 0) {
         tell('position','司機正在分享位置。最後更新 '+viewTime(d.location.received)+'，定位精度約 '+d.location.accuracy+' 公尺。');
-        $('map').href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(d.location.lat+','+d.location.lon);
-        $('map').hidden=false;$('pointnote').hidden=false;
+        clearTimeout(expiryTimer);
+        expiryTimer=setTimeout(()=>{clearLocation();tell('position','暫時收不到新位置，請回覆原訊息確認。');},Math.min(d.location.ttl_ms,45000));
+        point=d.map_allowed?d.location:null;
+        if(!point){
+          mapEnabled=false;tell('map','顯示頁內地圖');
+        }
+        $('map').hidden=!point;$('pointnote').hidden=!point;
+        if(!point) tell('position','司機已回報位置，尚未開放地圖。請回覆原訊息確認會面點。');
+        paintMap();
       } else {
         clearLocation();
         tell('position',d.sharing ? '暫時收不到新位置，請回覆原訊息確認。' : '司機目前沒有分享位置。');
@@ -87,19 +127,17 @@ if (document.body.dataset.role === 'passenger') {
     try {
       const f=await api('/api/driver/rides/'+id+'/flight',admin);
       if(current?.id!==id)return;
-      tell('driver-flight',f.state==='available'?
-        [f.remark||'已取得航班資料', f.terminal, '預計 '+viewTime(f.estimated), '桃機資料讀取 '+viewTime(f.fetched_at)].filter(Boolean).join('　'):
-        '暫無可用航班狀態，請開桃機官方看板核對。');
+      paintFlight(f,'driver-flight','driver-flight-times');
     } catch {
       if(current?.id!==id)return;
-      tell('driver-flight','航班資料暫時無法更新。');
+      paintFlight({state:'unavailable'},'driver-flight','driver-flight-times');
     }
     flightTimer=setTimeout(()=>driverFlight(id),15000);
   };
   function show(r, passenger='') {
     current=r;token=passenger;$('manage').hidden=false;
     tell('trip',r.day+'　'+r.flight);
-    clearTimeout(flightTimer);tell('driver-flight','正在查桃機抵達資料…');driverFlight(r.id);
+    clearTimeout(flightTimer);$('driver-flight-times').replaceChildren();$('allow-map').checked=false;tell('driver-flight','正在查桃機抵達資料…');driverFlight(r.id);
     tell('gps',r.active?'伺服器仍標示分享中；可暫停，或重新啟動定位。':'位置未分享');
     const url = token ? new URL('/p#'+token,location.origin).href : '';
     $('link').value=url;
@@ -131,7 +169,7 @@ if (document.body.dataset.role === 'passenger') {
     stopWatch();
     const id=current.id, seq=session;
     try{
-      stream=(await command('start',{},id)).stream;
+      stream=(await command('start',{map_allowed:$('allow-map').checked},id)).stream;
       current.active=true;last=0;pending=false;
       tell('gps','等待手機允許定位…');
       watch=navigator.geolocation.watchPosition(async(p)=>{

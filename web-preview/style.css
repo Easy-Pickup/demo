@@ -14,3 +14,9 @@ button.quiet{background:#e3f0ee;color:#075850}
 a{color:#075850}ul{padding-left:0;list-style:none}li+li{margin-top:8px}.actions{display:grid;gap:8px}
 dl{display:grid;grid-template-columns:6rem minmax(0,1fr);row-gap:5px;margin:0 0 12px}dt{font-weight:700}dd{margin:0;overflow-wrap:anywhere}
 #feedback,#gps{font-weight:650;white-space:pre-wrap}
+
+.flight-card{background:#eef7f6;padding:12px 14px;border-radius:12px;margin-bottom:12px}
+.flight-card h3{margin:0}
+.map-consent{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:12px 0}
+.map-consent input{width:auto;flex:none;margin-top:.35em}
+#mapframe{width:100%;height:clamp(220px,55vw,360px);border:1px solid #b9c9cd;border-radius:12px;margin-top:6px}

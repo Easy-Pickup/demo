@@ -34,7 +34,7 @@ HEADERS = [
     ('X-Content-Type-Options','nosniff'),
     ('X-Frame-Options','DENY'),
     ('Permissions-Policy','geolocation=(self)'),
-    ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"),
+    ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; frame-src https://www.openstreetmap.org"),
 ]
 
 def stamp(v):
@@ -79,6 +79,7 @@ def choose_flight(rows, flight, day):
         'state':'available', 'source':CSV_ATTRIBUTION,
         'scheduled':scheduled, 'estimated':estimated, 'actual':actual,
         'terminal':str(row.get('Terminal') or '')[:20],
+        'departure':str(row.get('DepartureAirportID') or '')[:60],
         'remark':str(row.get('ArrivalRemark') or '')[:100],
         'source_updated':stamp(row.get('UpdateTime'))
     }
@@ -235,9 +236,11 @@ class Pickup:
                 loc = ride['latest']
                 point = None if not loc or not ride['active'] else {
                     'lat':loc['lat'], 'lon':loc['lon'], 'accuracy':loc['accuracy'],
-                    'received':loc['received'].isoformat()}
+                    'received':loc['received'].isoformat(),
+                    'ttl_ms':max(0, int((45-(now-loc['received']).total_seconds())*1000))}
                 return 200, {'day':ride['day'], 'flight':ride['flight'],
                              'sharing':ride['active'], 'location':point,
+                             'map_allowed':bool(point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT}, None
 
         if not path.startswith('/api/driver/') or method not in ('GET','POST'):
@@ -260,9 +263,14 @@ class Pickup:
             if not isinstance(date,str) or not isinstance(f,str):
                 return 400, {'error':'請填日期和航班'},None
             f = f.strip().upper().replace(' ','').replace('-','')
-            day = dt.date.fromisoformat(date)
-            if day.isoformat() != date or not FLIGHT.fullmatch(f) or not 0 <= (day - now.date()).days <= 1:
-                return 400, {'error':'請輸入今日或明日的桃機抵達日期及航班號（例如 JX714）'},None
+            try:
+                day = dt.date.fromisoformat(date)
+            except ValueError:
+                return 400, {'error':'請選擇有效的桃機表定抵達日期'},None
+            if day.isoformat() != date or not 0 <= (day - now.date()).days <= 1:
+                return 400, {'error':'請選擇今天或明天的桃機表定抵達日期（台灣）'},None
+            if not FLIGHT.fullmatch(f):
+                return 400, {'error':'請用機票或桃機看板上的航班號，例如 5J310；不接受 APJ 等三字代碼'},None
             with self.lock:
                 self.cleanup(now)
                 if len(self.rides) >= 30:
@@ -312,6 +320,7 @@ class Pickup:
                 if any(r['active'] for i,r in self.rides.items() if i != ident):
                     return 409, {'error':'另一筆行程正在分享位置，請先暫停'},None
                 ride['active'],ride['latest'] = True,None
+                ride['map_allowed'] = data.get('map_allowed') is True
                 ride['stream'] = secrets.token_urlsafe(16)
                 return 200, {'sharing':True,'stream':ride['stream']},None
             if not ride['active'] or data.get('stream') != ride['stream']:
