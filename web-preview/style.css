@@ -123,3 +123,9 @@ main{max-width:34rem;padding-top:18px}
 .flight-time-old{color:#64748b;text-decoration:line-through}
 #driver-flight-meta{margin:4px 0 8px}
 #driver-flight-meta .terminal-title{margin:0}
+
+.flight-data-right{display:flex;align-items:baseline;justify-content:flex-end;flex-wrap:wrap;gap:4px 10px;margin-inline-start:auto;text-align:right}
+.flight-state-badge{font-size:.9rem;font-weight:800;color:#0c6257;white-space:nowrap}
+.flight-change{color:#32554f}
+.flight-time-old{color:#64748b}
+.flight-change:has(.flight-time-old){color:#8b3d12}

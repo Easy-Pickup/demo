@@ -197,9 +197,23 @@ class HTTP(unittest.TestCase):
         now=self.clock
         record=dict(state='available',scheduled='2026-12-20T07:20:00+08:00',estimated='2026-12-20T06:49:00+08:00')
         self.assertEqual(driver_flight_labels(record,now,'arrival')['flight_change']['estimated'],record['estimated'])
-        self.assertNotIn('flight_change',driver_flight_labels(dict(record,actual='2026-12-20T06:48:00+08:00'),now,'arrival'))
+        with_actual=dict(record,actual='2026-12-20T06:48:00+08:00')
+        self.assertEqual(driver_flight_labels(with_actual,now,'arrival')['flight_time']['type'],'estimated')
+        self.assertNotIn('flight_change',driver_flight_labels(with_actual,now+dt.timedelta(days=1),'arrival'))
         self.assertNotIn('flight_change',driver_flight_labels(dict(record,estimated='2026-12-19T23:20:58Z'),now,'arrival'))
         self.assertNotIn('flight_change',driver_flight_labels(dict(record,remark='取消'),now,'arrival'))
+
+    def test_unchanged_timings_are_available_without_inventing_eta(self):
+        from server import driver_flight_labels
+        now=self.clock
+        base={'state':'available','scheduled':'2026-12-20T08:45:00+08:00'}
+        f=driver_flight_labels(base,now,'departure')
+        self.assertEqual(f['flight_time'],{'type':'scheduled','at':base['scheduled']})
+        self.assertNotIn('flight_change',f)
+        self.assertEqual(driver_flight_labels(dict(base,estimated=base['scheduled']),now,'departure')['flight_time']['type'],'estimated')
+        arrival={'state':'available','remark':'已到','actual':'2026-12-19T19:30:00+08:00'}
+        self.assertEqual(driver_flight_labels(arrival,now,'arrival')['flight_time']['type'],'actual')
+        self.assertNotIn('flight_time',driver_flight_labels(dict(base,remark='取消'),now,'departure'))
 
     def test_passenger_navigation_requires_explicit_new_consent(self):
         a=self.book()

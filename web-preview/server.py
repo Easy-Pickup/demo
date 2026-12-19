@@ -157,12 +157,20 @@ def flight_list_status(flight, now, kind="arrival"):
 def driver_flight_labels(info, now, kind):
     status=flight_list_status(info,now,kind)
     result={'flight_label':status}
-    if info.get('state')!='available' or info.get('actual') or status in ('已取消','已抵達','已出發'):
+    if info.get('state')!='available' or status=='已取消':
         return result
     scheduled=stamp(info.get('scheduled'))
     estimated=stamp(info.get('estimated'))
-    if scheduled and estimated and scheduled[:16]!=estimated[:16]:
-        result['flight_change']={'scheduled':scheduled,'estimated':estimated}
+    actual=stamp(info.get('actual'))
+    completed=status in ('已抵達','已出發')
+    if actual and dt.datetime.fromisoformat(actual)<=now:
+        result['flight_time']={'type':'actual','at':actual}
+    elif estimated and not completed:
+        result['flight_time']={'type':'estimated','at':estimated}
+        if scheduled and scheduled[:16]!=estimated[:16]:
+            result['flight_change']={'scheduled':scheduled,'estimated':estimated}
+    elif scheduled:
+        result['flight_time']={'type':'scheduled','at':scheduled}
     return result
 
 CSV_REQUIRED = frozenset(('航廈','方向','航空公司代碼','班次','表訂日期','表訂時間',
