@@ -50,10 +50,9 @@ function smsDraft(r,url) {
     const parts=new Intl.DateTimeFormat('en',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
     const today=['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
     const day=r.day===today?'今天':(r.day?r.day.replaceAll('-','/'):'');
+    const contact=[v.plate?'車牌：'+v.plate:'',v.phone?'手機：'+v.phone:''].filter(Boolean).join('｜');
     return url ? ['我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
-      v.plate ? '接機車牌：'+v.plate : '',
-      v.phone ? '司機手機：'+v.phone : '',
-      '您的接機進度：'+url,'這是本趟專屬連結。第一次按「查看」後，只能用同一個瀏覽器重開。接到您並結束行程後，連結就會失效。','到了會面點，請在頁面填寫您在哪一號等我，謝謝。'].filter(Boolean).join('\n') : '';
+      contact,'請點連結回報幾號會面點：',url,'限同一瀏覽器開啟；接機結束後失效。'].filter(Boolean).join('\n') : '';
 }
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
@@ -272,7 +271,7 @@ if (document.body.dataset.role === 'passenger') {
   };
   $('sms').onclick=async()=>{
     try{await navigator.clipboard.writeText($('message').value);tell('feedback','已複製，請貼到簡訊或 LINE。尚未傳送。');}
-    catch{tell('feedback','瀏覽器未允許複製，可從上方選取簡訊草稿。');}
+    catch{const field=$('message');field.focus();field.select();field.setSelectionRange(0,field.value.length);tell('feedback','已選取簡訊草稿，請用手機選單按「複製」。');}
   };
   $('start').onclick=async()=>{
     if(!window.isSecureContext||!navigator.geolocation){tell('gps','手機定位需要 HTTPS；請不要用未加密的區網網址。');return;}
