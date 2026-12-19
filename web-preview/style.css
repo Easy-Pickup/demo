@@ -114,3 +114,6 @@ main{max-width:34rem;padding-top:18px}
 
 .trip-list button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px}
 .trip-list-status{font-size:.9rem;font-weight:800;color:#9c241b;text-align:right;white-space:nowrap}
+
+.trip-list-terminal{display:block;font-size:.85rem;margin-top:2px}
+.terminal-title{font-size:1.25rem;font-weight:800;color:#075850;margin:.3rem 0 .65rem}

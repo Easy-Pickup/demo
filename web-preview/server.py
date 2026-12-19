@@ -60,30 +60,31 @@ def stamp(v):
     except ValueError:
         return None
 
-def choose_flight(rows, flight, day):
+def choose_flight(rows, flight, day, kind="arrival"):
+    local, other, moment = (("DepartureAirportID","ArrivalAirportID","Departure") if kind=="departure" else ("ArrivalAirportID","DepartureAirportID","Arrival"))
     matches = []
     for row in rows:
         if not isinstance(row, dict):
             continue
-        if str(row.get('ArrivalAirportID', '')).upper() != 'TPE' or row.get('IsCargo') is True:
+        if str(row.get(local, '')).upper() != 'TPE' or row.get('IsCargo') is True:
             continue
         number = str(row.get('FlightNumber') or '').strip().upper()
         carrier = str(row.get('AirlineID') or '').strip().upper()
         ident = number if FLIGHT.fullmatch(number) and (not carrier or number.startswith(carrier)) else carrier + number
         if ident != flight:
             continue
-        scheduled = stamp(row.get('ScheduleArrivalTime'))
+        scheduled = stamp(row.get('Schedule'+moment+'Time'))
         if (scheduled[:10] if scheduled else str(row.get('FlightDate') or '')[:10]) != day:
             continue
         matches.append((row, scheduled))
     if not matches:
         return {'state':'not_found'}
-    keys = {(str(r.get('DepartureAirportID') or ''), sched) for r, sched in matches}
+    keys = {(str(r.get('_other_end') or r.get(other) or ''), sched) for r, sched in matches}
     if len(keys) != 1:
         return {'state':'ambiguous'}
     row, scheduled = max(matches, key=lambda v: stamp(v[0].get('UpdateTime')) or '')
-    estimated = stamp(row.get('EstimatedArrivalTime'))
-    actual = stamp(row.get('ActualArrivalTime'))
+    estimated = stamp(row.get('Estimated'+moment+'Time'))
+    actual = stamp(row.get('Actual'+moment+'Time'))
     # Some source records have an incorrect rollover date. Do not invent a corrected ETA.
     if scheduled and estimated and dt.datetime.fromisoformat(scheduled) - dt.datetime.fromisoformat(estimated) > dt.timedelta(hours=6):
         estimated = None
@@ -91,6 +92,7 @@ def choose_flight(rows, flight, day):
         'state':'available', 'source':row.get('_source',CSV_ATTRIBUTION),
         'scheduled':scheduled, 'estimated':estimated, 'actual':actual,
         'terminal':str(row.get('Terminal') or '')[:20],
+        'airport':'TPE', 'other_end':str(row.get('_other_end') or row.get(other) or '')[:60],
         'departure':str(row.get('DepartureAirportID') or '')[:60],
         'remark':str(row.get('ArrivalRemark') or '')[:100],
         'source_updated':stamp(row.get('UpdateTime'))
@@ -134,15 +136,16 @@ CSV_REQUIRED = frozenset(('航廈','方向','航空公司代碼','班次','表�
 def csv_times(day, clock):
     return stamp(day.strip().replace('/','-')+'T'+clock.strip()) if day and clock else None
 
-def csv_rows(raw):
+def csv_rows(raw,kind='arrival'):
     reader=csv.DictReader(io.StringIO(raw.decode('utf-8-sig'), newline=''))
     fields=set(reader.fieldnames or ())
     direction, state = ('方向','備註') if CSV_REQUIRED.issubset(fields) else ('種類','航班狀態')
     if not ((CSV_REQUIRED-{'方向','備註'})|{direction,state}).issubset(fields):
         raise ValueError('Airport CSV schema changed')
     parsed=[]
+    local, other, moment, code = (('DepartureAirportID','ArrivalAirportID','Departure','D') if kind=='departure' else ('ArrivalAirportID','DepartureAirportID','Arrival','A'))
     for r in reader:
-        if (r.get(direction) or '').strip().upper()!='A':
+        if (r.get(direction) or '').strip().upper()!=code:
             continue
         flight=(r['班次'] or '').strip().upper()
         if not re.fullmatch(r'[0-9]{1,4}[A-Z]?',flight):
@@ -151,14 +154,15 @@ def csv_rows(raw):
         if not scheduled:
             continue
         # The CSV has no separate "actual arrival" field. Keep its original status text.
-        parsed.append(dict(
-            AirlineID=(r['航空公司代碼'] or '').strip().upper(), FlightNumber=flight,
-            ArrivalAirportID='TPE', DepartureAirportID=(r['往來地點'] or '').strip().upper(),
-            ScheduleArrivalTime=scheduled, EstimatedArrivalTime=csv_times(r['預計日期'],r['預計時間']),
-            Terminal=(r['航廈'] or '').strip(), ArrivalRemark='／'.join(
-                x.strip() for x in (r[state] or '',r['航班動態中文'] or '') if x.strip())))
+        peer=(r.get('往來地點') or r.get('往來地點英文') or '').strip()
+        parsed.append({
+            'AirlineID':(r['航空公司代碼'] or '').strip().upper(), 'FlightNumber':flight,
+            local:'TPE', other:peer, '_other_end':peer,
+            'Schedule'+moment+'Time':scheduled, 'Estimated'+moment+'Time':csv_times(r['預計日期'],r['預計時間']),
+            'Terminal':(r['航廈'] or '').strip(), 'ArrivalRemark':'／'.join(
+                x.strip() for x in (r[state] or '',r['航班動態中文'] or '') if x.strip())})
     if not parsed:
-        raise ValueError('Airport CSV has no valid arrival rows')
+        raise ValueError('Airport CSV has no valid flight rows')
     return parsed
 
 def fetch_airport_bytes(url=CSV_URL):
@@ -210,13 +214,14 @@ class TDXFeed:
 class AirportFeed:
     # HTTPS users should not wait for the upstream feed within their app request.
     # Injected test feeds remain synchronous for deterministic regression tests.
-    def __init__(self, loader=None):
-        self.loaders = [('桃機 CSV', lambda: csv_rows(loader()))] if loader else [
-            ('桃機 CSV 第二版',lambda:csv_rows(fetch_airport_bytes())),
-            ('桃機 CSV 第一版',lambda:csv_rows(fetch_airport_bytes(CSV_FALLBACK)))]
+    def __init__(self, loader=None, kind='arrival'):
+        self.kind=kind
+        self.loaders = [('桃機 CSV', lambda: csv_rows(loader(),kind))] if loader else [
+            ('桃機 CSV 第二版',lambda:csv_rows(fetch_airport_bytes(),kind)),
+            ('桃機 CSV 第一版',lambda:csv_rows(fetch_airport_bytes(CSV_FALLBACK),kind))]
         client_id=os.getenv('TDX_CLIENT_ID','')
         secret=os.getenv('TDX_CLIENT_SECRET','')
-        if not loader and client_id and secret:
+        if kind=='arrival' and not loader and client_id and secret:
             self.loaders.insert(0,('TDX',TDXFeed(client_id,secret)))
         self.lock=threading.Lock()
         self.bundle=('unavailable',[],None)
@@ -259,11 +264,11 @@ class AirportFeed:
             return {'state':'unavailable'}
         if state!='available':
             return {'state':state}
-        result=choose_flight(rows,flight,day)
+        result=choose_flight(rows,flight,day,self.kind)
         if result['state']=='available':
             result['fetched_at']=fetched.isoformat()
             moment=result.get('estimated')
-            if moment and '已到' in result.get('remark','') and dt.datetime.fromisoformat(moment)>fetched+dt.timedelta(minutes=5):
+            if self.kind=='arrival' and moment and '已到' in result.get('remark','') and dt.datetime.fromisoformat(moment)>fetched+dt.timedelta(minutes=5):
                 # Conflicting upstream fields: make the conflict visible, not an arrival claim.
                 result['remark']='來源回報已到，但與該筆時間不一致，請以桃機看板核對'
         return result
@@ -272,10 +277,11 @@ DRIVER_COOKIE = 'ep_driver'
 DRIVER_SESSION_SECONDS = 8 * 60 * 60
 
 class Pickup:
-    def __init__(self, admin, clock=None, flight_lookup=None, store=None):
+    def __init__(self, admin, clock=None, flight_lookup=None, store=None, departure_lookup=None):
         self.admin = admin.encode()
         self.clock = clock or (lambda: dt.datetime.now(TW))
         self.flight_lookup = flight_lookup or AirportFeed()
+        self.departure_lookup = departure_lookup or AirportFeed(kind="departure")
         self.lock = threading.RLock()
         self.rides, self.by_hash = {}, {}
         self.driver_sessions = {}
@@ -290,6 +296,13 @@ class Pickup:
                 self.rides[ident]=ride
                 self.by_hash[ride['hash']]=ident
             self.cleanup(self.now())
+
+    def ride_flight(self, ride):
+        if ride['kind']=='arrival':
+            return self.flight_lookup(ride['flight'],ride['day'])
+        if not ride.get('flight_day'):
+            return {'state':'unavailable'}
+        return self.departure_lookup(ride['flight'],ride['flight_day'])
 
     def save_ride(self, ident, ride, **options):
         if self.store is not None:
@@ -488,20 +501,25 @@ class Pickup:
                 self.cleanup(now)
                 rows=[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'],
                            dispatch_time=r['dispatch_time'],link_expired=now>=r['expires'],
+                           flight_day=r.get('flight_day',''),
                            passenger_stage=(r.get('progress') or {}).get('stage',''))
                       for i,r in self.rides.items()]
             if env.get('QUERY_STRING')=='summary=1':
                 results={}
                 for r in rows:
-                    if r['link_expired'] or r['kind']!='arrival' or r['passenger_stage']:
+                    if r['link_expired']:
                         continue
-                    flight=(r['flight'],r['day'])
+                    flight=(r['kind'],r['flight'],r['flight_day'] if r['kind']=='departure' else r['day'])
                     if flight not in results:
                         try:
-                            results[flight]=flight_list_status(self.flight_lookup(*flight),now)
+                            results[flight]=self.ride_flight(r)
                         except Exception:
-                            results[flight]=''
-                    r['flight_label']=results[flight]
+                            results[flight]={}
+                    info=results[flight]
+                    if info.get('state')=='available':
+                        r['terminal']=info.get('terminal','')
+                    if r['kind']=='arrival' and not r['passenger_stage']:
+                        r['flight_label']=flight_list_status(info,now)
             return 200, {'persistent':self.store is not None,'rides':rows}, None
         if path == '/api/driver/rides' and method == 'POST':
             date = data.get('day')
@@ -528,6 +546,11 @@ class Pickup:
             phone=phone.strip().replace(' ','').replace('-','')
             if plate and not re.fullmatch(r'[A-Z0-9-]{2,12}',plate) or phone and not re.fullmatch(r'\+?[0-9]{8,15}',phone):
                 return 400, {'error':'請核對車牌和聯絡電話'}, None
+            flight_day=data.get('flight_day','') if kind=='departure' else date
+            if flight_day and flight_day not in (date,(day+dt.timedelta(days=1)).isoformat()):
+                return 400, {'error':'請核對起飛日'},None
+            if not isinstance(flight_day,str):
+                return 400, {'error':'請核對起飛日'},None
             dispatch_time=data.get('dispatch_time','')
             if not isinstance(dispatch_time,str) or (dispatch_time and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',dispatch_time)):
                 return 400, {'error':'請核對行程時間'},None
@@ -542,12 +565,12 @@ class Pickup:
                 expires = dt.datetime.combine(day+dt.timedelta(days=1),dt.time.min,tzinfo=TW)
                 ride=dict(day=date,flight=f,kind=kind,hash=hashed,expires=expires,latest=None,active=False,
                           stream=None,viewer=None,invite_version=version,vehicle=dict(plate=plate,phone=phone),
-                          dispatch_time=dispatch_time)
+                          dispatch_time=dispatch_time,flight_day=flight_day)
                 self.save_ride(ident,ride,create=True)
                 self.rides[ident]=ride
                 self.by_hash[hashed] = ident
                 return 201, {'id':ident,'day':date,'flight':f,'kind':kind,'passenger':passenger,
-                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time},None
+                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day},None
         lm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/link',path)
         if lm and method == 'GET':
             ident=lm.group(1)
@@ -568,17 +591,25 @@ class Pickup:
                 point=ride.get('passenger_point')
                 return 200, {'point':dict(point,received=point['received'].isoformat(),
                                      ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
-        fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/flight',path)
-        if fm and method == 'GET':
+        fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/(flight|flight-day)',path)
+        if fm and (fm.group(2),method) in (('flight','GET'),('flight-day','POST')):
             with self.lock:
                 self.cleanup(now)
-                ride = self.rides.get(fm.group(1))
+                ident=fm.group(1)
+                ride=self.rides.get(ident)
                 if not ride:
                     return 404, notfound, None
-                if ride['kind']=='departure':
-                    return 200, {'state':'unavailable'},None
-                flight_day = ride['flight'], ride['day']
-            return 200, self.flight_lookup(*flight_day), None
+                if fm.group(2)=='flight-day':
+                    date=data.get('flight_day')
+                    checkout=dt.date.fromisoformat(ride['day'])
+                    if ride['kind']!='departure' or date not in (ride['day'],(checkout+dt.timedelta(days=1)).isoformat()):
+                        return 400, {'error':'請核對起飛日'},None
+                    candidate=dict(ride,flight_day=date)
+                    self.save_ride(ident,candidate)
+                    ride['flight_day']=date
+                    return 200, {'flight_day':date},None
+                snapshot=dict(ride)
+            return 200, self.ride_flight(snapshot),None
         m = re.fullmatch(r'/api/driver/rides/([\w-]{16})/(start|point|pause|end|renew)',path)
         if not m or method != 'POST':
             return 404, notfound, None

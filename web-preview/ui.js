@@ -24,12 +24,19 @@ const flightMessages = {
   ambiguous:'航班不唯一，請查桃機看板。'
 
 };
-function paintFlight(f, stateId, rowsId) {
+function terminalLabel(raw){
+  const value=String(raw||'').normalize('NFKC').replace(/\s/g,'').toUpperCase();
+  if(/^(?:T?1|第[一1]航[廈厦])$/.test(value))return 'T1';
+  if(/^(?:T?2|第[二2]航[廈厦])$/.test(value))return 'T2';
+  return '';
+}
+function paintFlight(f, stateId, rowsId, kind='passenger') {
   f=f||{};
   tell(stateId,f.state === 'available' ? (f.remark || '') : (flightMessages[f.state] || ''));
-  const bestTime=f.actual?['實際抵達',viewTime(f.actual)]:f.estimated?['預計抵達',viewTime(f.estimated)]:f.scheduled?['表定抵達',viewTime(f.scheduled)]:null;
+  const suffix=kind==='departure'?'起飛':'抵達';
+  const bestTime=f.actual?['實際'+suffix,viewTime(f.actual)]:f.estimated?['預計'+suffix,viewTime(f.estimated)]:f.scheduled?['表定'+suffix,viewTime(f.scheduled)]:null;
   const rows = f.state === 'available' ? [
-    ...(f.terminal ? [['航廈',f.terminal]] : []), ...(bestTime ? [bestTime] : [])
+    ...(kind==='passenger'&&f.terminal ? [['航廈',f.terminal]] : []), ...(kind!=='passenger'&&f.other_end ? [[kind==='departure'?'飛往':'來自',f.other_end]] : []), ...(bestTime ? [bestTime] : [])
   ] : [];
   $(rowsId).replaceChildren(...rows.flatMap(([label,val])=>{
     const a=document.createElement('dt'),b=document.createElement('dd');
@@ -438,7 +445,11 @@ if (document.body.dataset.role === 'passenger') {
     tell('date-label',isDeparture?'上車日':'抵達日');
     tell('time-label',timeLabel(isDeparture));
     $('ride-time').required=isDeparture;
+    $('departure-flight-day').hidden=!isDeparture;
+    $('flight-day').required=isDeparture;
+    if(isDeparture&&!$('flight-day').value)$('flight-day').value=$('day').value;
   };
+  $('day').onchange=()=>{if($('ride-kind').value==='departure')$('flight-day').value=$('day').value;};
   $('ride-kind').addEventListener('change',()=>{
     $('ride-time').value='';$('time-check').hidden=true;
   });
@@ -477,6 +488,7 @@ if (document.body.dataset.role === 'passenger') {
     const departure=r?.type==='送機';
     $('ride-kind').value=departure?'departure':'arrival';$('ride-kind').onchange();
     $('day').value=r?.date||today;$('flight').value=r?.flight||'';
+    $('flight-day').value=departure?$('day').value:'';
     $('ride-time').value=r?.time?r.time.padStart(5,'0'):'';
     $('time-check').hidden=!r?.checkTime;
     tell('time-check',departure?'請確認上車時間，不是航班起飛時間。':'請確認班機到達時間。');
@@ -623,13 +635,18 @@ if (document.body.dataset.role === 'passenger') {
       const route=document.createElement('span');
       const status=document.createElement('span');status.className='trip-list-status';
       route.textContent=[r.day.replaceAll('-','/').slice(5),timeOf(r),r.kind==='departure'?'送機':'接機',r.flight].filter(Boolean).join('　');
+      const terminal=terminalLabel(r.terminal);
+      if(terminal){
+        const location=document.createElement('small');location.className='trip-list-terminal';
+        location.textContent='桃園機場・'+terminal;route.append(location);
+      }
       status.textContent=r.link_expired?'已逾期':stageLabels[r.passenger_stage]||r.flight_label||'';
       status.hidden=!status.textContent;
       b.replaceChildren(route,status);
       b.onclick=()=>openRide(r);return b;
     });
     const list=$('trip-tabs');
-    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.link_expired,timeOf(r),r.passenger_stage,r.flight_label]));
+    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.link_expired,timeOf(r),r.passenger_stage,r.flight_label,r.terminal,r.flight_day]));
     if(list.dataset.signature!==signature){list.replaceChildren(...buttons);list.dataset.signature=signature;}
     return rides;
   };
@@ -641,17 +658,38 @@ if (document.body.dataset.role === 'passenger') {
     setTimeout(pollList,20000);
   }
   setTimeout(pollList,20000);
+  function paintDriverTerminal(raw){
+    const terminal=terminalLabel(raw);
+    tell('driver-terminal',terminal?'桃園機場・'+(terminal==='T1'?'第一':'第二')+'航廈 '+terminal:'');
+    $('driver-terminal').hidden=!terminal;
+  }
+  let flightRevision=0;
   const driverFlight=async(id)=>{
     if(current?.id!==id)return;
+    const revision=++flightRevision;
     try {
       const f=await api('/api/driver/rides/'+id+'/flight',null);
-      if(current?.id!==id)return;
-      $('arrival-flight').hidden=!paintFlight(f,'driver-flight','driver-flight-times');
+      if(current?.id!==id||revision!==flightRevision)return;
+      paintDriverTerminal(f.state==='available'?f.terminal:'');
+      $('arrival-flight').hidden=f.state!=='available'||!paintFlight(f,'driver-flight','driver-flight-times',current.kind);
     } catch {
-      if(current?.id!==id)return;
-      $('arrival-flight').hidden=true;
+      if(current?.id!==id||revision!==flightRevision)return;
+      $('arrival-flight').hidden=true;paintDriverTerminal('');
     }
     flightTimer=setTimeout(()=>driverFlight(id),15000);
+  };
+
+  $('flight-day-form').onsubmit=async e=>{
+    e.preventDefault();
+    if(!current||current.kind!=='departure'||isLocal(current))return;
+    const id=current.id;
+    try{
+      const f=await command('flight-day',{flight_day:$('flight-day-value').value},id);
+      if(current?.id!==id)return;
+      current.flight_day=f.flight_day;
+      clearTimeout(flightTimer);paintDriverTerminal('');$('arrival-flight').hidden=true;
+      driverFlight(id);tell('feedback','已更新起飛日');
+    }catch(error){feedback(error);}
   };
   function show(r, passenger='') {
     linkRevision++;current=r;token=passenger;setTab(r.id);paintRecipient(r.id);paintRoute(r);
@@ -660,6 +698,11 @@ if (document.body.dataset.role === 'passenger') {
     $('arrival-progress').hidden=true;drawRiderUpdates(riderUpdates(r.id));
     $('meeting-driver').hidden=departure;
     const local=isLocal(r);
+    $('edit-flight-day').hidden=!departure||local||r.link_expired;
+    $('edit-flight-day').open=departure&&!r.flight_day&&!local&&!r.link_expired;
+    $('flight-day-value').value=r.flight_day||r.day;
+    $('driver-airport-board').href=departure?'https://web.taoyuan-airport.com/flight_timetable':'https://web.taoyuan-airport.com/flight_arrival';
+    paintDriverTerminal(r.terminal);
     $('link-expired').hidden=!r.link_expired;
     $('enable-link').hidden=!local||r.link_expired;
     $('start').disabled=local||r.link_expired;$('pause').disabled=local||r.link_expired;
@@ -672,7 +715,7 @@ if (document.body.dataset.role === 'passenger') {
     try{note=note||sessionStorage.getItem(noteKey(r.id));}catch{}
     paintDispatchNote(note);
     tell('dispatch-time-display',dispatchTime?timeLabel(r.kind==='departure')+'：'+dispatchTime:'');
-    clearTimeout(flightTimer);$('driver-flight-times').replaceChildren();$('allow-map').checked=false;tell('driver-flight','');if(!departure&&!r.link_expired)driverFlight(r.id);
+    clearTimeout(flightTimer);$('driver-flight-times').replaceChildren();$('allow-map').checked=false;tell('driver-flight','');if(!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
     tell('gps',r.active?'分享中，可重新開始。':'');
     smsStatus();paintShare(r,token);
     if(!token&&!local&&!r.link_expired)recoverShare(r.id);
@@ -783,7 +826,7 @@ if (document.body.dataset.role === 'passenger') {
       const departure=$('ride-kind').value==='departure', day=$('day').value, flight=$('flight').value.trim().toUpperCase();
       if(departure&&(day!==today&&day!==tomorrow)){tell('feedback','上車日限今天或明天。');return;}
       if(departure&&(!time||!/^([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])\d{1,4}[A-Z]?$/.test(flight))){tell('feedback','請核對時間與航班。');return;}
-      const r=await api('/api/driver/rides',null,{day,flight,kind:departure?'departure':'arrival',dispatch_time:time,...v});
+      const r=await api('/api/driver/rides',null,{day,flight,kind:departure?'departure':'arrival',dispatch_time:time,flight_day:departure?$('flight-day').value:day,...v});
       saveAddress(r.id,$('pickup-draft').value,$('dropoff-draft').value);
       $('pickup-draft').value='';$('dropoff-draft').value='';
       if(time){

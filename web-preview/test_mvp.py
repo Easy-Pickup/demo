@@ -126,6 +126,27 @@ class HTTP(unittest.TestCase):
             self.assertEqual(status,400)
             self.assertIn(message,out['error'])
 
+    def test_departure_terminal_uses_confirmed_flight_day_and_never_arrivals(self):
+        app=self.srv.get_app()
+        calls=[]
+        def departures(f,d):
+            calls.append((f,d))
+            return {'state':'available','airport':'TPE','terminal':'T1','other_end':'成田'}
+        app.departure_lookup=departures
+        data={'day':TODAY,'flight':'JX714','kind':'departure','flight_day':'2026-12-20'}
+        status,d,_=self.req('/api/driver/rides',KEY,data)
+        self.assertEqual(status,201)
+        self.assertEqual(self.req('/api/driver/rides/'+d['id']+'/flight',KEY)[1]['terminal'],'T1')
+        self.assertEqual(calls,[('JX714','2026-12-20')])
+        self.assertEqual(self.calls,[])
+        self.assertEqual(self.req('/api/driver/rides?summary=1',KEY)[1]['rides'][0]['terminal'],'T1')
+        self.assertEqual(self.req('/api/driver/rides',KEY,dict(data,flight_day='2026-12-21'))[0],400)
+        _,old,_=self.req('/api/driver/rides',KEY,dict(data,flight_day=''))
+        self.assertEqual(self.req('/api/driver/rides/'+old['id']+'/flight',KEY)[1]['state'],'unavailable')
+        self.assertEqual(self.driver(old,'flight-day',{'flight_day':TODAY})[0],200)
+        self.assertEqual(self.req('/api/driver/rides/'+old['id']+'/flight',KEY)[1]['other_end'],'成田')
+        self.assertEqual(calls[-1],('JX714',TODAY))
+
     def test_driver_list_shows_one_current_status_per_ride(self):
         app=self.srv.get_app()
         times={
@@ -469,6 +490,10 @@ class AirportCSV(unittest.TestCase):
                  'T2,A,JX,714,2026-12-20,22:20:00,2026-12-20,22:25:00,SGN,,\n').encode()
         rows=csv_rows(fixture)
         self.assertEqual(len(rows),2)
+        departure=AirportFeed(lambda:fixture,kind='departure')('JX714',TODAY)
+        self.assertEqual(departure['terminal'],'T1')
+        self.assertEqual(departure['other_end'],'NRT')
+        self.assertEqual(choose_flight(rows,'JX714',TODAY)['terminal'],'T2')
         self.assertEqual(choose_flight(rows,'JX714',TODAY)['estimated'],TODAY+'T23:38:00+08:00')
         self.assertIsNone(choose_flight(rows,'JX714',TODAY)['actual'])
         calls=[]
