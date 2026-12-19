@@ -23,11 +23,11 @@
 <button type="submit" class="quiet">儲存</button></form></details>
 <details id="share-details" open><summary>給乘客</summary>
 <form id="recipient-form"><label for="recipient">收件號碼</label><div class="recipient-row"><input id="recipient" type="tel" maxlength="28" autocomplete="off"><button class="quiet" type="submit">儲存</button></div></form>
-<div class="actions message-actions"><button id="sms" type="button">複製簡訊</button><a id="open-messages" class="button" hidden>開啟訊息</a></div>
-<details id="arrival-share-details" class="entry-section"><summary>連結與簡訊內容</summary><label for="link">本次接機連結</label><input id="link" type="url" readonly>
+<button id="enable-link" type="button" class="quiet" hidden>啟用乘客連結</button><div class="actions message-actions"><button id="sms" type="button">複製簡訊</button><a id="open-messages" class="button" aria-disabled="true">開啟訊息</a></div>
+<details id="arrival-share-details" class="entry-section"><summary>簡訊內容</summary><div id="link-controls"><label for="link">本次行程連結</label><input id="link" type="url" readonly>
 
 <div class="actions message-actions"><button id="copy-link" class="quiet">複製連結</button><button id="renew" class="quiet">重發連結</button></div>
-<label for="message">簡訊</label><textarea id="message" rows="5" readonly></textarea>
+</div><label for="message">簡訊</label><textarea id="message" rows="5" readonly></textarea>
 </details></details>
 
 <details id="driver-location"><summary>我的位置</summary><label class="map-consent"><input type="checkbox" id="allow-map"> 讓乘客知道我在哪</label><div class="actions"><button id="start">開始分享</button><button id="pause" class="quiet">暫停分享</button></div>

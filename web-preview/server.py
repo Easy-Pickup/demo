@@ -345,7 +345,8 @@ class Pickup:
                                                   map_allowed=data.get('map_allowed') is True)
                     return 200, {'saved':True}, None
                 flight_day = ride['flight'], ride['day']
-            flight = self.flight_lookup(*flight_day) if path=='/api/passenger' else None
+                is_arrival = ride['kind']=='arrival'
+            flight = self.flight_lookup(*flight_day) if path=='/api/passenger' and is_arrival else None
             with self.lock:
                 # Airport lookup may take seconds. Recheck access and point after it returns.
                 now = self.now()
@@ -358,7 +359,7 @@ class Pickup:
                     'lat':loc['lat'], 'lon':loc['lon'], 'accuracy':loc['accuracy'],
                     'received':loc['received'].isoformat(),
                     'ttl_ms':max(0, int((45-(now-loc['received']).total_seconds())*1000))}
-                return 200, {'day':ride['day'], 'flight':ride['flight'],
+                return 200, {'day':ride['day'], 'flight':ride['flight'], 'kind':ride['kind'],
                              'sharing':ride['active'], 'location':point,
                              'map_allowed':bool(point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
@@ -376,11 +377,14 @@ class Pickup:
         if path == '/api/driver/rides' and method == 'GET':
             with self.lock:
                 self.cleanup(now)
-                return 200, {'rides':[dict(id=i,day=r['day'],flight=r['flight'],active=r['active'])
+                return 200, {'rides':[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'])
                                       for i,r in self.rides.items()]}, None
         if path == '/api/driver/rides' and method == 'POST':
             date = data.get('day')
             f = data.get('flight')
+            kind = data.get('kind','arrival')
+            if kind not in ('arrival','departure'):
+                return 400, {'error':'請選接機或送機'},None
             if not isinstance(date,str) or not isinstance(f,str):
                 return 400, {'error':'請填日期和航班'},None
             f = f.strip().upper().replace(' ','').replace('-','')
@@ -409,11 +413,11 @@ class Pickup:
                 passenger = self.invite_token(ident,version)
                 hashed = hashlib.sha256(passenger.encode()).digest()
                 expires = dt.datetime.combine(day+dt.timedelta(days=1),dt.time.min,tzinfo=TW)
-                self.rides[ident] = dict(day=date,flight=f,hash=hashed,expires=expires,latest=None,active=False,ended=False,stream=None,viewer=None)
+                self.rides[ident] = dict(day=date,flight=f,kind=kind,hash=hashed,expires=expires,latest=None,active=False,ended=False,stream=None,viewer=None)
                 self.rides[ident]['invite_version']=version
                 self.rides[ident]['vehicle'] = dict(plate=plate,phone=phone)
                 self.by_hash[hashed] = ident
-                return 201, {'id':ident,'day':date,'flight':f,'passenger':passenger,'expires':expires.isoformat(),'vehicle':self.rides[ident]['vehicle']},None
+                return 201, {'id':ident,'day':date,'flight':f,'kind':kind,'passenger':passenger,'expires':expires.isoformat(),'vehicle':self.rides[ident]['vehicle']},None
         lm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/link',path)
         if lm and method == 'GET':
             ident=lm.group(1)
@@ -439,6 +443,8 @@ class Pickup:
                 ride = self.rides.get(fm.group(1))
                 if not ride:
                     return 404, notfound, None
+                if ride['kind']=='departure':
+                    return 200, {'state':'unavailable'},None
                 flight_day = ride['flight'], ride['day']
             return 200, self.flight_lookup(*flight_day), None
         m = re.fullmatch(r'/api/driver/rides/([\w-]{16})/(start|point|pause|end|renew)',path)

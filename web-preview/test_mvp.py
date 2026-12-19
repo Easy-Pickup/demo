@@ -253,6 +253,29 @@ class HTTP(unittest.TestCase):
         self.assertNotIn('分享目前在機場的位置', body)
         self.assertIn('分享一次位置', self.req('/help')[1].decode())
 
+    def test_departure_invite_and_location_are_private(self):
+        status, dep, _ = self.req('/api/driver/rides', KEY, {'day':TODAY,'flight':'BR765','kind':'departure'})
+        self.assertEqual(status,201)
+        _, restored, _ = self.req('/api/driver/rides/'+dep['id']+'/link',KEY)
+        self.assertEqual(restored['passenger'],dep['passenger'])
+        arr=self.book('BR765')
+        d,a=self.claim(dep),self.claim(arr)
+        _, start, _ = self.driver(dep,'start',dict(map_allowed=True))
+        self.assertEqual(self.driver(dep,'point',dict(lat=25,lon=121,accuracy=10,stream=start['stream']))[0],200)
+        _, state, _ = self.req('/api/passenger',dep['passenger'],cookie=d)
+        self.assertEqual(state['kind'],'departure')
+        self.assertTrue(state['map_allowed'])
+        self.assertIsNotNone(state['location'])
+        self.assertIsNone(state['flight_status'])
+        self.assertEqual(self.calls,[])
+        _, other, _ = self.req('/api/passenger/state',arr['passenger'],cookie=a)
+        self.assertEqual(other['kind'],'arrival')
+        self.assertIsNone(other['location'])
+        self.assertFalse(other['map_allowed'])
+        self.assertEqual(self.driver(dep,'end')[0],200)
+        self.assertEqual(self.req('/api/passenger/state',dep['passenger'],cookie=d)[0],404)
+        self.assertEqual(self.req('/api/passenger/state',arr['passenger'],cookie=a)[0],200)
+
 class AirportCSV(unittest.TestCase):
     def test_airport_day_and_flight_are_all_required(self):
         self.assertEqual(choose_flight(ROWS,'JX714',TODAY)['terminal'],'2')
