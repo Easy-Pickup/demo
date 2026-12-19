@@ -164,9 +164,38 @@ function parseDispatch(input,today) {
   }
   return {rows};
 }
+function updateState(){return {seen:new Map(),pending:new Map()};}
+function trackUpdate(state,type,version,label){
+  if(!version){state.pending.delete(type);return;}
+  if(state.seen.get(type)===version)return;
+  state.seen.set(type,version);state.pending.set(type,label);
+}
+function renderUpdate(card,prefix,state){
+  const box=$(card),wrapper=$(prefix+'-update'),text=$(prefix+'-update-text');
+  const message=[...state.pending.values()].join('、');
+  box.classList.toggle('trip-has-update',Boolean(message));
+  wrapper.hidden=!message;
+  if(text.textContent!==message)text.textContent=message;
+}
+function nextDriverLocation(previous, latest){
+  if(!previous)return true;
+  const dt=Date.parse(latest.received)-Date.parse(previous.received);
+  const lat=latest.lat-previous.lat,lon=(latest.lon-previous.lon)*Math.cos(latest.lat*Math.PI/180);
+  return dt>=60000&&Math.hypot(lat,lon)*111000>=80;
+}
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
-  let mapEnabled=false, point=null, expiryTimer=null, isDeparture=false;
+  let mapEnabled=false, point=null, expiryTimer=null, isDeparture=false, lastLocationNotice=null;
+  const driverUpdates=updateState();
+  const paintDriverUpdates=()=>renderUpdate('driver-panel','driver',driverUpdates);
+  $('driver-update-seen').onclick=()=>{driverUpdates.pending.clear();paintDriverUpdates();};
+  function noticeDriverLocation(loc){
+    if(nextDriverLocation(lastLocationNotice,loc)){
+      lastLocationNotice=loc;
+      trackUpdate(driverUpdates,'location',loc.received,'司機位置有更新');
+      paintDriverUpdates();
+    }
+  }
   function driverPanel(){
     $('driver-panel').hidden=$('driver-contact').hidden&&$('vehicle').hidden&&$('map').hidden;
   }
@@ -190,6 +219,7 @@ if (document.body.dataset.role === 'passenger') {
     tell('map','看司機位置');
     $('position-time').hidden=true;tell('position-time','');
     driverPanel();
+    lastLocationNotice=null;trackUpdate(driverUpdates,'location',null);paintDriverUpdates();
     hideMap();
   }
   function paintMap() {
@@ -296,7 +326,7 @@ if (document.body.dataset.role === 'passenger') {
         clearTimeout(expiryTimer);
         expiryTimer=setTimeout(clearLocation,Math.min(point.ttl_ms,45000));
         $('map').hidden=false;
-        driverPanel();paintMap();
+        driverPanel();noticeDriverLocation(point);paintMap();
       }else clearLocation();
     } catch(e) {
       clearLocation();
@@ -492,6 +522,16 @@ if (document.body.dataset.role === 'passenger') {
   }
   function resetRiderMap(){riderOpen=false;riderUrl=null;paintRiderMap();}
   $('rider-map').onclick=()=>{if(riderUrl){riderOpen=!riderOpen;paintRiderMap();}};
+  const tripUpdates=new Map();
+  function riderUpdates(id){
+    if(!tripUpdates.has(id))tripUpdates.set(id,updateState());
+    return tripUpdates.get(id);
+  }
+  const drawRiderUpdates=state=>renderUpdate('arrival-progress','passenger',state);
+  $('passenger-update-seen').onclick=()=>{
+    if(!current)return;
+    const state=riderUpdates(current.id);state.pending.clear();drawRiderUpdates(state);
+  };
   async function riderPoint(id){
     if(current?.id!==id)return;
     const revision=riderRevision;
@@ -505,10 +545,16 @@ if (document.body.dataset.role === 'passenger') {
       if(!riderUrl)riderOpen=false;
       paintRiderMap();
       $('arrival-progress').hidden=!(progress||meeting||point);
+      const state=riderUpdates(id);
+      trackUpdate(state,'progress',progress?.updated,'乘客進度有更新');
+      trackUpdate(state,'meeting',meeting?.updated,'會面點有更新');
+      trackUpdate(state,'location',point?.received,'乘客分享了位置');
+      drawRiderUpdates(state);
     }catch{
       if(current?.id!==id||revision!==riderRevision)return;
       resetRiderMap();
       $('arrival-progress').hidden=false;
+      drawRiderUpdates(updateState());
       tell('progress-driver','進度無法更新');
       tell('meeting-driver','');
       tell('passenger-point','');
@@ -561,7 +607,7 @@ if (document.body.dataset.role === 'passenger') {
     linkRevision++;current=r;token=passenger;setTab(r.id);paintRecipient(r.id);paintRoute(r);
     const departure=r.kind==='departure';
     $('arrival-flight').hidden=true;
-    $('arrival-progress').hidden=true;
+    $('arrival-progress').hidden=true;drawRiderUpdates(riderUpdates(r.id));
     $('meeting-driver').hidden=departure;
     const local=isLocal(r);
     $('enable-link').hidden=!local;
@@ -618,7 +664,7 @@ if (document.body.dataset.role === 'passenger') {
       const fresh=await command('renew',{},id);
       if(current?.id!==id)return;
       token=fresh.passenger;current.vehicle=fresh.vehicle;current.active=false;
-      resetRiderMap();$('arrival-progress').hidden=true;
+      resetRiderMap();$('arrival-progress').hidden=true;tripUpdates.delete(id);drawRiderUpdates(updateState());
       tell('gps','');
       smsStatus('已更新。請複製簡訊，把新連結傳給乘客。');
     }catch{
@@ -759,7 +805,7 @@ if (document.body.dataset.role === 'passenger') {
     try{
       if(local){if(action!=='end')return;departures.delete(current.id);persistDepartures();}else await command(action);current.active=false;
       tell('gps',action==='end'?'已結束，乘客連結失效。':'已暫停');
-      if(action==='end'){saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('');dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';tell('feedback','已結束');}
+      if(action==='end'){tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('');dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';tell('feedback','已結束');}
       await refresh();
     }catch(e){tell('gps','未確認停止，請連線重試。');}
   };

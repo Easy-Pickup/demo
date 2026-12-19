@@ -103,3 +103,7 @@ main{max-width:34rem;padding-top:18px}
 .button[aria-disabled=true]{background:#e6eceb;color:#52706b;cursor:default}
 
 .driver-list-actions{display:flex;gap:6px}
+
+.trip-has-update{outline:3px solid #b42318;outline-offset:-3px}
+.trip-update{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin:8px 0 12px;color:#9c241b;font-size:1.12rem;font-weight:800}
+.trip-update button.quiet{background:#fff0ee;color:#902219;min-width:80px;width:auto}
