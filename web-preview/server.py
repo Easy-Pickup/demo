@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import math
+import logging
 import os
 import re
 import secrets
@@ -21,7 +22,9 @@ ROOT = Path(__file__).resolve().parent
 TW = dt.timezone(dt.timedelta(hours=8))
 AIRPORT = 'https://web.taoyuan-airport.com/flight_arrival'
 CSV_URL = 'https://odp.taoyuan-airport.com/dataset/2025102001?format=csv'
-CSV_ATTRIBUTION = '桃園國際機場股份有限公司｜桃園國際機場即時航班第二版'
+CSV_FALLBACK = 'https://odp.taoyuan-airport.com/dataset/2023081816?format=csv'
+LOG = logging.getLogger('gunicorn.error')
+CSV_ATTRIBUTION = '桃園國際機場股份有限公司｜桃園國際機場即時航班'
 STATIC = {'/': ('driver.html', 'text/html'), '/p': ('passenger.html', 'text/html'),
           '/ui.js': ('ui.js', 'text/javascript'), '/style.css': ('style.css', 'text/css')}
 FLIGHT = re.compile(r'(?=[A-Z0-9]{2}[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[0-9]{1,4}[A-Z]?\Z')
@@ -92,11 +95,13 @@ def csv_times(day, clock):
 
 def csv_rows(raw):
     reader=csv.DictReader(io.StringIO(raw.decode('utf-8-sig'), newline=''))
-    if not CSV_REQUIRED.issubset(reader.fieldnames or ()):
+    fields=set(reader.fieldnames or ())
+    direction, state = ('方向','備註') if CSV_REQUIRED.issubset(fields) else ('種類','航班狀態')
+    if not ((CSV_REQUIRED-{'方向','備註'})|{direction,state}).issubset(fields):
         raise ValueError('Airport CSV schema changed')
     parsed=[]
     for r in reader:
-        if (r.get('方向') or '').strip().upper()!='A':
+        if (r.get(direction) or '').strip().upper()!='A':
             continue
         flight=(r['班次'] or '').strip().upper()
         if not re.fullmatch(r'[0-9]{1,4}[A-Z]?',flight):
@@ -110,22 +115,22 @@ def csv_rows(raw):
             ArrivalAirportID='TPE', DepartureAirportID=(r['往來地點'] or '').strip().upper(),
             ScheduleArrivalTime=scheduled, EstimatedArrivalTime=csv_times(r['預計日期'],r['預計時間']),
             Terminal=(r['航廈'] or '').strip(), ArrivalRemark='／'.join(
-                x.strip() for x in (r['備註'] or '',r['航班動態中文'] or '') if x.strip())))
+                x.strip() for x in (r[state] or '',r['航班動態中文'] or '') if x.strip())))
     if not parsed:
         raise ValueError('Airport CSV has no valid arrival rows')
     return parsed
 
-def fetch_airport_bytes():
-    request=urllib.request.Request(CSV_URL,headers={'Accept':'text/csv','User-Agent':'Easy-Pickup/0.1 public-flight-data'})
-    with urllib.request.urlopen(request,timeout=8) as response:
+def fetch_airport_bytes(url=CSV_URL):
+    request=urllib.request.Request(url,headers={'Accept':'text/csv','User-Agent':'Easy-Pickup/0.1 public-flight-data'})
+    with urllib.request.urlopen(request,timeout=4) as response:
         data=response.read(2_500_001)
     if len(data)>2_500_000:
         raise ValueError('Airport CSV size exceeded')
     return data
 
 class AirportFeed:
-    def __init__(self, loader=fetch_airport_bytes):
-        self.loader=loader
+    def __init__(self, loader=None):
+        self.loaders = [loader] if loader else [fetch_airport_bytes, lambda: fetch_airport_bytes(CSV_FALLBACK)]
         self.lock=threading.Lock()
         self.bundle=('unavailable',[],None)
         self.next_try=0
@@ -134,12 +139,18 @@ class AirportFeed:
         with self.lock:
             now=time.monotonic()
             if now>=self.next_try:
-                try:
-                    self.bundle=('available',csv_rows(self.loader()),dt.datetime.now(TW))
-                except (OSError,ValueError,TypeError,KeyError,csv.Error):
-                    self.bundle=('unavailable',[],None)
-                self.next_try=time.monotonic()+150
+                for loader in self.loaders:
+                    try:
+                        self.bundle=('available',csv_rows(loader()),dt.datetime.now(TW))
+                        self.next_try=time.monotonic()+150
+                        break
+                    except (OSError,ValueError,TypeError,KeyError,csv.Error) as err:
+                        LOG.info('Airport feed request failed: %s', type(err).__name__)
+                else:
+                    self.next_try=time.monotonic()+20
             state,rows,fetched=self.bundle
+        if fetched and (dt.datetime.now(TW)-fetched).total_seconds()>300:
+            return {'state':'unavailable'}
         if state!='available':
             return {'state':state}
         result=choose_flight(rows,flight,day)
@@ -167,8 +178,11 @@ class Pickup:
             if now >= ride['expires'] or ride['ended']:
                 self.by_hash.pop(ride['hash'], None)
                 self.rides.pop(ident, None)
-            elif ride['latest'] and (now - ride['latest']['received']).total_seconds() >= 45:
-                ride['latest'] = None
+            else:
+                if ride['latest'] and (now - ride['latest']['received']).total_seconds() >= 45:
+                    ride['latest'] = None
+                if ride.get('passenger_point') and (now - ride['passenger_point']['received']).total_seconds() >= 120:
+                    ride['passenger_point'] = None
 
     def is_admin(self, key):
         return hmac.compare_digest(key.encode(), self.admin) if len(key) < 200 else False
@@ -192,7 +206,7 @@ class Pickup:
         unauthorized = {'error':'管理密碼不正確'}
         notfound = {'error':'連結無效、未到分享日、已關閉或已過期'}
         key = env.get('HTTP_AUTHORIZATION','').removeprefix('Bearer ') if env.get('HTTP_AUTHORIZATION','').startswith('Bearer ') else ''
-        if (path,method) in (('/api/passenger','GET'),('/api/passenger/claim','POST')):
+        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/claim','POST'),('/api/passenger/point','POST')):
             if not TOKEN.fullmatch(key):
                 return 404, notfound, None
             hashed = hashlib.sha256(key.encode()).digest()
@@ -210,7 +224,7 @@ class Pickup:
                 ticket = cookies[cookie_name].value if cookie_name in cookies else ''
                 valid_ticket = (TOKEN.fullmatch(ticket) and ride['viewer'] and
                     hmac.compare_digest(hashlib.sha256(ticket.encode()).digest(),ride['viewer']))
-                if method == 'POST':
+                if path == '/api/passenger/claim':
                     if ride['viewer']:
                         if not valid_ticket:
                             return 409, {'error':'這筆連結已在另一個瀏覽器開啟。請原瀏覽器開啟，或請司機重發。'}, None
@@ -224,8 +238,21 @@ class Pickup:
                     return 200, {'claimed':True}, None
                 if not valid_ticket:
                     return 401, {'error':'請先按「查看此趟接機」'},None
+                if path == '/api/passenger/point':
+                    status, data = self.body(env)
+                    if status != 200:
+                        return status, {'error':'定位資料格式錯誤'}, None
+                    if data.get('clear') is True:
+                        ride['passenger_point'] = None
+                        return 200, {'saved':False}, None
+                    lat,lon,acc=(data.get(k) for k in ('lat','lon','accuracy'))
+                    if not all(type(x) in (int,float) and math.isfinite(x) for x in (lat,lon,acc)) or not (-90<=lat<=90 and -180<=lon<=180 and 0<=acc<=5000):
+                        return 400, {'error':'定位資料無效或精度不足'}, None
+                    ride['passenger_point'] = dict(lat=round(lat,5),lon=round(lon,5),accuracy=round(acc),received=now,
+                                                  map_allowed=data.get('map_allowed') is True)
+                    return 200, {'saved':True}, None
                 flight_day = ride['flight'], ride['day']
-            flight = self.flight_lookup(*flight_day)
+            flight = self.flight_lookup(*flight_day) if path=='/api/passenger' else None
             with self.lock:
                 # Airport lookup may take seconds. Recheck access and point after it returns.
                 now = self.now()
@@ -241,7 +268,8 @@ class Pickup:
                 return 200, {'day':ride['day'], 'flight':ride['flight'],
                              'sharing':ride['active'], 'location':point,
                              'map_allowed':bool(point and ride.get('map_allowed')),
-                             'flight_status':flight, 'airport_url':AIRPORT}, None
+                             'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
+                             'passenger_shared':bool(ride.get('passenger_point'))}, None
 
         if not path.startswith('/api/driver/') or method not in ('GET','POST'):
             return 404, notfound, None
@@ -271,6 +299,14 @@ class Pickup:
                 return 400, {'error':'請選擇今天或明天的桃機表定抵達日期（台灣）'},None
             if not FLIGHT.fullmatch(f):
                 return 400, {'error':'請用機票或桃機看板上的航班號，例如 5J310；不接受 APJ 等三字代碼'},None
+            plate=data.get('plate','')
+            phone=data.get('phone','')
+            if not isinstance(plate,str) or not isinstance(phone,str):
+                return 400, {'error':'請核對車牌和聯絡電話'}, None
+            plate=plate.strip().upper()
+            phone=phone.strip().replace(' ','').replace('-','')
+            if plate and not re.fullmatch(r'[A-Z0-9-]{2,12}',plate) or phone and not re.fullmatch(r'\+?[0-9]{8,15}',phone):
+                return 400, {'error':'請核對車牌和聯絡電話'}, None
             with self.lock:
                 self.cleanup(now)
                 if len(self.rides) >= 30:
@@ -280,8 +316,18 @@ class Pickup:
                 hashed = hashlib.sha256(passenger.encode()).digest()
                 expires = dt.datetime.combine(day+dt.timedelta(days=1),dt.time.min,tzinfo=TW)
                 self.rides[ident] = dict(day=date,flight=f,hash=hashed,expires=expires,latest=None,active=False,ended=False,stream=None,viewer=None)
+                self.rides[ident]['vehicle'] = dict(plate=plate,phone=phone)
                 self.by_hash[hashed] = ident
                 return 201, {'id':ident,'day':date,'flight':f,'passenger':passenger,'expires':expires.isoformat()},None
+        pm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/passenger-point',path)
+        if pm and method == 'GET':
+            with self.lock:
+                self.cleanup(now)
+                ride=self.rides.get(pm.group(1))
+                if not ride:
+                    return 404, notfound, None
+                point=ride.get('passenger_point')
+                return 200, {'point':dict(point,received=point['received'].isoformat()) if point else None}, None
         fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/flight',path)
         if fm and method == 'GET':
             with self.lock:
@@ -305,6 +351,7 @@ class Pickup:
                 passenger = secrets.token_urlsafe(32)
                 ride['hash'] = hashlib.sha256(passenger.encode()).digest()
                 ride['viewer'] = None
+                ride['passenger_point'] = None
                 self.by_hash[ride['hash']] = ident
                 ride['active'],ride['latest'] = False,None
                 return 200, {'passenger':passenger}, None

@@ -105,6 +105,37 @@ class HTTP(unittest.TestCase):
             self.assertEqual(status,400)
             self.assertIn(message,out['error'])
 
+    def test_passenger_one_time_point_only_this_driver_and_expires(self):
+        a=self.book(); b=self.book('KE2021'); c=self.claim(a); wrong=self.claim(b)
+        api='/api/passenger/point'
+        driver_api='/api/driver/rides/'+a['id']+'/passenger-point'
+        other_api='/api/driver/rides/'+b['id']+'/passenger-point'
+        pos=dict(lat=25,lon=121,accuracy=10)
+        self.assertEqual(self.req(api,a['passenger'],pos,wrong)[0],401)
+        self.assertEqual(self.req(api,a['passenger'],pos,c)[0],200)
+        self.assertEqual(self.req(driver_api,a['passenger'])[0],401)
+        self.assertIsNone(self.req(other_api,KEY)[1]['point'])
+        self.assertEqual(self.req(driver_api,KEY)[1]['point']['lat'],25)
+        self.assertFalse(self.req(driver_api,KEY)[1]['point']['map_allowed'])
+        self.clock+=dt.timedelta(seconds=121)
+        self.assertIsNone(self.req(driver_api,KEY)[1]['point'])
+        self.req(api,a['passenger'],dict(pos,map_allowed=True),c)
+        self.assertTrue(self.req(driver_api,KEY)[1]['point']['map_allowed'])
+        self.req(api,a['passenger'],{'clear':True},c)
+        self.assertIsNone(self.req(driver_api,KEY)[1]['point'])
+
+    def test_contact_scoped_to_claimed_ride_and_state_does_not_fetch_airport(self):
+        _,a,_=self.req('/api/driver/rides',KEY,{'flight':'KE2021','day':TODAY,'plate':'ZZ-1234','phone':'0900000000'})
+        b=self.book(); c=self.claim(a); wrong=self.claim(b)
+        uri='/api/passenger/state'
+        self.assertEqual(self.req(uri,a['passenger'],cookie=wrong)[0],401)
+        self.assertEqual(self.req(uri,b['passenger'],cookie=wrong)[1]['vehicle']['plate'],'')
+        out=self.req(uri,a['passenger'],cookie=c)[1]
+        self.assertEqual(out['vehicle'],{'plate':'ZZ-1234','phone':'0900000000'})
+        self.assertNotIn('ZZ-1234',str(self.req('/api/driver/rides',KEY)[1]))
+        self.assertIsNone(out['flight_status'])
+        self.assertEqual(self.calls,[])
+
     def test_day_and_point_expiry(self):
         self.assertEqual(self.req('/api/driver/rides',KEY,{'flight':'JX714','day':'2026-12-18'})[0],400)
         f=self.book(date='2026-12-20')
@@ -168,6 +199,13 @@ class AirportCSV(unittest.TestCase):
         self.assertEqual(f('JX714',TODAY)['state'],'available')
         self.assertEqual(f('BR810',TODAY)['state'],'not_found')
         self.assertEqual(len(calls),1)
+
+    def test_legacy_official_fields(self):
+        raw=('航廈,種類,航空公司代碼,班次,表訂日期,表訂時間,預計日期,預計時間,往來地點,航班狀態,航班動態中文\n'
+             'T1,A,KE,2021,2026-12-19,09:50,2026-12-19,09:49,ICN,已到,抵達機坪\n').encode()
+        f=choose_flight(csv_rows(raw),'KE2021',TODAY)
+        self.assertEqual(f['remark'],'已到／抵達機坪')
+        self.assertEqual(f['terminal'],'T1')
 
     def test_unavailable_and_schema_change(self):
         for load in (lambda: b'<html>access unavailable</html>', lambda: (_ for _ in ()).throw(TimeoutError())):
