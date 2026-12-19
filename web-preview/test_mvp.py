@@ -465,6 +465,36 @@ class HTTP(unittest.TestCase):
             restart()
             self.assertEqual(self.req(api,KEY)[0],404)
 
+    def test_edit_pickup_time_keeps_same_invite_and_preserves_flight_and_details(self):
+        import tempfile
+        from pathlib import Path
+        from ride_store import RideStore
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/'test.sqlite3'
+            def restart():
+                self.srv.set_app(Pickup(KEY,lambda:self.clock,store=RideStore(path=path)))
+            restart()
+            payload=dict(kind='departure',day=TODAY,flight_day='2026-12-20',
+                         dispatch_time='06:00',flight='BR265',details={'note':'測試保留'})
+            status,ride,_=self.req('/api/driver/rides',KEY,payload)
+            self.assertEqual(status,201)
+            self.assertEqual(ride['dispatch_time'],'06:00')
+            api='/api/driver/rides/'+ride['id']
+            invite=ride['passenger'];browser=self.claim(ride)
+            self.assertEqual(self.req(api+'/details',KEY,{'dispatch_time':'24:00'})[0],400)
+            self.assertEqual(self.req(api+'/details',KEY,{'dispatch_time':'6 PM'})[0],400)
+            status,details,_=self.req(api+'/details',KEY,{'dispatch_time':'06:30'})
+            self.assertEqual((status,details),(200,{'dispatch_time':'06:30','details':payload['details']}))
+            self.assertEqual(self.req(api+'/details',KEY,{'mode':'fill','dispatch_time':'18:00'})[1]['dispatch_time'],'06:30')
+            arrival=self.book('BR88')
+            self.assertEqual(self.driver(arrival,'details',{'dispatch_time':'06:00'})[0],400)
+            restart()
+            row=next(r for r in self.req('/api/driver/rides',KEY)[1]['rides'] if r['id']==ride['id'])
+            self.assertEqual(row['dispatch_time'],'06:30')
+            self.assertEqual(row['flight_day'],payload['flight_day'])
+            self.assertEqual(self.req(api+'/link',KEY)[1]['passenger'],invite)
+            self.assertEqual(self.req('/api/passenger/state',invite,cookie=browser)[0],200)
+
     def test_old_stream_is_not_accepted_after_restart(self):
         a=self.book()
         _,old,_=self.driver(a,'start');self.driver(a,'pause')

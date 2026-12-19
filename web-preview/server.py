@@ -669,14 +669,17 @@ class Pickup:
                 time=data.get('dispatch_time','')
                 if (patch is None or mode not in ('edit','fill') or
                     not isinstance(time,str) or
-                    (time and (mode!='fill' or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',time)))):
+                    (time and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',time)) or
+                    (mode=='edit' and 'dispatch_time' in data and (not time or ride['kind']!='departure'))):
                     return 400, {'error':'請核對派單明細'},None
                 if mode=='fill':
                     # Legacy phone may have stale values. Never replace any
                     # value already saved, including a deliberately cleared field.
                     patch={k:v for k,v in patch.items() if v and k not in saved}
                 details={**saved,**patch}
-                candidate=dict(ride,details=details,dispatch_time=ride['dispatch_time'] or time)
+                saved_time=ride['dispatch_time']
+                new_time=(saved_time or time) if mode=='fill' else (time or saved_time)
+                candidate=dict(ride,details=details,dispatch_time=new_time)
                 self.save_ride(ident,candidate)
                 ride.update(candidate)
                 return 200, {'details':details,'dispatch_time':ride['dispatch_time']},None
