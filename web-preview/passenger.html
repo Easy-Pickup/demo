@@ -1,17 +1,17 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜接機進度</title><link rel="stylesheet" href="/style.css"><script type="module" src="/ui.js"></script></head>
 <body data-role="passenger"><main>
-<header><span class="brand">Easy-Pickup</span><h1>接機進度</h1></header>
-<section class="card"><p id="trip" class="trip-identity" hidden></p><p id="vehicle" hidden></p><div id="driver-contact" class="contact-actions" hidden><a id="call">致電司機</a><a id="text-driver">傳簡訊給司機</a></div><p id="position" aria-live="polite">開啟後請使用同一個瀏覽器。</p><button id="claim">查看行程</button><button id="map" type="button" class="quiet" hidden>司機位置</button><p id="pointnote" hidden>開啟地圖會將司機位置提供給 OpenStreetMap。</p><iframe id="mapframe" title="司機最新位置地圖" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe></section>
-<section class="card" id="rider" hidden><h2>回報進度</h2>
-<div id="progress-options" class="progress-options" role="group" aria-label="回報進度">
+<header><span class="brand">Easy-Pickup</span><h1>接機</h1></header>
+<section class="card"><p id="trip" class="trip-identity" hidden></p><p id="vehicle" hidden></p><div id="driver-contact" class="contact-actions" hidden><a id="call">打電話</a><a id="text-driver">傳簡訊</a></div><p id="position" aria-live="polite"></p><button id="claim">查看行程</button><button id="map" type="button" class="quiet" hidden>查看地圖</button><iframe id="mapframe" title="司機最新位置地圖" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe></section>
+<section class="card" id="rider" hidden><h2>接機進度</h2>
+<div id="progress-options" class="progress-options" role="group" aria-label="接機進度">
 <button type="button" class="quiet" data-stage="deplaned" aria-pressed="false">剛下飛機</button>
-<button type="button" class="quiet" data-stage="passport" aria-pressed="false">證照查驗中</button>
+<button type="button" class="quiet" data-stage="passport" aria-pressed="false">查驗護照</button>
 <button type="button" class="quiet" data-stage="bags" aria-pressed="false">等行李</button>
 <button type="button" class="quiet" data-stage="customs" aria-pressed="false">過海關</button>
-<button type="button" class="quiet" data-stage="hall" aria-pressed="false">已到接機大廳</button>
+<button type="button" class="quiet" data-stage="hall" aria-pressed="false">到接機大廳</button>
 </div><p id="progress-readback" role="status"></p>
-<form id="meeting-form"><label for="meeting-number">會面點</label><input id="meeting-number" type="text" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" placeholder="柱號" required><button id="meeting-send">送出</button><p id="meeting-readback" role="status"></p></form><details id="location-options"><summary>分享目前在機場的位置</summary><p>只分享這一次，不會持續追蹤。</p><label class="map-consent"><input id="rider-allow-map" type="checkbox"> 允許司機點開地圖時把這筆位置交給 OpenStreetMap</label><div class="actions"><button id="send-point">分享位置</button><button id="clear-point" class="quiet" hidden>撤回位置</button></div><p id="rider-feedback" role="status"></p></details></section>
+<form id="meeting-form"><label for="meeting-number">柱號</label><input id="meeting-number" type="text" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" required><button id="meeting-send">回報</button><p id="meeting-readback" role="status"></p></form><details id="location-options"><summary>分享位置</summary><label class="map-consent"><input id="rider-allow-map" type="checkbox"> 允許司機看地圖</label><div class="actions"><button id="send-point">分享一次位置</button><button id="clear-point" class="quiet" hidden>撤回位置</button></div><p id="rider-feedback" role="status"></p></details></section>
 <details class="card" id="plane" hidden><summary>航班</summary><p id="flightstate" aria-live="polite"></p><dl id="flighttimes"></dl><a href="https://web.taoyuan-airport.com/flight_arrival" rel="noreferrer">桃機看板</a></details>
 <footer class="page-footer"><a href="/help#passenger" target="_blank" rel="noopener noreferrer">使用說明</a></footer>
 </main></body></html>

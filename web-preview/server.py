@@ -280,8 +280,8 @@ class Pickup:
         if path in STATIC and method == 'GET':
             file, mime = STATIC[path]
             return 200, (ROOT/file).read_bytes(), mime
-        unauthorized = {'error':'管理密碼不正確'}
-        notfound = {'error':'連結無效、未到分享日、已關閉或已過期'}
+        unauthorized = {'error':'密碼不正確'}
+        notfound = {'error':'連結目前無法使用'}
         key = env.get('HTTP_AUTHORIZATION','').removeprefix('Bearer ') if env.get('HTTP_AUTHORIZATION','').startswith('Bearer ') else ''
         if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST')):
             if not TOKEN.fullmatch(key):
@@ -304,7 +304,7 @@ class Pickup:
                 if path == '/api/passenger/claim':
                     if ride['viewer']:
                         if not valid_ticket:
-                            return 409, {'error':'這筆連結已在另一個瀏覽器開啟。請原瀏覽器開啟，或請司機重發。'}, None
+                            return 409, {'error':'請用原瀏覽器開啟，或請司機重發。'}, None
                     else:
                         ticket = secrets.token_urlsafe(32)
                         ride['viewer'] = hashlib.sha256(ticket.encode()).digest()
@@ -314,7 +314,7 @@ class Pickup:
                                                 + ('; Secure' if secure else ''))
                     return 200, {'claimed':True}, None
                 if not valid_ticket:
-                    return 401, {'error':'請先按「查看此趟接機」'},None
+                    return 401, {'error':'請先按「查看行程」'},None
                 if path == '/api/passenger/progress':
                     status,data=self.body(env)
                     if status!=200:return status, {'error':'進度資料格式錯誤'}, None
@@ -328,7 +328,7 @@ class Pickup:
                     if status!=200:return status, {'error':'會面點格式錯誤'}, None
                     n=data.get('number')
                     if type(n) is not int or not 1<=n<=99:
-                        return 400, {'error':'請填會面點號碼（1–99）'}, None
+                        return 400, {'error':'請填 1–99 號柱'}, None
                     ride['meeting']=dict(number=n,updated=now.isoformat())
                     return 200, {'meeting':ride['meeting']}, None
                 if path == '/api/passenger/point':
@@ -387,11 +387,11 @@ class Pickup:
             try:
                 day = dt.date.fromisoformat(date)
             except ValueError:
-                return 400, {'error':'請選擇有效的桃機表定抵達日期'},None
+                return 400, {'error':'請核對抵達日'},None
             if day.isoformat() != date or not 0 <= (day - now.date()).days <= 1:
-                return 400, {'error':'請選擇今天或明天的桃機表定抵達日期（台灣）'},None
+                return 400, {'error':'抵達日限今天或明天（台灣）'},None
             if not FLIGHT.fullmatch(f):
-                return 400, {'error':'請用機票或桃機看板上的航班號，例如 5J310；不接受 APJ 等三字代碼'},None
+                return 400, {'error':'請填機票上的航班，例如 5J310'},None
             plate=data.get('plate','')
             phone=data.get('phone','')
             if not isinstance(plate,str) or not isinstance(phone,str):
@@ -469,10 +469,10 @@ class Pickup:
                     self.cleanup(now)
                 return 200, {'sharing':False},None
             if ride['day'] != now.date().isoformat():
-                return 409, {'error':'只能在這筆行程的台灣日期分享位置'},None
+                return 409, {'error':'到行程當天才能分享位置'},None
             if command == 'start':
                 if any(r['active'] for i,r in self.rides.items() if i != ident):
-                    return 409, {'error':'另一筆行程正在分享位置，請先暫停'},None
+                    return 409, {'error':'請先暫停另一單的位置分享'},None
                 ride['active'],ride['latest'] = True,None
                 ride['map_allowed'] = data.get('map_allowed') is True
                 ride['stream'] = secrets.token_urlsafe(16)

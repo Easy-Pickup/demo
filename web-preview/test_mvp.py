@@ -102,7 +102,7 @@ class HTTP(unittest.TestCase):
             self.assertFalse(out['map_allowed'])
 
     def test_invalid_flight_and_date_are_distinguished(self):
-        for day,flight,message in ((TODAY,'APJ23','三字'),('x','5J310','日期')):
+        for day,flight,message in ((TODAY,'APJ23','請填機票上的航班'),('x','5J310','請核對抵達日')):
             status,out,_=self.req('/api/driver/rides',KEY,dict(day=day,flight=flight))
             self.assertEqual(status,400)
             self.assertIn(message,out['error'])
@@ -238,6 +238,20 @@ class HTTP(unittest.TestCase):
         self.assertNotIn(b'<script', help_page)
         for path, section in (('/', 'driver'), ('/p', 'passenger')):
             self.assertIn(f'href="/help#{section}" target="_blank" rel="noopener noreferrer">使用說明</a>'.encode(), self.req(path)[1])
+
+    def test_short_map_labels_and_help(self):
+        for page, option, label in (('/', 'allow-map', '允許乘客看地圖'), ('/p', 'rider-allow-map', '允許司機看地圖')):
+            body=self.req(page)[1].decode()
+            self.assertIn(label, body)
+            self.assertIn('id="'+option+'"', body)
+            self.assertNotIn('OpenStreetMap', body)
+        self.assertIn(b'OpenStreetMap', self.req('/help')[1])
+
+    def test_passenger_location_copy_and_help(self):
+        body=self.req('/p')[1].decode()
+        self.assertIn('id="send-point">分享一次位置</button>', body)
+        self.assertNotIn('分享目前在機場的位置', body)
+        self.assertIn('分享一次位置', self.req('/help')[1].decode())
 
 class AirportCSV(unittest.TestCase):
     def test_airport_day_and_flight_are_all_required(self):
