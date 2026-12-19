@@ -36,7 +36,7 @@ function paintFlight(f, stateId, rowsId, kind='passenger') {
   const suffix=kind==='departure'?'起飛':'抵達';
   const bestTime=f.actual?['實際'+suffix,viewTime(f.actual)]:f.estimated?['預計'+suffix,viewTime(f.estimated)]:f.scheduled?['表定'+suffix,viewTime(f.scheduled)]:null;
   const rows = f.state === 'available' ? [
-    ...(kind==='passenger'&&f.terminal ? [['航廈',f.terminal]] : []), ...(kind!=='passenger'&&f.other_end ? [[kind==='departure'?'飛往':'來自',f.other_end]] : []), ...(bestTime ? [bestTime] : [])
+    ...(kind!=='passenger'&&f.source ? [['資料來源',f.source]] : []), ...(kind==='passenger'&&f.terminal ? [['航廈',f.terminal]] : []), ...(kind!=='passenger'&&f.other_end ? [[kind==='departure'?'飛往':'來自',f.other_end]] : []), ...(bestTime ? [bestTime] : [])
   ] : [];
   $(rowsId).replaceChildren(...rows.flatMap(([label,val])=>{
     const a=document.createElement('dt'),b=document.createElement('dd');

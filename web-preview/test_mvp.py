@@ -530,6 +530,40 @@ class AirportCSV(unittest.TestCase):
             self.assertIn('/Airport/Arrival/TPE',r.full_url)
             self.assertEqual(r.get_header('Authorization'),'Bearer fixture-test-token-0123456789')
 
+    def test_tdx_departure_uses_departure_endpoint_and_identity(self):
+        calls=[]
+        departures=[{'AirlineID':'BR','FlightNumber':'265','DepartureAirportID':'TPE',
+                     'ArrivalAirportID':'KTI','ScheduleDepartureTime':'2026-12-20T08:45:00+08:00',
+                     'EstimatedDepartureTime':'2026-12-20T08:58:00+08:00',
+                     'DepartureRemark':'延誤','Terminal':'2'}]
+        def opener(req,timeout):
+            calls.append(req)
+            response={'access_token':'fixture-test-token-0123456789','expires_in':300} if len(calls)==1 else departures
+            return io.BytesIO(json.dumps(response).encode())
+        backup=TDXFeed('fixture-client','fixture-secret',opener,kind='departure')
+        def unreachable():raise TimeoutError()
+        feed=AirportFeed(unreachable,kind='departure',backup_loader=backup)
+        f=feed('BR265','2026-12-20')
+        self.assertEqual((f['terminal'],f['other_end'],f['remark']),('2','KTI','延誤'))
+        self.assertIn('TDX',f['source'])
+        self.assertIn('/Airport/Departure/TPE',calls[1].full_url)
+        self.assertEqual(feed('BR265','2026-12-19'),{'state':'not_found'})
+        self.assertEqual(len(calls),2)
+
+    def test_backup_exact_match_not_schedule_tolerance_or_guess(self):
+        fixture=('航廈,方向,航空公司代碼,班次,表訂日期,表訂時間,預計日期,預計時間,往來地點,備註,航班動態中文\n'
+                 'T1,A,BR,88,2026-12-19,07:20:00,2026-12-19,06:49:00,CDG,,\n')
+        row={'AirlineID':'BR','FlightNumber':'88','ArrivalAirportID':'TPE',
+             'DepartureAirportID':'CDG','ScheduleArrivalTime':'2026-12-19T07:20:00+08:00',
+             'EstimatedArrivalTime':'2026-12-19T06:49:00+08:00','Terminal':'2','_source':'TDX'}
+        def feed(text,other_rows):return AirportFeed(lambda:text.encode(),backup_loader=lambda:other_rows)
+        self.assertEqual(feed(fixture,[row])('BR088',TODAY)['terminal'],'T1')
+        self.assertEqual(feed(fixture.replace(',88,',',89,'),[row])('BR088',TODAY)['terminal'],'2')
+        self.assertEqual(feed(fixture.replace('T1,','-,',1),[row])('BR088',TODAY)['terminal'],'2')
+        self.assertEqual(feed(fixture.replace('T1,','-,',1),[dict(row,DepartureAirportID='NRT')])('BR088',TODAY)['terminal'],'-')
+        self.assertEqual(feed(fixture.replace('T1,','-,',1),[dict(row,ScheduleArrivalTime='2026-12-19T07:30:00+08:00')])('BR088',TODAY)['terminal'],'-')
+        self.assertEqual(feed(fixture+fixture.splitlines()[1].replace('CDG','NRT')+'\n',[row])('BR088',TODAY)['state'],'ambiguous')
+
     def test_legacy_official_fields(self):
         raw=('航廈,種類,航空公司代碼,班次,表訂日期,表訂時間,預計日期,預計時間,往來地點,航班狀態,航班動態中文\n'
              'T1,A,KE,2021,2026-12-19,09:50,2026-12-19,09:49,ICN,已到,抵達機坪\n').encode()

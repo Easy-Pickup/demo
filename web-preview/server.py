@@ -13,6 +13,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 import urllib.request
 import urllib.error
 import urllib.parse
@@ -28,7 +29,8 @@ AIRPORT = 'https://web.taoyuan-airport.com/flight_arrival'
 CSV_URL = 'https://odp.taoyuan-airport.com/dataset/2025102001?format=csv'
 TDX_TOKEN = 'https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token'
 TDX_FIDS = 'https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/Arrival/TPE?%24format=JSON'
-TDX_ATTRIBUTION = '交通部 TDX｜桃園機場即時抵達航班'
+TDX_DEPARTURE_FIDS = 'https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/Departure/TPE?%24format=JSON'
+TDX_ATTRIBUTION = '交通部 TDX｜桃園機場即時航班'
 CSV_FALLBACK = 'https://odp.taoyuan-airport.com/dataset/2023081816?format=csv'
 LOG = logging.getLogger('gunicorn.error')
 CSV_ATTRIBUTION = '桃園國際機場股份有限公司｜桃園國際機場即時航班'
@@ -59,6 +61,11 @@ def stamp(v):
         return (t.replace(tzinfo=TW) if t.tzinfo is None else t.astimezone(TW)).isoformat()
     except ValueError:
         return None
+
+def has_tpe_terminal(value):
+    name=''.join(unicodedata.normalize('NFKC',str(value or '')).upper().split())
+    return bool(re.fullmatch(r'T?[12]|第[一二12]航[廈厦]',name))
+
 
 def flight_match_key(value):
     """Compare the carrier, numeric flight number, and suffix without zero padding."""
@@ -103,7 +110,7 @@ def choose_flight(rows, flight, day, kind="arrival"):
         'terminal':str(row.get('Terminal') or '')[:20],
         'airport':'TPE', 'other_end':str(row.get('_other_end') or row.get(other) or '')[:60],
         'departure':str(row.get('DepartureAirportID') or '')[:60],
-        'remark':str(row.get('ArrivalRemark') or '')[:100],
+        'remark':str(row.get(moment+'Remark') or '')[:100],
         'source_updated':stamp(row.get('UpdateTime'))
     }
 
@@ -168,7 +175,7 @@ def csv_rows(raw,kind='arrival'):
             'AirlineID':(r['航空公司代碼'] or '').strip().upper(), 'FlightNumber':flight,
             local:'TPE', other:peer, '_other_end':peer,
             'Schedule'+moment+'Time':scheduled, 'Estimated'+moment+'Time':csv_times(r['預計日期'],r['預計時間']),
-            'Terminal':(r['航廈'] or '').strip(), 'ArrivalRemark':'／'.join(
+            'Terminal':(r['航廈'] or '').strip(), moment+'Remark':'／'.join(
                 x.strip() for x in (r[state] or '',r['航班動態中文'] or '') if x.strip())})
     if not parsed:
         raise ValueError('Airport CSV has no valid flight rows')
@@ -183,9 +190,10 @@ def fetch_airport_bytes(url=CSV_URL):
     return data
 
 class TDXFeed:
-    def __init__(self, client_id, secret, open_url=urllib.request.urlopen):
+    def __init__(self, client_id, secret, open_url=urllib.request.urlopen, *, kind='arrival'):
         self.client_id, self.secret = client_id, secret
         self.open_url = open_url
+        self.kind = kind
         self.token=''
         self.until=0
 
@@ -205,82 +213,102 @@ class TDXFeed:
                 raise ValueError('TDX token unavailable')
             self.token=token
             self.until=time.monotonic()+max(0, min(3600,int(r.get('expires_in',300)))-30)
+        endpoint=TDX_DEPARTURE_FIDS if self.kind=='departure' else TDX_FIDS
         try:
-            rows=self._read_json(urllib.request.Request(TDX_FIDS,headers={'Authorization':'Bearer '+self.token,'Accept':'application/json'}),5000000)
+            rows=self._read_json(urllib.request.Request(endpoint,headers={'Authorization':'Bearer '+self.token,'Accept':'application/json'}),5000000)
         except urllib.error.HTTPError as err:
             if err.code==401:self.until=0
             raise
         if not isinstance(rows,list) or not rows:
             raise ValueError('TDX flight data unavailable')
         out=[]
+        local, moment=('DepartureAirportID','Departure') if self.kind=='departure' else ('ArrivalAirportID','Arrival')
         for row in rows:
-            if isinstance(row,dict) and row.get('ArrivalAirportID')=='TPE' and stamp(row.get('ScheduleArrivalTime')):
+            if isinstance(row,dict) and row.get(local)=='TPE' and stamp(row.get('Schedule'+moment+'Time')):
                 out.append(dict(row,_source=TDX_ATTRIBUTION))
         if not out:
-            raise ValueError('TDX has no valid arrivals')
+            raise ValueError('TDX has no valid flight rows')
         return out
 
 class AirportFeed:
-    # HTTPS users should not wait for the upstream feed within their app request.
-    # Injected test feeds remain synchronous for deterministic regression tests.
-    def __init__(self, loader=None, kind='arrival'):
+    """Two cached sources per direction; never block the UI on the upstream network."""
+    errors=(OSError,ValueError,TypeError,KeyError,csv.Error)
+
+    def __init__(self, loader=None, kind='arrival', *, backup_loader=None):
         self.kind=kind
-        self.loaders = [('桃機 CSV', lambda: csv_rows(loader(),kind))] if loader else [
-            ('桃機 CSV 第二版',lambda:csv_rows(fetch_airport_bytes(),kind)),
-            ('桃機 CSV 第一版',lambda:csv_rows(fetch_airport_bytes(CSV_FALLBACK),kind))]
-        client_id=os.getenv('TDX_CLIENT_ID','')
-        secret=os.getenv('TDX_CLIENT_SECRET','')
-        if kind=='arrival' and not loader and client_id and secret:
-            self.loaders.insert(0,('TDX',TDXFeed(client_id,secret)))
+        primary=(lambda:csv_rows(loader(),kind)) if loader else self._public
+        self.channels=[dict(name='桃機 CSV', loader=primary, bundle=None, due=0, pending=False)]
+        if loader is None and backup_loader is None:
+            client_id=os.getenv('TDX_CLIENT_ID','').strip()
+            secret=os.getenv('TDX_CLIENT_SECRET','').strip()
+            if client_id and secret:
+                backup_loader=TDXFeed(client_id,secret,kind=kind)
+        if backup_loader is not None:
+            self.channels.append(dict(name='交通部 TDX',loader=backup_loader,bundle=None,due=0,pending=False))
         self.lock=threading.Lock()
-        self.bundle=('unavailable',[],None)
-        self.next_try=0
-        self.pending=False
         self.background=loader is None
 
-    def _refresh(self):
-        result=None
+    def _public(self):
         try:
-            for source,loader in self.loaders:
-                start=time.monotonic()
-                try:
-                    result=('available',loader(),dt.datetime.now(TW))
-                    LOG.info('Airport feed %s available after %.1fs', source,time.monotonic()-start)
-                    break
-                except (OSError,ValueError,TypeError,KeyError,csv.Error) as err:
-                    detail=err.code if isinstance(err,urllib.error.HTTPError) else type(getattr(err,'reason',err)).__name__
-                    LOG.warning('Airport feed %s failed: %s after %.1fs',source,detail,time.monotonic()-start)
+            return csv_rows(fetch_airport_bytes(),self.kind)
+        except self.errors:
+            return csv_rows(fetch_airport_bytes(CSV_FALLBACK),self.kind)
+
+    def _refresh(self, channel):
+        result=None
+        start=time.monotonic()
+        try:
+            rows=channel['loader']()
+            if not rows:raise ValueError('No flight data')
+            result=(rows,dt.datetime.now(TW))
+            LOG.info('Airport feed %s %s available after %.1fs',channel['name'],self.kind,time.monotonic()-start)
+        except self.errors as err:
+            detail=err.code if isinstance(err,urllib.error.HTTPError) else type(getattr(err,'reason',err)).__name__
+            LOG.warning('Airport feed %s %s failed: %s after %.1fs',channel['name'],self.kind,detail,time.monotonic()-start)
         finally:
             with self.lock:
-                if result:self.bundle=result
-                self.next_try=time.monotonic()+(150 if result else 20)
-                self.pending=False
+                if result:channel['bundle']=result
+                channel['due']=time.monotonic()+(150 if result else 45)
+                channel['pending']=False
 
     def __call__(self,flight,day):
         with self.lock:
-            refresh=not self.pending and time.monotonic()>=self.next_try
-            if refresh:self.pending=True
-        if refresh:
+            due=[c for c in self.channels if not c['pending'] and time.monotonic()>=c['due']]
+            for c in due:c['pending']=True
+        for c in due:
             if self.background:
-                threading.Thread(target=self._refresh,daemon=True,name='airport-refresh').start()
+                threading.Thread(target=self._refresh,args=(c,),daemon=True,name='airport-refresh').start()
             else:
-                self._refresh()
+                self._refresh(c)
         with self.lock:
-            state,rows,fetched=self.bundle
-            if state!='available' and self.pending:
-                return {'state':'refreshing'}
-        if fetched and (dt.datetime.now(TW)-fetched).total_seconds()>300:
-            return {'state':'unavailable'}
-        if state!='available':
-            return {'state':state}
-        result=choose_flight(rows,flight,day,self.kind)
-        if result['state']=='available':
+            bundles=[c['bundle'] for c in self.channels if c['bundle']]
+            pending=any(c['pending'] for c in self.channels)
+        any_fresh=False
+        tentative=None
+        now=dt.datetime.now(TW)
+        for rows,fetched in bundles:
+            if (now-fetched).total_seconds()>300:continue
+            any_fresh=True
+            result=choose_flight(rows,flight,day,self.kind)
+            if result['state']=='not_found':continue
+            if result['state']=='ambiguous':
+                return tentative or result
             result['fetched_at']=fetched.isoformat()
             moment=result.get('estimated')
             if self.kind=='arrival' and moment and '已到' in result.get('remark','') and dt.datetime.fromisoformat(moment)>fetched+dt.timedelta(minutes=5):
-                # Conflicting upstream fields: make the conflict visible, not an arrival claim.
                 result['remark']='來源回報已到，但與該筆時間不一致，請以桃機看板核對'
-        return result
+            if has_tpe_terminal(result.get('terminal')):
+                if tentative:
+                    # When primary knows the flight but lacks a terminal, require
+                    # the same schedule and same route before trusting a fallback.
+                    same_time=tentative.get('scheduled') and tentative['scheduled']==result.get('scheduled')
+                    peer=lambda r: str(r.get('other_end') or '').strip().casefold()
+                    if not same_time or not peer(result) or peer(result)!=peer(tentative):return tentative
+                return result
+            if tentative is None:tentative=result
+        if tentative:return tentative
+        if pending:return {'state':'refreshing'}
+        return {'state':'not_found' if any_fresh else 'unavailable'}
 
 DRIVER_COOKIE = 'ep_driver'
 DRIVER_SESSION_SECONDS = 8 * 60 * 60
