@@ -389,7 +389,8 @@ class Pickup:
                     if not all(type(x) in (int,float) and math.isfinite(x) for x in (lat,lon,acc)) or not (-90<=lat<=90 and -180<=lon<=180 and 0<=acc<=5000):
                         return 400, {'error':'定位資料無效或精度不足'}, None
                     ride['passenger_point'] = dict(lat=round(lat,5),lon=round(lon,5),accuracy=round(acc),received=now,
-                                                  map_allowed=data.get('map_allowed') is True)
+                                                  map_allowed=data.get('map_allowed') is True,
+                                                  navigation_allowed=data.get('map_allowed') is True and data.get('navigation_allowed') is True)
                     return 200, {'saved':True}, None
                 flight_day = ride['flight'], ride['day']
                 is_arrival = ride['kind']=='arrival'
@@ -519,7 +520,8 @@ class Pickup:
                 if not ride:
                     return 404, notfound, None
                 point=ride.get('passenger_point')
-                return 200, {'point':dict(point,received=point['received'].isoformat()) if point else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
+                return 200, {'point':dict(point,received=point['received'].isoformat(),
+                                     ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
         fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/flight',path)
         if fm and method == 'GET':
             with self.lock:

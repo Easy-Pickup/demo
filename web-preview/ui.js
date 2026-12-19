@@ -284,7 +284,7 @@ if (document.body.dataset.role === 'passenger') {
     const shareMap=$('rider-allow-map').checked;
     navigator.geolocation.getCurrentPosition(async({coords:c})=>{
       try{
-        await api('/api/passenger/point',key,{lat:c.latitude,lon:c.longitude,accuracy:c.accuracy,map_allowed:shareMap});
+        await api('/api/passenger/point',key,{lat:c.latitude,lon:c.longitude,accuracy:c.accuracy,map_allowed:shareMap,navigation_allowed:shareMap});
         $('clear-point').hidden=false;tell('rider-feedback','已分享，有效 2 分鐘。');
       }catch(e){tell('rider-feedback',e.message);}
       finally{$('send-point').disabled=false;}
@@ -420,7 +420,7 @@ if (document.body.dataset.role === 'passenger') {
     $('route-dropoff').value=saved.dropoff||'';
     const link=$('route-link');
     const departure=r.kind==='departure', address=departure?saved.pickup:saved.dropoff;
-    tell('route-link',departure?'導航到上車點':'導航到下車點');
+    tell('route-link',departure?'導航到上車點':'導航到下車地點');
     link.hidden=!address;
     if(address)link.href=directionsUrl(address);else link.removeAttribute('href');
   }
@@ -525,7 +525,31 @@ if (document.body.dataset.role === 'passenger') {
     if(!active)$('rider-frame').removeAttribute('src');
     else if($('rider-frame').getAttribute('src')!==riderUrl)$('rider-frame').src=riderUrl;
   }
-  function resetRiderMap(){riderOpen=false;riderUrl=null;paintRiderMap();}
+  let riderNavUntil=0,riderNavTimer=null;
+  function clearRiderNav(){
+    clearTimeout(riderNavTimer);riderNavUntil=0;
+    const nav=$('rider-nav');nav.hidden=true;nav.removeAttribute('href');
+  }
+  function paintRiderNav(point){
+    clearRiderNav();
+    if(!point?.map_allowed||!point.navigation_allowed||!osmUrl(point)||!(point.ttl_ms>0))return;
+    const age=Math.min(120000,point.ttl_ms);
+    riderNavUntil=Date.now()+age;
+    const nav=$('rider-nav');nav.href=directionsUrl(point.lat+','+point.lon);nav.hidden=false;
+    riderNavTimer=setTimeout(clearRiderNav,age);
+  }
+  $('rider-nav').onclick=e=>{
+    if(Date.now()>=riderNavUntil){e.preventDefault();clearRiderNav();}
+  };
+  function resetRiderMap(){riderOpen=false;riderUrl=null;paintRiderMap();clearRiderNav();}
+  function paintRiderProgress(progress){
+    const stage=progress?stageLabels[progress.stage]:'';
+    const text=stage||'';
+    if($('progress-driver').textContent!==text)tell('progress-driver',text);
+    $('progress-driver').hidden=!text;
+    $('progress-driver-time').hidden=!text||!progress.updated;
+    tell('progress-driver-time',text&&progress.updated?viewTime(progress.updated):'');
+  }
   $('rider-map').onclick=()=>{if(riderUrl){riderOpen=!riderOpen;paintRiderMap();}};
   const tripUpdates=new Map();
   function riderUpdates(id){
@@ -543,7 +567,7 @@ if (document.body.dataset.role === 'passenger') {
     try{
       const {point,meeting,progress}=await api('/api/driver/rides/'+id+'/passenger-point',null);
       if(current?.id!==id||revision!==riderRevision)return;
-      tell('progress-driver',progress?stageLabels[progress.stage]+'　'+viewTime(progress.updated):'');
+      paintRiderProgress(progress);paintRiderNav(point);
       tell('meeting-driver',meeting?meeting.number+' 號柱':'');
       tell('passenger-point',point&&!point.map_allowed?point.lat+', '+point.lon:'');
       riderUrl=point?.map_allowed?osmUrl(point):null;
@@ -558,9 +582,9 @@ if (document.body.dataset.role === 'passenger') {
     }catch{
       if(current?.id!==id||revision!==riderRevision)return;
       resetRiderMap();
-      $('arrival-progress').hidden=false;
+      $('arrival-progress').hidden=true;
       drawRiderUpdates(updateState());
-      tell('progress-driver','進度無法更新');
+      paintRiderProgress(null);
       tell('meeting-driver','');
       tell('passenger-point','');
     }
@@ -620,7 +644,7 @@ if (document.body.dataset.role === 'passenger') {
     $('link-expired').hidden=!r.link_expired;
     $('enable-link').hidden=!local||r.link_expired;
     $('start').disabled=local||r.link_expired;$('pause').disabled=local||r.link_expired;
-    clearTimeout(riderTimer);riderRevision++;resetRiderMap();tell('progress-driver','');tell('meeting-driver','');tell('passenger-point','');if(!local&&!r.link_expired)riderPoint(r.id);
+    clearTimeout(riderTimer);riderRevision++;resetRiderMap();paintRiderProgress(null);tell('meeting-driver','');tell('passenger-point','');if(!local&&!r.link_expired)riderPoint(r.id);
     tell('trip',r.day+'　'+(departure?'送機':'接機')+'　'+r.flight);
     let dispatchTime=r.dispatch_time||dispatchTimes.get(r.id);
     try{dispatchTime=dispatchTime||sessionStorage.getItem('ep-dispatch-time-'+r.id);}catch{}
@@ -664,7 +688,7 @@ if (document.body.dataset.role === 'passenger') {
     if(!current||isLocal(current)||current.link_expired||renewingId!==null)return;
     if(!confirm('舊連結會失效，位置分享會暫停，乘客需用新連結重新開啟。要更新嗎？'))return;
     const id=current.id;
-    renewingId=id;linkRevision++;riderRevision++;clearTimeout(riderTimer);stopWatch();
+    renewingId=id;linkRevision++;riderRevision++;clearTimeout(riderTimer);clearRiderNav();stopWatch();
     $('arrival-share-details').open=true;
     // Until the server confirms the replacement (or a subsequent read),
     // don't leave a potentially revoked link available for copying.

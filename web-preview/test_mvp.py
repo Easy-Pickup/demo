@@ -126,6 +126,22 @@ class HTTP(unittest.TestCase):
             self.assertEqual(status,400)
             self.assertIn(message,out['error'])
 
+    def test_passenger_navigation_requires_explicit_new_consent(self):
+        a=self.book()
+        cookie=self.claim(a)
+        path='/api/passenger/point'
+        driver='/api/driver/rides/'+a['id']+'/passenger-point'
+        base=dict(lat=25,lon=121,accuracy=10)
+        for flags, expected in [({'map_allowed':True},False),
+                                ({'navigation_allowed':True},False),
+                                ({'map_allowed':True,'navigation_allowed':True},True)]:
+            self.assertEqual(self.req(path,a['passenger'],dict(base,**flags),cookie)[0],200)
+            point=self.req(driver,KEY)[1]['point']
+            self.assertEqual(point['navigation_allowed'],expected)
+            self.assertEqual(point['ttl_ms'],120000)
+        self.req(path,a['passenger'],{'clear':True},cookie)
+        self.assertIsNone(self.req(driver,KEY)[1]['point'])
+
     def test_passenger_one_time_point_only_this_driver_and_expires(self):
         a=self.book(); b=self.book('KE2021'); c=self.claim(a); wrong=self.claim(b)
         api='/api/passenger/point'

@@ -107,3 +107,7 @@ main{max-width:34rem;padding-top:18px}
 .trip-has-update{outline:3px solid #b42318;outline-offset:-3px}
 .trip-update{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin:8px 0 12px;color:#9c241b;font-size:1.12rem;font-weight:800}
 .trip-update button.quiet{background:#fff0ee;color:#902219;min-width:80px;width:auto}
+
+#progress-driver.progress-driver{color:#9c241b;font-size:clamp(1.45rem,6vw,1.85rem);font-weight:850;line-height:1.2;margin:8px 0 4px}
+.progress-driver-time{font-size:.875rem;color:#475569;margin:0 0 10px}
+#rider-nav{margin-top:8px}
