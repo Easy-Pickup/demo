@@ -13,7 +13,7 @@ async function api(path, key, data) {
   const res = await fetch(path, options);
   const payload = await res.json();
   if(res.status===401&&path.startsWith('/api/driver/')&&path!=='/api/driver/session')onDriverUnauthorized();
-  if (!res.ok) throw Object.assign(new Error(payload.error || '連線失敗'),{status:res.status});
+  if (!res.ok) throw Object.assign(new Error(payload.error || '連線失敗'),{status:res.status,code:payload.code,opensAt:payload.opens_at});
   return payload;
 }
 const viewTime = v => v ? taipei.format(new Date(v)) : '尚無資料';
@@ -332,6 +332,12 @@ if (document.body.dataset.role === 'passenger') {
       clearLocation();
       $('trip').hidden=true;$('vehicle').hidden=true;showContact();driverPanel();
       $('plane').hidden=true;$('rider').hidden=true;clearTimeout(flightTimer);
+      if(e.status===409&&e.code==='not_open_yet'){
+        $('claim').hidden=true;passengerNotice(e.message);
+        const wait=Date.parse(e.opensAt)-Date.now()+500;
+        setTimeout(update,Number.isFinite(wait)&&wait>0?Math.max(5000,Math.min(wait,86400000)):60000);
+        return;
+      }
       passengerNotice(e.status===401?'':e.status===404?'連結目前無法使用，請聯絡司機。':'更新失敗，請稍後再試。');
       if(e.status===404||e.status===401){$('claim').hidden=e.status!==401;return;}
     }

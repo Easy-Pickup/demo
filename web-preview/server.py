@@ -329,8 +329,13 @@ class Pickup:
             with self.lock:
                 self.cleanup(now)
                 ride = self.rides.get(self.by_hash.get(hashed))
-                if not ride or ride['day'] != now.date().isoformat():
+                if not ride or ride['day'] < now.date().isoformat():
                     return 404, notfound, None
+                if ride['day'] > now.date().isoformat():
+                    day=dt.date.fromisoformat(ride['day'])
+                    opens=dt.datetime.combine(day,dt.time.min,tzinfo=TW)
+                    return 409, {'code':'not_open_yet','opens_at':opens.isoformat(),
+                                 'error':f'此行程將於 {day.month}/{day.day} 開放'},None
                 cookie_name = 'ep_' + hashed.hex()[:20]
                 cookies = SimpleCookie()
                 try:

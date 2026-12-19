@@ -1,4 +1,4 @@
-# Easy-Pickup 0.12.0｜保留行程
+# Easy-Pickup 0.12.1｜保留行程
 
 ## 更新前
 

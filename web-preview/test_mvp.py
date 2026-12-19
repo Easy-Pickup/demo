@@ -62,6 +62,25 @@ class HTTP(unittest.TestCase):
         self.assertIn('HttpOnly',cookie)
         return cookie.split(';')[0]
 
+    def test_tomorrow_invite_shows_date_only_and_opens_at_taipei_midnight(self):
+        ride=self.book('KE2021',date='2026-12-20')
+        key=ride['passenger']
+        self.clock=self.clock.replace(hour=23,minute=59,second=59)
+        for path,data in [('/api/passenger/state',None),('/api/passenger',None),
+                          ('/api/passenger/claim',{}),('/api/passenger/progress',{'stage':'hall'})]:
+            status,out,cookie=self.req(path,key,data)
+            self.assertEqual(status,409)
+            self.assertEqual(out,{'code':'not_open_yet','opens_at':'2026-12-20T00:00:00+08:00',
+                                  'error':'此行程將於 12/20 開放'})
+            self.assertIsNone(cookie)
+        self.assertEqual(self.req('/api/passenger/state','x'*43)[0],404)
+        self.assertEqual(self.calls,[])
+        self.clock+=dt.timedelta(seconds=1)
+        self.assertEqual(self.req('/api/passenger/state',key)[0],401)
+        self.assertEqual(self.req('/api/passenger/state',key,cookie=self.claim(ride))[0],200)
+        self.clock+=dt.timedelta(days=1)
+        self.assertEqual(self.req('/api/passenger/state',key)[0],404)
+
     def test_http_two_passengers_isolated_and_bound(self):
         a,b=self.book(),self.book('BR810')
         c1,c2=self.claim(a),self.claim(b)
@@ -216,7 +235,7 @@ class HTTP(unittest.TestCase):
     def test_day_and_point_expiry(self):
         self.assertEqual(self.req('/api/driver/rides',KEY,{'flight':'JX714','day':'2026-12-18'})[0],400)
         f=self.book(date='2026-12-20')
-        self.assertEqual(self.req('/api/passenger/claim',f['passenger'],{})[0],404)
+        self.assertEqual(self.req('/api/passenger/claim',f['passenger'],{})[0],409)
         a=self.book()
         c=self.claim(a)
         _,ss,_=self.driver(a,'start')
