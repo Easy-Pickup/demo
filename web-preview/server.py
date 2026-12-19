@@ -35,6 +35,7 @@ STATIC = {'/': ('driver.html', 'text/html'), '/p': ('passenger.html', 'text/html
           '/help': ('help.html', 'text/html'), '/ui.js': ('ui.js', 'text/javascript'), '/style.css': ('style.css', 'text/css')}
 FLIGHT = re.compile(r'(?=[A-Z0-9]{2}[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[0-9]{1,4}[A-Z]?\Z')
 PASSENGER_STAGES = frozenset(('deplaned','passport','bags','customs','hall'))
+DEPARTURE_STAGES = frozenset({'getting_ready','at_pickup'})
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z')
 STATUS = {200:'OK', 201:'Created', 400:'Bad Request', 401:'Unauthorized',
           404:'Not Found', 409:'Conflict', 413:'Payload Too Large'}
@@ -319,8 +320,9 @@ class Pickup:
                     status,data=self.body(env)
                     if status!=200:return status, {'error':'進度資料格式錯誤'}, None
                     stage=data.get('stage')
-                    if not isinstance(stage,str) or stage not in PASSENGER_STAGES:
-                        return 400, {'error':'請選擇目前的接機進度'}, None
+                    stages=DEPARTURE_STAGES if ride['kind']=='departure' else PASSENGER_STAGES
+                    if not isinstance(stage,str) or stage not in stages:
+                        return 400, {'error':'請選擇目前的進度'}, None
                     ride['progress']=dict(stage=stage,updated=now.isoformat())
                     return 200, {'progress':ride['progress']}, None
                 if path == '/api/passenger/meeting':

@@ -16,7 +16,7 @@ async function api(path, key, data) {
 }
 const viewTime = v => v ? taipei.format(new Date(v)) : '尚無資料';
 
-const stageLabels=Object.freeze({deplaned:'剛下飛機',passport:'查驗護照',bags:'等行李',customs:'過海關',hall:'到接機大廳'});
+const stageLabels=Object.freeze({deplaned:'剛下飛機',passport:'查驗護照',bags:'等行李',customs:'過海關',hall:'到接機大廳',getting_ready:'準備中',at_pickup:'已到上車點'});
 const flightMessages = {
   refreshing:'查詢中…',
   not_found:'找不到航班，請核對日期與航班。',
@@ -184,18 +184,20 @@ if (document.body.dataset.role === 'passenger') {
     tell('map',mapEnabled?'收起地圖':'查看地圖');paintMap();
   };
   let flightTimer=null, seenMeeting=null, savedProgress=null, progressBusy=false;
+  const progressButtons=[...$('progress-options').querySelectorAll('button'),...$('departure-options').querySelectorAll('button')];
+  const progressStatus=()=>isDeparture?'departure-readback':'progress-readback';
   function paintProgress(p){
     savedProgress=p?.updated||null;
-    for(const b of $('progress-options').querySelectorAll('button'))
+    for(const b of progressButtons)
       b.setAttribute('aria-pressed',String(b.dataset.stage===p?.stage));
-    tell('progress-readback',p?'已回報':'');
+    tell(progressStatus(),p?'已回報':'');
   }
-  for(const b of $('progress-options').querySelectorAll('button')) b.onclick=async()=>{
+  for(const b of progressButtons) b.onclick=async()=>{
     if(progressBusy)return;
     progressBusy=true;
-    tell('progress-readback','正在回報…');
+    tell(progressStatus(),'正在回報…');
     try{paintProgress((await api('/api/passenger/progress',key,{stage:b.dataset.stage})).progress);}
-    catch(err){tell('progress-readback',err.message);}
+    catch(err){tell(progressStatus(),err.message);}
     finally{progressBusy=false;}
   };
   function showMeeting(m) {
@@ -250,6 +252,7 @@ if (document.body.dataset.role === 'passenger') {
       const departure=d.kind==='departure';isDeparture=departure;
       tell('passenger-title',departure?'送機':'接機');
       $('arrival-report').hidden=departure;
+      $('departure-report').hidden=!departure;
       $('rider').hidden=false;
       if(!departure&&$('plane').hidden) {
         $('plane').hidden=false;
@@ -499,12 +502,13 @@ if (document.body.dataset.role === 'passenger') {
   function show(r, passenger='') {
     current=r;token=passenger;setTab(r.id);paintRecipient(r.id);paintRoute(r);
     const departure=r.kind==='departure';
-    for(const id of ['arrival-flight','arrival-progress'])$(id).hidden=departure;
+    $('arrival-flight').hidden=departure;
+    $('meeting-driver').hidden=departure;
     const local=isLocal(r);
     $('enable-link').hidden=!local;
     $('start').disabled=local;$('pause').disabled=local;
     $('link-controls').hidden=local;
-    clearTimeout(riderTimer);resetRiderMap();tell('progress-driver','更新中…');tell('meeting-driver','');tell('passenger-point','');if(!departure)riderPoint(r.id);
+    clearTimeout(riderTimer);resetRiderMap();tell('progress-driver','更新中…');tell('meeting-driver','');tell('passenger-point','');if(!local)riderPoint(r.id);else tell('progress-driver','未回報');
     tell('trip',r.day+'　'+(departure?'送機':'接機')+'　'+r.flight);
     let dispatchTime=dispatchTimes.get(r.id);
     try{dispatchTime=dispatchTime||sessionStorage.getItem('ep-dispatch-time-'+r.id);}catch{}

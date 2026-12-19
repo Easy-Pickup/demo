@@ -276,6 +276,23 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.req('/api/passenger/state',dep['passenger'],cookie=d)[0],404)
         self.assertEqual(self.req('/api/passenger/state',arr['passenger'],cookie=a)[0],200)
 
+    def test_departure_progress_without_location_is_order_scoped(self):
+        status, dep, _ = self.req('/api/driver/rides', KEY, {'day':TODAY,'flight':'BR765','kind':'departure'})
+        self.assertEqual(status,201)
+        arr=self.book('BR765')
+        dc,ac=self.claim(dep),self.claim(arr)
+        progress='/api/passenger/progress'
+        self.assertEqual(self.req(progress, dep['passenger'], {'stage':'bags'},dc)[0],400)
+        self.assertEqual(self.req(progress, arr['passenger'], {'stage':'at_pickup'},ac)[0],400)
+        for stage in ('getting_ready','at_pickup'):
+            self.assertEqual(self.req(progress, dep['passenger'], {'stage':stage},dc)[0],200)
+            code, data, _=self.req('/api/driver/rides/'+dep['id']+'/passenger-point', KEY)
+            self.assertEqual(code,200)
+            self.assertEqual(data['progress']['stage'],stage)
+            self.assertIsNone(data['point'])
+        self.assertIsNone(self.req('/api/passenger/state',arr['passenger'],cookie=ac)[1]['progress'])
+        self.assertIsNone(self.req('/api/passenger/state',dep['passenger'],cookie=dc)[1]['location'])
+
 class AirportCSV(unittest.TestCase):
     def test_airport_day_and_flight_are_all_required(self):
         self.assertEqual(choose_flight(ROWS,'JX714',TODAY)['terminal'],'2')
