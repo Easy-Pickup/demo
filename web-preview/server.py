@@ -32,8 +32,9 @@ CSV_FALLBACK = 'https://odp.taoyuan-airport.com/dataset/2023081816?format=csv'
 LOG = logging.getLogger('gunicorn.error')
 CSV_ATTRIBUTION = '桃園國際機場股份有限公司｜桃園國際機場即時航班'
 STATIC = {'/': ('driver.html', 'text/html'), '/p': ('passenger.html', 'text/html'),
-          '/ui.js': ('ui.js', 'text/javascript'), '/style.css': ('style.css', 'text/css')}
+          '/help': ('help.html', 'text/html'), '/ui.js': ('ui.js', 'text/javascript'), '/style.css': ('style.css', 'text/css')}
 FLIGHT = re.compile(r'(?=[A-Z0-9]{2}[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[0-9]{1,4}[A-Z]?\Z')
+PASSENGER_STAGES = frozenset(('deplaned','passport','bags','customs','hall'))
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z')
 STATUS = {200:'OK', 201:'Created', 400:'Bad Request', 401:'Unauthorized',
           404:'Not Found', 409:'Conflict', 413:'Payload Too Large'}
@@ -282,7 +283,7 @@ class Pickup:
         unauthorized = {'error':'管理密碼不正確'}
         notfound = {'error':'連結無效、未到分享日、已關閉或已過期'}
         key = env.get('HTTP_AUTHORIZATION','').removeprefix('Bearer ') if env.get('HTTP_AUTHORIZATION','').startswith('Bearer ') else ''
-        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST')):
+        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST')):
             if not TOKEN.fullmatch(key):
                 return 404, notfound, None
             hashed = hashlib.sha256(key.encode()).digest()
@@ -314,6 +315,14 @@ class Pickup:
                     return 200, {'claimed':True}, None
                 if not valid_ticket:
                     return 401, {'error':'請先按「查看此趟接機」'},None
+                if path == '/api/passenger/progress':
+                    status,data=self.body(env)
+                    if status!=200:return status, {'error':'進度資料格式錯誤'}, None
+                    stage=data.get('stage')
+                    if not isinstance(stage,str) or stage not in PASSENGER_STAGES:
+                        return 400, {'error':'請選擇目前的接機進度'}, None
+                    ride['progress']=dict(stage=stage,updated=now.isoformat())
+                    return 200, {'progress':ride['progress']}, None
                 if path == '/api/passenger/meeting':
                     status,data=self.body(env)
                     if status!=200:return status, {'error':'會面點格式錯誤'}, None
@@ -353,7 +362,7 @@ class Pickup:
                              'sharing':ride['active'], 'location':point,
                              'map_allowed':bool(point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
-                             'passenger_shared':bool(ride.get('passenger_point')), 'meeting':ride.get('meeting')}, None
+                             'passenger_shared':bool(ride.get('passenger_point')), 'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
 
         if not path.startswith('/api/driver/') or method not in ('GET','POST'):
             return 404, notfound, None
@@ -422,7 +431,7 @@ class Pickup:
                 if not ride:
                     return 404, notfound, None
                 point=ride.get('passenger_point')
-                return 200, {'point':dict(point,received=point['received'].isoformat()) if point else None,'meeting':ride.get('meeting')}, None
+                return 200, {'point':dict(point,received=point['received'].isoformat()) if point else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
         fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/flight',path)
         if fm and method == 'GET':
             with self.lock:
@@ -448,6 +457,7 @@ class Pickup:
                 ride['hash'] = hashlib.sha256(passenger.encode()).digest()
                 ride['viewer'] = None
                 ride.pop('meeting',None)
+                ride.pop('progress',None)
                 ride['passenger_point'] = None
                 self.by_hash[ride['hash']] = ident
                 ride['active'],ride['latest'] = False,None

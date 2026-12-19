@@ -43,6 +43,7 @@ class HTTP(unittest.TestCase):
                 body=None if data is None else json.dumps(data),headers=head)
             r=with_client.getresponse(); raw=r.read()
             self.assertIn('no-store',r.getheader('Cache-Control',''))
+            self.assertEqual(r.getheader("Referrer-Policy"), "no-referrer")
             return r.status,(json.loads(raw) if 'json' in r.getheader('Content-Type','') else raw),r.getheader('Set-Cookie')
         finally:
             with_client.close()
@@ -172,6 +173,25 @@ class HTTP(unittest.TestCase):
         self.driver(ride,'end')
         self.assertEqual(self.req(route,KEY)[0],404)
 
+    def test_progress_without_gps_is_latest_only_and_private(self):
+        a=self.book();b=self.book('KE2021');mine=self.claim(a);other=self.claim(b)
+        path='/api/passenger/progress'
+        dr='/api/driver/rides/'+a['id']+'/passenger-point'
+        other_dr='/api/driver/rides/'+b['id']+'/passenger-point'
+        self.assertEqual(self.req(path,a['passenger'],{'stage':'bags'},other)[0],401)
+        self.assertEqual(self.req(path,a['passenger'],{'stage':'unknown'},mine)[0],400)
+        for stage in ('deplaned','bags','hall'):
+            self.assertEqual(self.req(path,a['passenger'],{'stage':stage},mine)[0],200)
+            data=self.req(dr,KEY)[1]
+            self.assertIsNone(data['point'])
+            self.assertEqual(data['progress']['stage'],stage)
+            self.assertEqual(self.req('/api/passenger/state',a['passenger'],cookie=mine)[1]['progress']['stage'],stage)
+            self.assertIsNone(self.req(other_dr,KEY)[1]['progress'])
+        self.assertEqual(self.req(dr,a['passenger'])[0],401)
+        self.driver(a,'renew')
+        self.assertEqual(self.req(path,a['passenger'],{'stage':'bags'},mine)[0],404)
+        self.assertIsNone(self.req(dr,KEY)[1]['progress'])
+
     def test_day_and_point_expiry(self):
         self.assertEqual(self.req('/api/driver/rides',KEY,{'flight':'JX714','day':'2026-12-18'})[0],400)
         f=self.book(date='2026-12-20')
@@ -203,12 +223,21 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.driver(a,'point',dict(base,lat=999,stream=new['stream']))[0],400)
 
     def test_public_shells_only_no_sensitive_fields_in_assets(self):
-        for path in ('/','/p','/ui.js','/style.css'):
+        for path in ('/','/p','/help','/ui.js','/style.css'):
             status,raw,_=self.req(path)
             self.assertEqual(status,200)
             self.assertNotIn(KEY.encode(),raw)
         self.assertEqual(self.req('/server.py')[0],404)
         self.assertEqual(self.req('/p/')[0],404)
+
+    def test_help_is_public_and_opens_without_the_ride_url(self):
+        status, help_page, _ = self.req('/help')
+        self.assertEqual(status, 200)
+        self.assertIn(b'id="passenger"', help_page)
+        self.assertIn(b'id="driver"', help_page)
+        self.assertNotIn(b'<script', help_page)
+        for path, section in (('/', 'driver'), ('/p', 'passenger')):
+            self.assertIn(f'href="/help#{section}" target="_blank" rel="noopener noreferrer"'.encode(), self.req(path)[1])
 
 class AirportCSV(unittest.TestCase):
     def test_airport_day_and_flight_are_all_required(self):

@@ -25,3 +25,44 @@ dl{display:grid;grid-template-columns:6rem minmax(0,1fr);row-gap:5px;margin:0 0 
 .trip-tabs div{display:flex;gap:8px}
 .trip-tabs button{white-space:nowrap;margin:0}
 .trip-tabs button[aria-pressed=true]{background:#095d54;color:#fff}
+
+summary{cursor:pointer;font-weight:700}
+details[open]>summary{margin-bottom:10px}
+#dispatch-options{padding:0;list-style:none}
+#dispatch-options button{text-align:left;width:100%}
+#overview>.quiet{width:100%}
+.share-details{margin-top:10px}
+
+.progress-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.progress-options button{margin:0;padding:9px 6px}
+.progress-options button[aria-pressed=true]{background:#0a5a53;color:#fff}
+.progress-driver{font-weight:700;color:#095d54}
+
+/* Keep the trip screen focused; background and edge treatments stay quiet. */
+:root{background:#f6f8f8;color:#182f31}
+main{max-width:36rem}
+header{margin-bottom:14px}
+h1{margin:5px 0 0;font-size:clamp(1.55rem,6vw,2.1rem)}
+.brand{font-size:.88rem;letter-spacing:.02em}
+.card{padding:15px 16px;margin-bottom:11px;border-color:#dfebea;border-radius:14px;box-shadow:none}
+.flight-card{padding:11px 12px;margin-bottom:10px}
+#manage>h2{margin-bottom:10px}
+#manage>p{margin-bottom:10px}
+#manage>.actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+#share-details,#driver-location,#location-options,#meeting-form{margin-top:12px;padding-top:9px;border-top:1px solid #dfebea}
+#meeting-form label{margin-top:0}
+#meeting-form input{margin-bottom:8px}
+#vehicle{margin-bottom:3px;font-weight:700}
+#call{display:inline-block;line-height:44px}
+#position,#pointnote,#progress-readback,#meeting-readback,#rider-feedback{font-size:.9rem;margin:.35rem 0 .6rem}
+[role=status]:empty{display:none}
+.map-consent{align-items:center;font-size:.9rem;min-height:44px}
+.map-consent input{min-height:0;margin:0}
+#pointnote{color:#3a5655}
+.end-trip{margin-top:10px}
+.page-footer{text-align:center;font-size:.88rem;color:#476460;margin-top:15px}
+.page-footer a,.help-nav a{display:inline-block;padding:10px 8px;min-height:44px}
+.help-nav{display:flex;gap:10px;margin-bottom:6px}
+.help-card h3{margin:12px 0 3px;font-size:1rem}
+.help-card p{margin:0 0 12px}
+@media (max-width:370px){main{padding:14px 10px 30px}.card{padding:12px 11px}}

@@ -1,21 +1,28 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css"><script type="module" src="/ui.js"></script></head>
 <body data-role="driver"><main>
-<header><span class="brand">Easy-Pickup</span><span class="badge">試用版</span><h1>開一筆接機追蹤</h1><p>老闆娘照原本方式派單。這裡只建立這一趟的位置分享。</p></header>
+<header><span class="brand">Easy-Pickup</span><h1>接機工作台</h1></header>
 <form id="login" class="card"><label for="secret">司機管理密碼</label><input id="secret" type="password" required autocomplete="off"><button>開啟司機畫面</button></form>
 <section id="console" hidden>
-<nav class="trip-tabs" aria-label="接機分頁"><button id="overview-tab" type="button" aria-pressed="true">司機管理</button><div id="trip-tabs"></div></nav>
+<nav class="trip-tabs" aria-label="接機分頁"><button id="overview-tab" type="button" aria-pressed="true">管理</button><div id="trip-tabs"></div></nav>
 <div id="overview">
-<form id="book" class="card"><label for="day">桃機表定抵達日（台灣）</label><input id="day" type="date" required><label for="flight">航班號</label><input id="flight" placeholder="例如 5J310" maxlength="10" required autocomplete="off"><small>請填機票或桃機看板的航班號，不用三字航空公司代碼。</small><details><summary>車牌與聯絡電話（只給本單乘客）</summary><label for="plate">車牌</label><input id="plate" maxlength="12" autocomplete="off"><label for="phone">電話</label><input id="phone" type="tel" maxlength="20" autocomplete="off"><label class="map-consent"><input id="remember" type="checkbox"> 在這台裝置記住車牌與電話</label></details><button>建立一單一連結</button></form>
-<section class="card"><h2>我的行程</h2><p>不存乘客姓名、電話或位置軌跡。</p><ul id="rides"></ul><button id="refresh" class="quiet">重新整理清單</button></section></div>
-<section id="manage" class="card" hidden><h2 id="trip"></h2><section class="flight-card"><h3>桃機即時抵達看板</h3><p id="driver-flight" aria-live="polite"></p><dl id="driver-flight-times"></dl></section><p><a href="https://web.taoyuan-airport.com/flight_arrival" rel="noreferrer">桃機官方抵達看板</a></p><p>在安全停車時操作。請讓此頁維持在前景，手機鎖屏不保證會繼續定位。</p>
-<label class="map-consent"><input type="checkbox" id="allow-map"> 允許本趟乘客開啟 OpenStreetMap 頁內地圖。乘客開著地圖時，更新的位置會提供給地圖服務。</label><div class="actions"><button id="start">開始分享我的位置</button><button id="pause" class="quiet">暫停分享</button><button id="end" class="quiet">結束行程</button></div>
-<p id="gps" aria-live="polite"></p><section class="flight-card"><h3>乘客的會面點與位置</h3><p id="meeting-driver" aria-live="polite">尚未收到會面點。</p><p id="passenger-point" aria-live="polite">乘客尚未回傳位置。</p><button id="rider-map" type="button" class="quiet" hidden>在此頁查看乘客位置</button><iframe id="rider-frame" title="乘客回傳位置地圖" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe></section>
-<label for="link">這一單的乘客連結</label><input id="link" type="url" readonly>
-<p>只交給這一單的乘客。先按「查看」的人會綁定這個連結；只傳給這一單的乘客，不要公開。</p>
-<div class="actions"><button id="sms" class="quiet">複製簡訊文字</button><button id="copy-link" class="quiet">只複製連結</button><button id="renew" class="quiet">重發新連結（舊連結失效）</button></div>
+<details class="card"><summary>貼上派單文字</summary>
+<p>貼上 LINE 派單文字，確認後再開單。</p>
+<label for="dispatch-text">派單文字</label><textarea id="dispatch-text" rows="4" maxlength="6000" autocomplete="off" placeholder="例如 12/19（09:50）接機 KE2021"></textarea>
+<button id="parse-dispatch" type="button">辨識日期與航班</button><p id="dispatch-result" role="status"></p><ul id="dispatch-options"></ul></details>
+<form id="book" class="card"><label for="day">桃機表定抵達日（台灣）</label><input id="day" type="date" required><label for="flight">航班號</label><input id="flight" placeholder="例如 5J310" maxlength="10" required autocomplete="off"><details><summary>車牌與聯絡電話（只給本單乘客）</summary><label for="plate">車牌</label><input id="plate" maxlength="12" autocomplete="off"><label for="phone">電話</label><input id="phone" type="tel" maxlength="20" autocomplete="off"><label class="map-consent"><input id="remember" type="checkbox"> 在這台裝置記住車牌與電話</label></details><button>確認並開單</button></form>
+<button id="refresh" class="quiet" type="button">更新行程分頁</button></div>
+<section id="manage" class="card" hidden><h2 id="trip"></h2><section class="flight-card"><h3>乘客進度與會面點</h3><p id="progress-driver" class="progress-driver" aria-live="polite">尚未回報進度。</p><p id="meeting-driver" aria-live="polite">尚未收到會面點。</p><p id="passenger-point" aria-live="polite">乘客尚未回傳位置。</p><button id="rider-map" type="button" class="quiet" hidden>在此頁查看乘客位置</button><iframe id="rider-frame" title="乘客回傳位置地圖" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe></section>
+<div class="actions"><button id="sms">複製簡訊</button><button id="copy-link" class="quiet">複製連結</button></div><details id="share-details"><summary>查看簡訊與連結</summary><label for="link">乘客專屬連結</label><input id="link" type="url" readonly>
+<p>只傳給這一單的乘客。</p>
+<button id="renew" class="quiet">重發連結（舊連結失效）</button>
 <label for="message">簡訊草稿</label><textarea id="message" rows="5" readonly></textarea>
-<p>可貼到手機簡訊或 LINE。系統不會代發。</p>
+</details>
+<section class="flight-card"><h3>桃機即時抵達看板</h3><p id="driver-flight" aria-live="polite"></p><dl id="driver-flight-times"></dl></section><p><a href="https://web.taoyuan-airport.com/flight_arrival" rel="noreferrer">桃機官方抵達看板</a></p>
+<details id="driver-location"><summary>分享我的位置</summary><label class="map-consent"><input type="checkbox" id="allow-map"> 允許乘客在 OpenStreetMap 上查看我的即時位置。</label><div class="actions"><button id="start">開始分享我的位置</button><button id="pause" class="quiet">暫停分享</button></div>
+</details><p id="gps" aria-live="polite"></p>
+<button id="end" type="button" class="quiet end-trip">結束行程</button>
 </section></section>
 <p id="feedback" role="status" aria-live="polite"></p>
+<footer class="page-footer"><a href="/help#driver" target="_blank" rel="noopener noreferrer">使用說明（另開分頁）</a></footer>
 </main></body></html>
