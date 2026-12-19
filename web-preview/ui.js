@@ -503,7 +503,6 @@ if (document.body.dataset.role === 'passenger') {
     const local=isLocal(r);
     $('enable-link').hidden=!local;
     $('start').disabled=local;$('pause').disabled=local;
-    $('link-controls').hidden=local;
     clearTimeout(riderTimer);resetRiderMap();tell('progress-driver','');tell('meeting-driver','');tell('passenger-point','');if(!local)riderPoint(r.id);
     tell('trip',r.day+'　'+(departure?'送機':'接機')+'　'+r.flight);
     let dispatchTime=dispatchTimes.get(r.id);
@@ -525,8 +524,8 @@ if (document.body.dataset.role === 'passenger') {
     const url=invite?new URL('/p#'+invite,location.origin).href:'';
     let dispatchTime=dispatchTimes.get(r.id)||'';
     try{dispatchTime=dispatchTime||sessionStorage.getItem('ep-dispatch-time-'+r.id)||'';}catch{}
-    $('link').value=url;$('message').value=smsDraft({...r,dispatchTime},url);
-    $('sms').disabled=!$('message').value;$('copy-link').disabled=!url;
+    $('message').value=smsDraft({...r,dispatchTime},url);
+    $('sms').disabled=!$('message').value;
   }
   async function recoverShare(id){
     try{
@@ -588,12 +587,6 @@ if (document.body.dataset.role === 'passenger') {
     }catch(e){feedback(e);}
     finally{button.disabled=false;}
   };
-  $('renew').onclick=async()=>{
-    if(!current||isLocal(current))return;
-    if(!confirm('重發後舊連結失效。要重發嗎？'))return;
-    stopWatch();
-    try{const r=await command('renew');show({...current,active:false,vehicle:r.vehicle},r.passenger);await refresh();tell('feedback','已重發，舊連結失效。');}catch(e){feedback(e);}
-  };
   async function copyField(id){
     const field=$(id);
     if(!field.value)return;
@@ -601,7 +594,6 @@ if (document.body.dataset.role === 'passenger') {
     catch{$('share-details').open=true;const details=field.closest('details');if(details)details.open=true;field.focus();field.select();try{field.setSelectionRange(0,field.value.length);}catch{}tell('feedback','請長按選取的文字，再複製。');}
   }
   $('sms').onclick=()=>copyField('message');
-  $('copy-link').onclick=()=>copyField('link');
   $('start').onclick=async()=>{
     if(!current||isLocal(current))return;
     if(!window.isSecureContext||!navigator.geolocation){tell('gps','此頁無法定位，請看使用說明。');return;}

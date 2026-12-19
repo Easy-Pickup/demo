@@ -305,7 +305,7 @@ class Pickup:
                 if path == '/api/passenger/claim':
                     if ride['viewer']:
                         if not valid_ticket:
-                            return 409, {'error':'請用原瀏覽器開啟，或請司機重發。'}, None
+                            return 409, {'error':'請用原瀏覽器開啟，或聯絡司機。'}, None
                     else:
                         ticket = secrets.token_urlsafe(32)
                         ride['viewer'] = hashlib.sha256(ticket.encode()).digest()
