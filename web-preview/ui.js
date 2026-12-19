@@ -599,29 +599,48 @@ if (document.body.dataset.role === 'passenger') {
     $('manage').hidden=id===null;
     try{if(id===null)sessionStorage.removeItem('ep-open-ride');else sessionStorage.setItem('ep-open-ride',id);}catch{}
   }
-  $('overview-tab').onclick=()=>setTab(null);
+  $('overview-tab').onclick=()=>{setTab(null);refresh().catch(feedback);};
   function openRide(r){
     if(current?.id===r.id&&Boolean(current.link_expired)!==Boolean(r.link_expired)){stopWatch();show(r);return;}
     if(current?.id===r.id){setTab(r.id);if(!isLocal(r)&&!r.link_expired&&renewingId!==r.id)recoverShare(r.id);return;}
     if(watch!==null){tell('feedback','先暫停位置分享。');return;}
     show(r);
   }
+  let listRevision=0,listBusy=false;
   const refresh=async()=>{
-    const remote=await api('/api/driver/rides',null);
-    $('storage-warning').hidden=remote.persistent!==false;
+    const revision=++listRevision;
+    const remote=await api('/api/driver/rides?summary=1',null);
+    if(revision===listRevision)$('storage-warning').hidden=remote.persistent!==false;
     const rides=[...remote.rides,...[...departures.values()].map(r=>({...r,link_expired:r.day<today}))];
     const timeOf=r=>{
       try{return r.dispatch_time||dispatchTimes.get(r.id)||sessionStorage.getItem('ep-dispatch-time-'+r.id)||'';}catch{return dispatchTimes.get(r.id)||'';}
     };
     rides.sort((a,b)=>Number(!!a.link_expired)-Number(!!b.link_expired)||a.day.localeCompare(b.day)||(timeOf(a)||'~').localeCompare(timeOf(b)||'~')||a.flight.localeCompare(b.flight));
+    if(revision!==listRevision)return rides;
     $('trip-empty').hidden=rides.length!==0;
-    $('trip-tabs').replaceChildren(...rides.map(r=>{
+    const buttons=rides.map(r=>{
       const b=document.createElement('button');b.type='button';b.className='quiet';
-      b.textContent=[r.day.replaceAll('-','/').slice(5),timeOf(r),r.kind==='departure'?'送機':'接機',r.flight,r.link_expired?'已逾期':''].filter(Boolean).join('　');
+      const route=document.createElement('span');
+      const status=document.createElement('span');status.className='trip-list-status';
+      route.textContent=[r.day.replaceAll('-','/').slice(5),timeOf(r),r.kind==='departure'?'送機':'接機',r.flight].filter(Boolean).join('　');
+      status.textContent=r.link_expired?'已逾期':stageLabels[r.passenger_stage]||r.flight_label||'';
+      status.hidden=!status.textContent;
+      b.replaceChildren(route,status);
       b.onclick=()=>openRide(r);return b;
-    }));
+    });
+    const list=$('trip-tabs');
+    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.link_expired,timeOf(r),r.passenger_stage,r.flight_label]));
+    if(list.dataset.signature!==signature){list.replaceChildren(...buttons);list.dataset.signature=signature;}
     return rides;
   };
+  async function pollList(){
+    if(!listBusy&&!document.hidden&&!$('console').hidden&&!$('overview').hidden){
+      listBusy=true;
+      try{await refresh();}catch{}finally{listBusy=false;}
+    }
+    setTimeout(pollList,20000);
+  }
+  setTimeout(pollList,20000);
   const driverFlight=async(id)=>{
     if(current?.id!==id)return;
     try {

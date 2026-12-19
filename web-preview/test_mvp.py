@@ -126,6 +126,42 @@ class HTTP(unittest.TestCase):
             self.assertEqual(status,400)
             self.assertIn(message,out['error'])
 
+    def test_driver_list_shows_one_current_status_per_ride(self):
+        app=self.srv.get_app()
+        times={
+            'BR810':{'state':'available','remark':'準時／未起飛'},
+            'KE2021':{'state':'available','remark':'準時／飛行中'},
+            'CI834':{'state':'available','remark':'準時','estimated':'2026-12-19T23:45:00+08:00'},
+            'JX714':{'state':'available','remark':'未起飛／飛行中'},
+        }
+        self.calls=[]
+        def lookup(f,d):
+            self.calls.append((f,d))
+            return times[f]
+        app.flight_lookup=lookup
+        a=self.book('BR810');b=self.book('KE2021');self.book('CI834');self.book('JX714')
+        self.book('KE2021')
+        status,dep,_=self.req('/api/driver/rides',KEY,{'flight':'BR765','day':TODAY,'kind':'departure'})
+        self.assertEqual(status,201)
+        route='/api/driver/rides?summary=1'
+        self.assertEqual(self.req(route)[0],401)
+        self.assertEqual(self.req(route,a['passenger'])[0],401)
+        status,listing,_=self.req(route,KEY)
+        self.assertEqual(status,200)
+        by_flight={r['flight']:r for r in listing['rides']}
+        self.assertEqual(by_flight['BR810']['flight_label'],'未起飛')
+        self.assertEqual(by_flight['KE2021']['flight_label'],'飛行中')
+        self.assertEqual(by_flight['CI834']['flight_label'],'')
+        self.assertEqual(by_flight['JX714']['flight_label'],'')
+        self.assertNotIn('flight_label',by_flight['BR765'])
+        self.assertEqual(self.calls.count(('KE2021',TODAY)),1)
+        self.assertEqual(self.req('/api/passenger/progress',b['passenger'],{'stage':'deplaned'},self.claim(b))[0],200)
+        self.assertEqual(self.req('/api/passenger/progress',dep['passenger'],{'stage':'at_pickup'},self.claim(dep))[0],200)
+        rows={r['id']:r for r in self.req(route,KEY)[1]['rides']}
+        self.assertEqual(rows[b['id']]['passenger_stage'],'deplaned')
+        self.assertNotIn('flight_label',rows[b['id']])
+        self.assertEqual(rows[dep['id']]['passenger_stage'],'at_pickup')
+
     def test_passenger_navigation_requires_explicit_new_consent(self):
         a=self.book()
         cookie=self.claim(a)

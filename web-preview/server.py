@@ -96,6 +96,38 @@ def choose_flight(rows, flight, day):
         'source_updated':stamp(row.get('UpdateTime'))
     }
 
+def flight_list_status(flight, now):
+    if flight.get('state')!='available':
+        return ''
+    tokens=re.split(r'[/／|｜、；;，,]',str(flight.get('remark') or ''))
+    labels={
+        '未起飛':'未起飛','尚未起飛':'未起飛','not departed':'未起飛',
+        '飛行中':'飛行中','已起飛':'飛行中','航程中':'飛行中','in flight':'飛行中','en route':'飛行中','en-route':'飛行中','airborne':'飛行中',
+        '已到':'已抵達','已抵達':'已抵達','已到達':'已抵達','已降落':'已抵達','landed':'已抵達','arrived':'已抵達',
+        '取消':'已取消','已取消':'已取消','航班取消':'已取消','cancelled':'已取消','canceled':'已取消',
+        '延遲':'延誤','延誤':'延誤','delayed':'延誤',
+    }
+    mapped={labels.get(' '.join(t.lower().split()),'') for t in tokens}-{''}
+    if flight.get('actual') and not (mapped-{'已抵達','延誤'}):
+        try:
+            if dt.datetime.fromisoformat(flight['actual'])<=now:
+                return '已抵達'
+        except (ValueError,TypeError):
+            pass
+    phases=mapped-{'延誤'}
+    if len(phases)!=1:
+        return '延誤' if mapped=={'延誤'} else ''
+    status=next(iter(phases))
+    # A contradictory upstream ETA is not proof that the flight already arrived.
+    if status=='已抵達' and flight.get('estimated'):
+        try:
+            if dt.datetime.fromisoformat(flight['estimated'])>now+dt.timedelta(minutes=5):
+                return ''
+        except (ValueError,TypeError):
+            return ''
+    return status
+
+
 CSV_REQUIRED = frozenset(('航廈','方向','航空公司代碼','班次','表訂日期','表訂時間',
                           '預計日期','預計時間','往來地點','備註','航班動態中文'))
 
@@ -454,9 +486,23 @@ class Pickup:
         if path == '/api/driver/rides' and method == 'GET':
             with self.lock:
                 self.cleanup(now)
-                return 200, {'persistent':self.store is not None,'rides':[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'],
-                                             dispatch_time=r['dispatch_time'],link_expired=now >= r['expires'])
-                                      for i,r in self.rides.items()]}, None
+                rows=[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'],
+                           dispatch_time=r['dispatch_time'],link_expired=now>=r['expires'],
+                           passenger_stage=(r.get('progress') or {}).get('stage',''))
+                      for i,r in self.rides.items()]
+            if env.get('QUERY_STRING')=='summary=1':
+                results={}
+                for r in rows:
+                    if r['link_expired'] or r['kind']!='arrival' or r['passenger_stage']:
+                        continue
+                    flight=(r['flight'],r['day'])
+                    if flight not in results:
+                        try:
+                            results[flight]=flight_list_status(self.flight_lookup(*flight),now)
+                        except Exception:
+                            results[flight]=''
+                    r['flight_label']=results[flight]
+            return 200, {'persistent':self.store is not None,'rides':rows}, None
         if path == '/api/driver/rides' and method == 'POST':
             date = data.get('day')
             f = data.get('flight')

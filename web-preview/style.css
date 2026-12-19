@@ -111,3 +111,6 @@ main{max-width:34rem;padding-top:18px}
 #progress-driver.progress-driver{color:#9c241b;font-size:clamp(1.45rem,6vw,1.85rem);font-weight:850;line-height:1.2;margin:8px 0 4px}
 .progress-driver-time{font-size:.875rem;color:#475569;margin:0 0 10px}
 #rider-nav{margin-top:8px}
+
+.trip-list button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px}
+.trip-list-status{font-size:.9rem;font-weight:800;color:#9c241b;text-align:right;white-space:nowrap}
