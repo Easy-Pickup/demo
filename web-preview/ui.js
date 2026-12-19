@@ -167,6 +167,9 @@ function parseDispatch(input,today) {
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
   let mapEnabled=false, point=null, expiryTimer=null, isDeparture=false;
+  function driverPanel(){
+    $('driver-panel').hidden=$('driver-contact').hidden&&$('vehicle').hidden&&$('map').hidden;
+  }
   function showContact(phone) {
     const valid=typeof phone==='string' && /^\+?[0-9]{8,15}$/.test(phone);
     $('driver-contact').hidden=!valid;
@@ -183,8 +186,10 @@ if (document.body.dataset.role === 'passenger') {
     clearTimeout(expiryTimer);
     point=null;mapEnabled=false;
     $('map').hidden=true;
-    tell('map','查看地圖');
-    tell('position','');
+    $('map').setAttribute('aria-expanded','false');
+    tell('map','看司機位置');
+    $('position-time').hidden=true;tell('position-time','');
+    driverPanel();
     hideMap();
   }
   function paintMap() {
@@ -197,7 +202,7 @@ if (document.body.dataset.role === 'passenger') {
   $('map').onclick=()=>{
     if(!point&&!mapEnabled)return;
     mapEnabled=!mapEnabled;
-    tell('map',mapEnabled?'收起地圖':'查看地圖');paintMap();
+    tell('map',mapEnabled?'收起地圖':'看司機位置');$('map').setAttribute('aria-expanded',String(mapEnabled));paintMap();
   };
   let flightTimer=null, seenMeeting=null, savedProgress=null, progressBusy=false;
   const progressButtons=[...$('progress-options').querySelectorAll('button'),...$('departure-options').querySelectorAll('button')];
@@ -260,11 +265,14 @@ if (document.body.dataset.role === 'passenger') {
     try{await api('/api/passenger/point',key,{clear:true});$('clear-point').hidden=true;tell('rider-feedback','已撤回位置。');}
     catch(e){tell('rider-feedback',e.message);}
   };
+  function passengerNotice(message=''){
+    tell('position',message);$('position').hidden=!message;
+  }
   async function update() {
-    if (!key) { tell('position','請開啟司機傳來的連結。'); return; }
+    if (!key) { passengerNotice('請開啟司機傳來的連結。'); return; }
     try {
       const d = await api('/api/passenger/state',key);
-      $('claim').hidden=true;
+      $('claim').hidden=true;passengerNotice();
       tell('trip',d.day+'　'+d.flight);$('trip').hidden=false;
       const departure=d.kind==='departure';isDeparture=departure;
       tell('passenger-title',departure?'送機':'接機');
@@ -284,26 +292,26 @@ if (document.body.dataset.role === 'passenger') {
       if(!progressBusy&&(d.progress?.updated||null)!==savedProgress)paintProgress(d.progress);
       if(d.map_allowed && d.location?.ttl_ms>0 && osmUrl(d.location)){
         point=d.location;
-        tell('position','位置更新 '+viewTime(point.received));
+        tell('position-time','更新 '+viewTime(point.received));$('position-time').hidden=false;
         clearTimeout(expiryTimer);
         expiryTimer=setTimeout(clearLocation,Math.min(point.ttl_ms,45000));
         $('map').hidden=false;
-        paintMap();
+        driverPanel();paintMap();
       }else clearLocation();
     } catch(e) {
       clearLocation();
-      $('trip').hidden=true;$('vehicle').hidden=true;showContact();
+      $('trip').hidden=true;$('vehicle').hidden=true;showContact();driverPanel();
       $('plane').hidden=true;$('rider').hidden=true;clearTimeout(flightTimer);
-      tell('position',e.status===401?'':e.status===404?'連結目前無法使用，請聯絡司機。':'更新失敗，請稍後再試。');
+      passengerNotice(e.status===401?'':e.status===404?'連結目前無法使用，請聯絡司機。':'更新失敗，請稍後再試。');
       if(e.status===404||e.status===401){$('claim').hidden=e.status!==401;return;}
     }
     setTimeout(update,10000);
   }
-  if(!key){$('claim').hidden=true;tell('position','請開啟司機傳來的連結。');}
+  if(!key){$('claim').hidden=true;passengerNotice('請開啟司機傳來的連結。');}
   $('claim').onclick=async()=>{
     $('claim').disabled=true;
     try{await api('/api/passenger/claim',key,{});$('claim').hidden=true;await update();}
-    catch(e){tell('position',e.message||'無法開啟，請再試。');}
+    catch(e){passengerNotice(e.message||'無法開啟，請再試。');}
     finally{$('claim').disabled=false;}
   };
   if(key)update();
