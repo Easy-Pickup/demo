@@ -157,6 +157,21 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.req(path,a['passenger'],{'number':11},mine)[0],404)
         self.assertEqual(self.req(dr,KEY)[0],404)
 
+    def test_same_invite_can_be_recovered_by_driver_without_unbinding(self):
+        ride=self.book(); key=ride['passenger']; viewer=self.claim(ride)
+        route='/api/driver/rides/'+ride['id']+'/link'
+        self.assertEqual(self.req(route)[0],401)
+        self.assertEqual(self.req(route,key)[0],401)
+        self.assertEqual(self.req(route,KEY)[1]['passenger'],key)
+        self.assertEqual(self.req('/api/passenger/claim',key,{})[0],409)
+        self.assertEqual(self.req('/api/passenger/state',key,cookie=viewer)[0],200)
+        new=self.driver(ride,'renew')[1]['passenger']
+        self.assertNotEqual(new,key)
+        self.assertEqual(self.req(route,KEY)[1]['passenger'],new)
+        self.assertEqual(self.req('/api/passenger/state',key,cookie=viewer)[0],404)
+        self.driver(ride,'end')
+        self.assertEqual(self.req(route,KEY)[0],404)
+
     def test_day_and_point_expiry(self):
         self.assertEqual(self.req('/api/driver/rides',KEY,{'flight':'JX714','day':'2026-12-18'})[0],400)
         f=self.book(date='2026-12-20')

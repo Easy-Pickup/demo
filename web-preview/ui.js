@@ -51,8 +51,8 @@ function smsDraft(r,url) {
     const today=['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
     const day=r.day===today?'今天':(r.day?r.day.replaceAll('-','/'):'');
     const contact=[v.plate?'車牌：'+v.plate:'',v.phone?'手機：'+v.phone:''].filter(Boolean).join('｜');
-    return url ? ['我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
-      contact,'請點連結回報幾號會面點：',url,'限同一瀏覽器開啟；接機結束後失效。'].filter(Boolean).join('\n') : '';
+    return url ? ['歡迎回國！我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
+      contact,'可以先在連結分享目前在機場的位置，也可以到了會面點再填幾號。位置只分享一次，不會持續追蹤。',url,'限同一瀏覽器開啟；接機結束後失效。'].filter(Boolean).join('\n') : '';
 }
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
@@ -216,12 +216,32 @@ if (document.body.dataset.role === 'passenger') {
   const command=(c,p={},id=current?.id)=>api('/api/driver/rides/'+id+'/'+c,admin,p);
   const stopWatch=()=>{session++;if(watch!==null) navigator.geolocation.clearWatch(watch);watch=null;stream='';};
   const feedback=e=>tell('feedback',e.message||'操作失敗');
+  let selectedTab=null;
+  function setTab(id){
+    selectedTab=id;
+    $('overview').hidden=id!==null;
+    $('manage').hidden=id===null;
+    $('overview-tab').setAttribute('aria-pressed',String(id===null));
+    for(const b of $('trip-tabs').querySelectorAll('button'))
+      b.setAttribute('aria-pressed',String(b.dataset.ride===id));
+  }
+  $('overview-tab').onclick=()=>setTab(null);
+  function openRide(r){
+    if(current?.id===r.id){setTab(r.id);if(!token)recoverShare(r.id);return;}
+    if(watch!==null){tell('feedback','先暫停目前行程，再切換。');return;}
+    show(r);
+  }
   const refresh=async()=>{
     const {rides}=await api('/api/driver/rides',admin);
+    $('trip-tabs').replaceChildren(...rides.map(r=>{
+      const b=document.createElement('button');b.type='button';b.className='quiet';
+      b.textContent=r.flight+' '+r.day.slice(5);b.dataset.ride=r.id;
+      b.setAttribute('aria-pressed',String(selectedTab===r.id));b.onclick=()=>openRide(r);return b;
+    }));
     $('rides').replaceChildren(...rides.map(r=>{
       const li=document.createElement('li'),b=document.createElement('button');
       b.className='quiet';b.textContent=r.day+'　'+r.flight+(r.active?'（分享中）':'');
-      b.onclick=async()=>{if(current?.id===r.id)return;if(watch!==null){tell('feedback','先暫停目前行程，再切換。');return;}show(r);};
+      b.onclick=()=>openRide(r);
       li.append(b);return li;
     }));
   };
@@ -238,15 +258,25 @@ if (document.body.dataset.role === 'passenger') {
     flightTimer=setTimeout(()=>driverFlight(id),15000);
   };
   function show(r, passenger='') {
-    current=r;token=passenger;$('manage').hidden=false;
+    current=r;token=passenger;setTab(r.id);
     clearTimeout(riderTimer);resetRiderMap();tell('meeting-driver','正在讀取會面點…');tell('passenger-point','讀取中…');riderPoint(r.id);
     tell('trip',r.day+'　'+r.flight);
     clearTimeout(flightTimer);$('driver-flight-times').replaceChildren();$('allow-map').checked=false;tell('driver-flight','正在查桃機抵達資料…');driverFlight(r.id);
     tell('gps',r.active?'伺服器仍標示分享中；可暫停，或重新啟動定位。':'位置未分享');
-    const url = token ? new URL('/p#'+token,location.origin).href : '';
-    $('link').value=url;
-    $('message').value=smsDraft(r,url);
-    $('sms').disabled=!url;
+    paintShare(r,token);
+    if(!token)recoverShare(r.id);
+  }
+  function paintShare(r,invite){
+    const url=invite?new URL('/p#'+invite,location.origin).href:'';
+    $('link').value=url;$('message').value=smsDraft(r,url);
+    $('sms').disabled=!url;$('copy-link').disabled=!url;
+  }
+  async function recoverShare(id){
+    try{
+      const r=await api('/api/driver/rides/'+id+'/link',admin);
+      if(current?.id!==id||token)return;
+      token=r.passenger;current.vehicle=r.vehicle;paintShare(current,token);
+    }catch(err){if(current?.id===id&&!token)tell('feedback','暫時無法讀取連結。請回司機管理重新整理，再開此單。');}
   }
   $('login').onsubmit=async(e)=>{
     e.preventDefault();admin=$('secret').value.trim();$('secret').value='';
@@ -269,10 +299,14 @@ if (document.body.dataset.role === 'passenger') {
     stopWatch();
     try{const r=await command('renew');show({...current,active:false,vehicle:r.vehicle},r.passenger);await refresh();tell('feedback','已重發，舊連結失效。');}catch(e){feedback(e);}
   };
-  $('sms').onclick=async()=>{
-    try{await navigator.clipboard.writeText($('message').value);tell('feedback','已複製，請貼到簡訊或 LINE。尚未傳送。');}
-    catch{const field=$('message');field.focus();field.select();field.setSelectionRange(0,field.value.length);tell('feedback','已選取簡訊草稿，請用手機選單按「複製」。');}
-  };
+  async function copyField(id){
+    const field=$(id);
+    if(!field.value)return;
+    try{await navigator.clipboard.writeText(field.value);tell('feedback','已複製，可貼到簡訊或 LINE。尚未傳送。');}
+    catch{field.focus();field.select();try{field.setSelectionRange(0,field.value.length);}catch{}tell('feedback','已選取。若手機未顯示選單，請長按欄位再選「複製」。');}
+  }
+  $('sms').onclick=()=>copyField('message');
+  $('copy-link').onclick=()=>copyField('link');
   $('start').onclick=async()=>{
     if(!window.isSecureContext||!navigator.geolocation){tell('gps','手機定位需要 HTTPS；請不要用未加密的區網網址。');return;}
     stopWatch();
@@ -304,7 +338,7 @@ if (document.body.dataset.role === 'passenger') {
     try{
       await command(action);current.active=false;
       tell('gps',action==='end'?'已結束，乘客連結失效。':'已暫停並清空位置。');
-      if(action==='end'){clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();$('manage').hidden=true;current=null;token='';tell('feedback','已結束，乘客連結失效。');}
+      if(action==='end'){clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';tell('feedback','已結束，乘客連結失效。');}
       await refresh();
     }catch(e){tell('gps','手機已停止上傳，伺服器尚未確認。舊位置最多保留 45 秒；請保持連線後重試。');}
   };

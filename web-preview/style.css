@@ -20,3 +20,8 @@ dl{display:grid;grid-template-columns:6rem minmax(0,1fr);row-gap:5px;margin:0 0 
 .map-consent{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:12px 0}
 .map-consent input{width:auto;flex:none;margin-top:.35em}
 #mapframe,#rider-frame{width:100%;height:clamp(220px,55vw,360px);border:1px solid #b9c9cd;border-radius:12px;margin-top:6px}
+
+.trip-tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px}
+.trip-tabs div{display:flex;gap:8px}
+.trip-tabs button{white-space:nowrap;margin:0}
+.trip-tabs button[aria-pressed=true]{background:#095d54;color:#fff}

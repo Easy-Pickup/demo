@@ -1,5 +1,6 @@
 """Easy-Pickup single-driver staging prototype. Run only locally or behind HTTPS."""
 import csv
+import base64
 import datetime as dt
 import io
 import hashlib
@@ -239,6 +240,11 @@ class Pickup:
         self.flight_lookup = flight_lookup or AirportFeed()
         self.lock = threading.RLock()
         self.rides, self.by_hash = {}, {}
+        self.invite_key = secrets.token_bytes(32)
+
+    def invite_token(self, ident, version):
+        mac=hmac.digest(self.invite_key, b'easy-pickup-invite-v1:' + ident.encode() + b':' + version.encode(), 'sha256')
+        return base64.urlsafe_b64encode(mac).decode().rstrip('=')
 
     def now(self):
         return self.clock().astimezone(TW)
@@ -390,13 +396,24 @@ class Pickup:
                 if len(self.rides) >= 30:
                     return 409, {'error':'暫存行程已滿，請結束不再使用的行程'},None
                 ident = secrets.token_urlsafe(12)
-                passenger = secrets.token_urlsafe(32)
+                version=secrets.token_urlsafe(16)
+                passenger = self.invite_token(ident,version)
                 hashed = hashlib.sha256(passenger.encode()).digest()
                 expires = dt.datetime.combine(day+dt.timedelta(days=1),dt.time.min,tzinfo=TW)
                 self.rides[ident] = dict(day=date,flight=f,hash=hashed,expires=expires,latest=None,active=False,ended=False,stream=None,viewer=None)
+                self.rides[ident]['invite_version']=version
                 self.rides[ident]['vehicle'] = dict(plate=plate,phone=phone)
                 self.by_hash[hashed] = ident
                 return 201, {'id':ident,'day':date,'flight':f,'passenger':passenger,'expires':expires.isoformat(),'vehicle':self.rides[ident]['vehicle']},None
+        lm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/link',path)
+        if lm and method == 'GET':
+            ident=lm.group(1)
+            with self.lock:
+                self.cleanup(now)
+                ride=self.rides.get(ident)
+                if not ride:return 404, notfound, None
+                return 200, {'passenger':self.invite_token(ident,ride['invite_version']),
+                             'vehicle':ride.get('vehicle',{})}, None
         pm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/passenger-point',path)
         if pm and method == 'GET':
             with self.lock:
@@ -426,7 +443,8 @@ class Pickup:
                 return 404, notfound, None
             if command == 'renew':
                 self.by_hash.pop(ride['hash'],None)
-                passenger = secrets.token_urlsafe(32)
+                ride['invite_version']=secrets.token_urlsafe(16)
+                passenger = self.invite_token(ident,ride['invite_version'])
                 ride['hash'] = hashlib.sha256(passenger.encode()).digest()
                 ride['viewer'] = None
                 ride.pop('meeting',None)
