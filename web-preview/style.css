@@ -104,7 +104,7 @@ main{max-width:34rem;padding-top:18px}
 .driver-list-actions{display:flex;gap:6px}
 
 .trip-has-update{outline:3px solid #b42318;outline-offset:-3px}
-.trip-update{display:flex;align-items:center;justify-content:flex-end;margin:8px 0 12px}
+.trip-update{display:flex;align-items:center;justify-content:flex-end;margin:12px 0 0}
 .trip-update button.quiet{background:#fff0ee;color:#902219;min-width:80px;width:auto}
 
 .progress-driver{color:#9c241b;font-size:clamp(1.45rem,6vw,1.85rem);font-weight:850;line-height:1.2;margin:8px 0 4px}
