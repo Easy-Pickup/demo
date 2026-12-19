@@ -173,6 +173,27 @@ class HTTP(unittest.TestCase):
         self.driver(ride,'end')
         self.assertEqual(self.req(route,KEY)[0],404)
 
+    def test_sms_link_renewal_pauses_and_is_scoped_to_one_ride(self):
+        a,b=self.book(),self.book('BR810')
+        ca,cb=self.claim(a),self.claim(b)
+        progress='/api/passenger/progress'
+        self.assertEqual(self.req(progress,a['passenger'],{'stage':'bags'},ca)[0],200)
+        self.assertEqual(self.req(progress,b['passenger'],{'stage':'hall'},cb)[0],200)
+        self.assertEqual(self.driver(a,'start')[0],200)
+        route='/api/driver/rides/'+a['id']+'/renew'
+        self.assertEqual(self.req(route,a['passenger'],{})[0],401)
+        status,out,_=self.req(route,KEY,{})
+        self.assertEqual(status,200)
+        new=dict(a,passenger=out['passenger'])
+        state='/api/passenger/state'
+        self.assertEqual(self.req(state,a['passenger'],cookie=ca)[0],404)
+        self.assertEqual(self.req(state,new['passenger'],cookie=ca)[0],401)
+        new_state=self.req(state,new['passenger'],cookie=self.claim(new))[1]
+        self.assertIsNone(new_state['progress'])
+        self.assertIsNone(new_state['location'])
+        self.assertEqual(self.req(state,b['passenger'],cookie=cb)[1]['progress']['stage'],'hall')
+        self.assertEqual(self.req('/api/driver/rides',KEY)[1]['rides'][0]['id'],a['id'])
+
     def test_progress_without_gps_is_latest_only_and_private(self):
         a=self.book();b=self.book('KE2021');mine=self.claim(a);other=self.claim(b)
         path='/api/passenger/progress'
