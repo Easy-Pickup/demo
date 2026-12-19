@@ -17,6 +17,7 @@ async function api(path, key, data) {
 const viewTime = v => v ? taipei.format(new Date(v)) : '尚無資料';
 
 const flightMessages = {
+  refreshing:'正在讀取桃機看板，請稍候。',
   not_found:'桃機看板找不到這個日期的航班，請核對日期及機票上的實際執飛航班。',
   ambiguous:'桃機看板有多筆可能符合，暫不顯示，以免抓錯。',
   unavailable:'桃機航班資料暫時取不到，請用下方官方看板。'
@@ -27,7 +28,7 @@ function paintFlight(f, stateId, rowsId) {
     ['出發地',f.departure || '尚無資料'],['抵達航廈',f.terminal || '尚無資料'],
     ['表定抵達',viewTime(f.scheduled)],['桃機預計抵達',viewTime(f.estimated)],
     ...(f.actual ? [['實際抵達',viewTime(f.actual)]] : []),
-    ['資料來源','桃園國際機場即時航班'],['本站讀取時間',viewTime(f.fetched_at || f.source_updated)]
+    ['資料來源',f.source || '桃園國際機場即時航班'],['本站讀取時間',viewTime(f.fetched_at || f.source_updated)]
   ] : [];
   $(rowsId).replaceChildren(...rows.flatMap(([label,val])=>{
     const a=document.createElement('dt'),b=document.createElement('dd');
@@ -43,6 +44,16 @@ function osmUrl({lat,lon}) {
     layer:'mapnik',marker:lat.toFixed(5)+','+lon.toFixed(5)
   });
   return url.href;
+}
+function smsDraft(r,url) {
+    const v=r.vehicle||{};
+    const parts=new Intl.DateTimeFormat('en',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+    const today=['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
+    const day=r.day===today?'今天':(r.day?r.day.replaceAll('-','/'):'');
+    return url ? ['我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
+      v.plate ? '接機車牌：'+v.plate : '',
+      v.phone ? '司機手機：'+v.phone : '',
+      '您的接機進度：'+url,'到了會面點請回覆位置，謝謝。'].filter(Boolean).join('\n') : '';
 }
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
@@ -156,19 +167,29 @@ if (document.body.dataset.role === 'passenger') {
     const saved=JSON.parse(localStorage.getItem('ep-driver-contact')||'null');
     if(saved){$('plate').value=saved.plate;$('phone').value=saved.phone;$('remember').checked=true;}
   } catch {}
-  let riderTimer=null;
+  let riderTimer=null, riderOpen=false, riderUrl=null;
+  function paintRiderMap() {
+    const active=riderOpen && riderUrl;
+    $('rider-map').hidden=!riderUrl;
+    tell('rider-map',riderOpen?'收起乘客地圖':'在此頁查看乘客位置');
+    $('rider-frame').hidden=!active;
+    if(!active)$('rider-frame').removeAttribute('src');
+    else if($('rider-frame').getAttribute('src')!==riderUrl)$('rider-frame').src=riderUrl;
+  }
+  function resetRiderMap(){riderOpen=false;riderUrl=null;paintRiderMap();}
+  $('rider-map').onclick=()=>{if(riderUrl){riderOpen=!riderOpen;paintRiderMap();}};
   async function riderPoint(id){
     if(current?.id!==id)return;
     try{
       const {point}=await api('/api/driver/rides/'+id+'/passenger-point',admin);
       if(current?.id!==id)return;
-      $('rider-map').removeAttribute('href');$('rider-map').hidden=true;
       tell('passenger-point',point?'最近回傳 '+viewTime(point.received)+'；座標 '+point.lat+', '+point.lon+'（約 '+point.accuracy+' 公尺）':'乘客尚未回傳位置，或已失效。');
-      const url=point?.map_allowed?osmUrl(point):null;
-      if(url){$('rider-map').href=url;$('rider-map').hidden=false;}
+      riderUrl=point?.map_allowed?osmUrl(point):null;
+      if(!riderUrl)riderOpen=false;
+      paintRiderMap();
     }catch{
       if(current?.id!==id)return;
-      $('rider-map').removeAttribute('href');$('rider-map').hidden=true;
+      resetRiderMap();
       tell('passenger-point','暫時無法讀取乘客位置。');
     }
     riderTimer=setTimeout(()=>riderPoint(id),5000);
@@ -200,13 +221,13 @@ if (document.body.dataset.role === 'passenger') {
   };
   function show(r, passenger='') {
     current=r;token=passenger;$('manage').hidden=false;
-    clearTimeout(riderTimer);$('rider-map').hidden=true;$('rider-map').removeAttribute('href');tell('passenger-point','讀取中…');riderPoint(r.id);
+    clearTimeout(riderTimer);resetRiderMap();tell('passenger-point','讀取中…');riderPoint(r.id);
     tell('trip',r.day+'　'+r.flight);
     clearTimeout(flightTimer);$('driver-flight-times').replaceChildren();$('allow-map').checked=false;tell('driver-flight','正在查桃機抵達資料…');driverFlight(r.id);
     tell('gps',r.active?'伺服器仍標示分享中；可暫停，或重新啟動定位。':'位置未分享');
     const url = token ? new URL('/p#'+token,location.origin).href : '';
     $('link').value=url;
-    $('message').value=url ? '您好，我是 '+r.flight+' 的接機司機。這是您這一趟的位置分享連結：\n'+url+'\n到了會面點請回覆號碼，謝謝。' : '';
+    $('message').value=smsDraft(r,url);
     $('sms').disabled=!url;
   }
   $('login').onsubmit=async(e)=>{
@@ -228,7 +249,7 @@ if (document.body.dataset.role === 'passenger') {
   $('renew').onclick=async()=>{
     if(!confirm('重發後，先前傳出的連結會立即失效。確定重發？'))return;
     stopWatch();
-    try{const r=await command('renew');show({...current,active:false},r.passenger);await refresh();tell('feedback','已重發，舊連結失效。');}catch(e){feedback(e);}
+    try{const r=await command('renew');show({...current,active:false,vehicle:r.vehicle},r.passenger);await refresh();tell('feedback','已重發，舊連結失效。');}catch(e){feedback(e);}
   };
   $('sms').onclick=async()=>{
     try{await navigator.clipboard.writeText($('message').value);tell('feedback','已複製，請貼到簡訊或 LINE。尚未傳送。');}
@@ -265,7 +286,7 @@ if (document.body.dataset.role === 'passenger') {
     try{
       await command(action);current.active=false;
       tell('gps',action==='end'?'已結束，乘客連結失效。':'已暫停並清空位置。');
-      if(action==='end'){clearTimeout(flightTimer);clearTimeout(riderTimer);$('rider-map').removeAttribute('href');$('manage').hidden=true;current=null;token='';tell('feedback','已結束，乘客連結失效。');}
+      if(action==='end'){clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();$('manage').hidden=true;current=null;token='';tell('feedback','已結束，乘客連結失效。');}
       await refresh();
     }catch(e){tell('gps','手機已停止上傳，伺服器尚未確認。舊位置最多保留 45 秒；請保持連線後重試。');}
   };

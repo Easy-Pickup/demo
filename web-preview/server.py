@@ -13,6 +13,8 @@ import secrets
 import threading
 import time
 import urllib.request
+import urllib.error
+import urllib.parse
 from pathlib import Path
 from http.cookies import SimpleCookie, CookieError
 from socketserver import ThreadingMixIn
@@ -22,6 +24,9 @@ ROOT = Path(__file__).resolve().parent
 TW = dt.timezone(dt.timedelta(hours=8))
 AIRPORT = 'https://web.taoyuan-airport.com/flight_arrival'
 CSV_URL = 'https://odp.taoyuan-airport.com/dataset/2025102001?format=csv'
+TDX_TOKEN = 'https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token'
+TDX_FIDS = 'https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/Arrival/TPE?%24format=JSON'
+TDX_ATTRIBUTION = '交通部 TDX｜桃園機場即時抵達航班'
 CSV_FALLBACK = 'https://odp.taoyuan-airport.com/dataset/2023081816?format=csv'
 LOG = logging.getLogger('gunicorn.error')
 CSV_ATTRIBUTION = '桃園國際機場股份有限公司｜桃園國際機場即時航班'
@@ -79,7 +84,7 @@ def choose_flight(rows, flight, day):
     if scheduled and estimated and dt.datetime.fromisoformat(scheduled) - dt.datetime.fromisoformat(estimated) > dt.timedelta(hours=6):
         estimated = None
     return {
-        'state':'available', 'source':CSV_ATTRIBUTION,
+        'state':'available', 'source':row.get('_source',CSV_ATTRIBUTION),
         'scheduled':scheduled, 'estimated':estimated, 'actual':actual,
         'terminal':str(row.get('Terminal') or '')[:20],
         'departure':str(row.get('DepartureAirportID') or '')[:60],
@@ -122,33 +127,98 @@ def csv_rows(raw):
 
 def fetch_airport_bytes(url=CSV_URL):
     request=urllib.request.Request(url,headers={'Accept':'text/csv','User-Agent':'Easy-Pickup/0.1 public-flight-data'})
-    with urllib.request.urlopen(request,timeout=4) as response:
+    with urllib.request.urlopen(request,timeout=12) as response:
         data=response.read(2_500_001)
     if len(data)>2_500_000:
         raise ValueError('Airport CSV size exceeded')
     return data
 
+class TDXFeed:
+    def __init__(self, client_id, secret, open_url=urllib.request.urlopen):
+        self.client_id, self.secret = client_id, secret
+        self.open_url = open_url
+        self.token=''
+        self.until=0
+
+    def _read_json(self, request, limit):
+        with self.open_url(request, timeout=12) as response:
+            raw=response.read(limit+1)
+        if len(raw)>limit:
+            raise ValueError('TDX response too large')
+        return json.loads(raw)
+
+    def __call__(self):
+        if time.monotonic()>=self.until:
+            body=urllib.parse.urlencode(dict(grant_type='client_credentials',client_id=self.client_id,client_secret=self.secret)).encode()
+            r=self._read_json(urllib.request.Request(TDX_TOKEN,data=body,headers={'Content-Type':'application/x-www-form-urlencoded'}),30000)
+            token=r.get('access_token','') if isinstance(r,dict) else ''
+            if not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9._~+/=-]{20,8192}',token):
+                raise ValueError('TDX token unavailable')
+            self.token=token
+            self.until=time.monotonic()+max(0, min(3600,int(r.get('expires_in',300)))-30)
+        try:
+            rows=self._read_json(urllib.request.Request(TDX_FIDS,headers={'Authorization':'Bearer '+self.token,'Accept':'application/json'}),5000000)
+        except urllib.error.HTTPError as err:
+            if err.code==401:self.until=0
+            raise
+        if not isinstance(rows,list) or not rows:
+            raise ValueError('TDX flight data unavailable')
+        out=[]
+        for row in rows:
+            if isinstance(row,dict) and row.get('ArrivalAirportID')=='TPE' and stamp(row.get('ScheduleArrivalTime')):
+                out.append(dict(row,_source=TDX_ATTRIBUTION))
+        if not out:
+            raise ValueError('TDX has no valid arrivals')
+        return out
+
 class AirportFeed:
+    # HTTPS users should not wait for the upstream feed within their app request.
+    # Injected test feeds remain synchronous for deterministic regression tests.
     def __init__(self, loader=None):
-        self.loaders = [loader] if loader else [fetch_airport_bytes, lambda: fetch_airport_bytes(CSV_FALLBACK)]
+        self.loaders = [('桃機 CSV', lambda: csv_rows(loader()))] if loader else [
+            ('桃機 CSV 第二版',lambda:csv_rows(fetch_airport_bytes())),
+            ('桃機 CSV 第一版',lambda:csv_rows(fetch_airport_bytes(CSV_FALLBACK)))]
+        client_id=os.getenv('TDX_CLIENT_ID','')
+        secret=os.getenv('TDX_CLIENT_SECRET','')
+        if not loader and client_id and secret:
+            self.loaders.insert(0,('TDX',TDXFeed(client_id,secret)))
         self.lock=threading.Lock()
         self.bundle=('unavailable',[],None)
         self.next_try=0
+        self.pending=False
+        self.background=loader is None
+
+    def _refresh(self):
+        result=None
+        try:
+            for source,loader in self.loaders:
+                start=time.monotonic()
+                try:
+                    result=('available',loader(),dt.datetime.now(TW))
+                    LOG.info('Airport feed %s available after %.1fs', source,time.monotonic()-start)
+                    break
+                except (OSError,ValueError,TypeError,KeyError,csv.Error) as err:
+                    detail=err.code if isinstance(err,urllib.error.HTTPError) else type(getattr(err,'reason',err)).__name__
+                    LOG.warning('Airport feed %s failed: %s after %.1fs',source,detail,time.monotonic()-start)
+        finally:
+            with self.lock:
+                if result:self.bundle=result
+                self.next_try=time.monotonic()+(150 if result else 20)
+                self.pending=False
 
     def __call__(self,flight,day):
         with self.lock:
-            now=time.monotonic()
-            if now>=self.next_try:
-                for loader in self.loaders:
-                    try:
-                        self.bundle=('available',csv_rows(loader()),dt.datetime.now(TW))
-                        self.next_try=time.monotonic()+150
-                        break
-                    except (OSError,ValueError,TypeError,KeyError,csv.Error) as err:
-                        LOG.info('Airport feed request failed: %s', type(err).__name__)
-                else:
-                    self.next_try=time.monotonic()+20
+            refresh=not self.pending and time.monotonic()>=self.next_try
+            if refresh:self.pending=True
+        if refresh:
+            if self.background:
+                threading.Thread(target=self._refresh,daemon=True,name='airport-refresh').start()
+            else:
+                self._refresh()
+        with self.lock:
             state,rows,fetched=self.bundle
+            if state!='available' and self.pending:
+                return {'state':'refreshing'}
         if fetched and (dt.datetime.now(TW)-fetched).total_seconds()>300:
             return {'state':'unavailable'}
         if state!='available':
@@ -318,7 +388,7 @@ class Pickup:
                 self.rides[ident] = dict(day=date,flight=f,hash=hashed,expires=expires,latest=None,active=False,ended=False,stream=None,viewer=None)
                 self.rides[ident]['vehicle'] = dict(plate=plate,phone=phone)
                 self.by_hash[hashed] = ident
-                return 201, {'id':ident,'day':date,'flight':f,'passenger':passenger,'expires':expires.isoformat()},None
+                return 201, {'id':ident,'day':date,'flight':f,'passenger':passenger,'expires':expires.isoformat(),'vehicle':self.rides[ident]['vehicle']},None
         pm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/passenger-point',path)
         if pm and method == 'GET':
             with self.lock:
@@ -354,7 +424,7 @@ class Pickup:
                 ride['passenger_point'] = None
                 self.by_hash[ride['hash']] = ident
                 ride['active'],ride['latest'] = False,None
-                return 200, {'passenger':passenger}, None
+                return 200, {'passenger':passenger,'vehicle':ride.get('vehicle',{})}, None
             if command == 'pause' or command == 'end':
                 ride['active'],ride['latest'] = False,None
                 if command == 'end':

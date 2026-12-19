@@ -1,10 +1,11 @@
 import datetime as dt
 import http.client
 import json
+import io
 import threading
 import unittest
 from wsgiref.simple_server import make_server
-from server import Pickup, TW, AirportFeed, Quiet, choose_flight, csv_rows
+from server import Pickup, TW, AirportFeed, TDXFeed, Quiet, choose_flight, csv_rows
 
 KEY = 'test-only-random-shape-admin-0123456789'
 TODAY = '2026-12-19'
@@ -132,6 +133,8 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.req(uri,b['passenger'],cookie=wrong)[1]['vehicle']['plate'],'')
         out=self.req(uri,a['passenger'],cookie=c)[1]
         self.assertEqual(out['vehicle'],{'plate':'ZZ-1234','phone':'0900000000'})
+        self.assertEqual(a['vehicle'],out['vehicle'])
+        self.assertEqual(self.driver(a,'renew')[1]['vehicle'],out['vehicle'])
         self.assertNotIn('ZZ-1234',str(self.req('/api/driver/rides',KEY)[1]))
         self.assertIsNone(out['flight_status'])
         self.assertEqual(self.calls,[])
@@ -199,6 +202,24 @@ class AirportCSV(unittest.TestCase):
         self.assertEqual(f('JX714',TODAY)['state'],'available')
         self.assertEqual(f('BR810',TODAY)['state'],'not_found')
         self.assertEqual(len(calls),1)
+
+    def test_tdx_auth_and_source(self):
+        calls=[]
+        def opener(req,timeout):
+            calls.append(req)
+            b=({'access_token':'fixture-test-token-0123456789','expires_in':300} if len(calls)==1 else ROWS)
+            return io.BytesIO(json.dumps(b).encode())
+        loader=TDXFeed('fixture-client','fixture-secret',opener)
+        for _ in range(2):
+            f=choose_flight(loader(),'JX714',TODAY)
+            self.assertIn('TDX',f['source'])
+            self.assertEqual(f['terminal'],'2')
+        self.assertEqual(len(calls),3)
+        self.assertEqual(calls[0].get_method(),'POST')
+        self.assertIn(b'grant_type=client_credentials',calls[0].data)
+        for r in calls[1:]:
+            self.assertIn('/Airport/Arrival/TPE',r.full_url)
+            self.assertEqual(r.get_header('Authorization'),'Bearer fixture-test-token-0123456789')
 
     def test_legacy_official_fields(self):
         raw=('航廈,種類,航空公司代碼,班次,表訂日期,表訂時間,預計日期,預計時間,往來地點,航班狀態,航班動態中文\n'
