@@ -276,7 +276,7 @@ class Pickup:
         unauthorized = {'error':'管理密碼不正確'}
         notfound = {'error':'連結無效、未到分享日、已關閉或已過期'}
         key = env.get('HTTP_AUTHORIZATION','').removeprefix('Bearer ') if env.get('HTTP_AUTHORIZATION','').startswith('Bearer ') else ''
-        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/claim','POST'),('/api/passenger/point','POST')):
+        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST')):
             if not TOKEN.fullmatch(key):
                 return 404, notfound, None
             hashed = hashlib.sha256(key.encode()).digest()
@@ -308,6 +308,14 @@ class Pickup:
                     return 200, {'claimed':True}, None
                 if not valid_ticket:
                     return 401, {'error':'請先按「查看此趟接機」'},None
+                if path == '/api/passenger/meeting':
+                    status,data=self.body(env)
+                    if status!=200:return status, {'error':'會面點格式錯誤'}, None
+                    n=data.get('number')
+                    if type(n) is not int or not 1<=n<=99:
+                        return 400, {'error':'請填會面點號碼（1–99）'}, None
+                    ride['meeting']=dict(number=n,updated=now.isoformat())
+                    return 200, {'meeting':ride['meeting']}, None
                 if path == '/api/passenger/point':
                     status, data = self.body(env)
                     if status != 200:
@@ -339,7 +347,7 @@ class Pickup:
                              'sharing':ride['active'], 'location':point,
                              'map_allowed':bool(point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
-                             'passenger_shared':bool(ride.get('passenger_point'))}, None
+                             'passenger_shared':bool(ride.get('passenger_point')), 'meeting':ride.get('meeting')}, None
 
         if not path.startswith('/api/driver/') or method not in ('GET','POST'):
             return 404, notfound, None
@@ -397,7 +405,7 @@ class Pickup:
                 if not ride:
                     return 404, notfound, None
                 point=ride.get('passenger_point')
-                return 200, {'point':dict(point,received=point['received'].isoformat()) if point else None}, None
+                return 200, {'point':dict(point,received=point['received'].isoformat()) if point else None,'meeting':ride.get('meeting')}, None
         fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/flight',path)
         if fm and method == 'GET':
             with self.lock:
@@ -421,6 +429,7 @@ class Pickup:
                 passenger = secrets.token_urlsafe(32)
                 ride['hash'] = hashlib.sha256(passenger.encode()).digest()
                 ride['viewer'] = None
+                ride.pop('meeting',None)
                 ride['passenger_point'] = None
                 self.by_hash[ride['hash']] = ident
                 ride['active'],ride['latest'] = False,None

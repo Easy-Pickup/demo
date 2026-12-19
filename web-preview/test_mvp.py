@@ -139,6 +139,24 @@ class HTTP(unittest.TestCase):
         self.assertIsNone(out['flight_status'])
         self.assertEqual(self.calls,[])
 
+    def test_meeting_is_order_scoped_replaceable_and_revoked(self):
+        a=self.book(); b=self.book('KE2021'); mine=self.claim(a); other=self.claim(b)
+        path='/api/passenger/meeting'
+        dr='/api/driver/rides/'+a['id']+'/passenger-point'
+        other_dr='/api/driver/rides/'+b['id']+'/passenger-point'
+        self.assertEqual(self.req(path,a['passenger'],{'number':12},other)[0],401)
+        for invalid in (0,True,100,'12'):
+            self.assertEqual(self.req(path,a['passenger'],{'number':invalid},mine)[0],400)
+        for n in (12,7):
+            self.assertEqual(self.req(path,a['passenger'],{'number':n},mine)[0],200)
+            self.assertEqual(self.req(dr,KEY)[1]['meeting']['number'],n)
+            self.assertEqual(self.req('/api/passenger/state',a['passenger'],cookie=mine)[1]['meeting']['number'],n)
+            self.assertIsNone(self.req(other_dr,KEY)[1]['meeting'])
+        self.assertEqual(self.req(dr,a['passenger'])[0],401)
+        self.driver(a,'end')
+        self.assertEqual(self.req(path,a['passenger'],{'number':11},mine)[0],404)
+        self.assertEqual(self.req(dr,KEY)[0],404)
+
     def test_day_and_point_expiry(self):
         self.assertEqual(self.req('/api/driver/rides',KEY,{'flight':'JX714','day':'2026-12-18'})[0],400)
         f=self.book(date='2026-12-20')

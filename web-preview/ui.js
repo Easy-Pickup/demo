@@ -53,7 +53,7 @@ function smsDraft(r,url) {
     return url ? ['我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
       v.plate ? '接機車牌：'+v.plate : '',
       v.phone ? '司機手機：'+v.phone : '',
-      '您的接機進度：'+url,'到了會面點請回覆位置，謝謝。'].filter(Boolean).join('\n') : '';
+      '您的接機進度：'+url,'這是本趟專屬連結。第一次按「查看」後，只能用同一個瀏覽器重開。接到您並結束行程後，連結就會失效。','到了會面點，請在頁面填寫您在哪一號等我，謝謝。'].filter(Boolean).join('\n') : '';
 }
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
@@ -82,7 +82,23 @@ if (document.body.dataset.role === 'passenger') {
     mapEnabled=!mapEnabled;
     tell('map',mapEnabled?'收起頁內地圖':'顯示頁內地圖');paintMap();
   };
-  let flightTimer=null;
+  let flightTimer=null, seenMeeting=null;
+  function showMeeting(m) {
+    if(!m){seenMeeting=null;tell('meeting-readback','尚未回報會面點。');return;}
+    if(seenMeeting===m.updated)return;
+    seenMeeting=m.updated;
+    if(document.activeElement!==$('meeting-number'))$('meeting-number').value=String(m.number);
+    tell('meeting-readback','已回報：我在 '+m.number+' 號會面點。要更改可重新送出。');
+  }
+  $('meeting-form').onsubmit=async e=>{
+    e.preventDefault();
+    const number=Number($('meeting-number').value.trim());
+    if(!Number.isInteger(number)||number<1||number>99){tell('meeting-readback','請填會面點號碼（1–99）。');return;}
+    $('meeting-send').disabled=true;
+    try{showMeeting((await api('/api/passenger/meeting',key,{number})).meeting);}
+    catch(err){tell('meeting-readback',err.message);}
+    finally{$('meeting-send').disabled=false;}
+  };
   async function updateFlight() {
     try {
       const d=await api('/api/passenger',key);
@@ -128,6 +144,7 @@ if (document.body.dataset.role === 'passenger') {
       $('call').hidden=!v.phone;
       if(v.phone)$('call').href='tel:'+v.phone;else $('call').removeAttribute('href');
       $('clear-point').hidden=!d.passenger_shared;
+      if(!$('meeting-send').disabled)showMeeting(d.meeting);
       if (d.location && d.location.ttl_ms > 0) {
         tell('position','司機正在分享位置。最後更新 '+viewTime(d.location.received)+'，定位精度約 '+d.location.accuracy+' 公尺。');
         clearTimeout(expiryTimer);
@@ -181,8 +198,9 @@ if (document.body.dataset.role === 'passenger') {
   async function riderPoint(id){
     if(current?.id!==id)return;
     try{
-      const {point}=await api('/api/driver/rides/'+id+'/passenger-point',admin);
+      const {point,meeting}=await api('/api/driver/rides/'+id+'/passenger-point',admin);
       if(current?.id!==id)return;
+      tell('meeting-driver',meeting?'乘客在 '+meeting.number+' 號會面點（'+viewTime(meeting.updated)+' 回報）':'尚未收到會面點。');
       tell('passenger-point',point?'最近回傳 '+viewTime(point.received)+'；座標 '+point.lat+', '+point.lon+'（約 '+point.accuracy+' 公尺）':'乘客尚未回傳位置，或已失效。');
       riderUrl=point?.map_allowed?osmUrl(point):null;
       if(!riderUrl)riderOpen=false;
@@ -190,6 +208,7 @@ if (document.body.dataset.role === 'passenger') {
     }catch{
       if(current?.id!==id)return;
       resetRiderMap();
+      tell('meeting-driver','暫時無法讀取會面點。');
       tell('passenger-point','暫時無法讀取乘客位置。');
     }
     riderTimer=setTimeout(()=>riderPoint(id),5000);
@@ -221,7 +240,7 @@ if (document.body.dataset.role === 'passenger') {
   };
   function show(r, passenger='') {
     current=r;token=passenger;$('manage').hidden=false;
-    clearTimeout(riderTimer);resetRiderMap();tell('passenger-point','讀取中…');riderPoint(r.id);
+    clearTimeout(riderTimer);resetRiderMap();tell('meeting-driver','正在讀取會面點…');tell('passenger-point','讀取中…');riderPoint(r.id);
     tell('trip',r.day+'　'+r.flight);
     clearTimeout(flightTimer);$('driver-flight-times').replaceChildren();$('allow-map').checked=false;tell('driver-flight','正在查桃機抵達資料…');driverFlight(r.id);
     tell('gps',r.active?'伺服器仍標示分享中；可暫停，或重新啟動定位。':'位置未分享');
