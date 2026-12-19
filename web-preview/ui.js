@@ -3,14 +3,16 @@ const tell = (id, text) => { $(id).textContent = text; };
 const taipei = new Intl.DateTimeFormat('zh-TW', {
   timeZone:'Asia/Taipei', month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
 });
+let onDriverUnauthorized=()=>{};
 async function api(path, key, data) {
-  const h = {'Authorization':'Bearer ' + key};
+  const h = key ? {'Authorization':'Bearer ' + key} : {};
   const options = {headers:h,cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(14000)};
   if (data !== undefined) {
     options.method='POST';h['Content-Type']='application/json';options.body=JSON.stringify(data);
   }
   const res = await fetch(path, options);
   const payload = await res.json();
+  if(res.status===401&&path.startsWith('/api/driver/')&&path!=='/api/driver/session')onDriverUnauthorized();
   if (!res.ok) throw Object.assign(new Error(payload.error || '連線失敗'),{status:res.status});
   return payload;
 }
@@ -249,6 +251,7 @@ if (document.body.dataset.role === 'passenger') {
     if (!key) { tell('position','請開啟司機傳來的連結。'); return; }
     try {
       const d = await api('/api/passenger/state',key);
+      $('claim').hidden=true;
       tell('trip',d.day+'　'+d.flight);$('trip').hidden=false;
       const departure=d.kind==='departure';isDeparture=departure;
       tell('passenger-title',departure?'送機':'接機');
@@ -278,18 +281,19 @@ if (document.body.dataset.role === 'passenger') {
       clearLocation();
       $('trip').hidden=true;$('vehicle').hidden=true;showContact();
       $('plane').hidden=true;$('rider').hidden=true;clearTimeout(flightTimer);
-      tell('position',e.status===404 ? '連結目前無法使用，請聯絡司機。' : '更新失敗，請稍後再試。');
-      if(e.status===404||e.status===401){$('claim').hidden=false;return;}
+      tell('position',e.status===401?'':e.status===404?'連結目前無法使用，請聯絡司機。':'更新失敗，請稍後再試。');
+      if(e.status===404||e.status===401){$('claim').hidden=e.status!==401;return;}
     }
     setTimeout(update,10000);
   }
   if(!key){$('claim').hidden=true;tell('position','請開啟司機傳來的連結。');}
   $('claim').onclick=async()=>{
     $('claim').disabled=true;
-    try{await api('/api/passenger/claim',key,{});$('claim').hidden=true;update();}
+    try{await api('/api/passenger/claim',key,{});$('claim').hidden=true;await update();}
     catch(e){tell('position',e.message||'無法開啟，請再試。');}
     finally{$('claim').disabled=false;}
   };
+  if(key)update();
 } else {
   const parts=new Intl.DateTimeFormat('en',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
   const today=['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
@@ -433,7 +437,7 @@ if (document.body.dataset.role === 'passenger') {
   async function riderPoint(id){
     if(current?.id!==id)return;
     try{
-      const {point,meeting,progress}=await api('/api/driver/rides/'+id+'/passenger-point',admin);
+      const {point,meeting,progress}=await api('/api/driver/rides/'+id+'/passenger-point',null);
       if(current?.id!==id)return;
       tell('progress-driver',progress?stageLabels[progress.stage]+'　'+viewTime(progress.updated):'');
       tell('meeting-driver',meeting?meeting.number+' 號柱':'');
@@ -452,14 +456,14 @@ if (document.body.dataset.role === 'passenger') {
     }
     riderTimer=setTimeout(()=>riderPoint(id),5000);
   }
-  let admin='', current=null, token='', watch=null, session=0, pending=false, last=0, stream='', flightTimer=null;
-  const command=(c,p={},id=current?.id)=>api('/api/driver/rides/'+id+'/'+c,admin,p);
+  let current=null, token='', watch=null, session=0, pending=false, last=0, stream='', flightTimer=null;
+  const command=(c,p={},id=current?.id)=>api('/api/driver/rides/'+id+'/'+c,null,p);
   const stopWatch=()=>{session++;if(watch!==null) navigator.geolocation.clearWatch(watch);watch=null;stream='';};
   const feedback=e=>tell('feedback',e.message||'操作失敗');
   function setTab(id){
     $('overview').hidden=id!==null;
     $('manage').hidden=id===null;
-
+    try{if(id===null)sessionStorage.removeItem('ep-open-ride');else sessionStorage.setItem('ep-open-ride',id);}catch{}
   }
   $('overview-tab').onclick=()=>setTab(null);
   function openRide(r){
@@ -468,7 +472,7 @@ if (document.body.dataset.role === 'passenger') {
     show(r);
   }
   const refresh=async()=>{
-    const remote=await api('/api/driver/rides',admin);
+    const remote=await api('/api/driver/rides',null);
     const rides=[...remote.rides,...departures.values()];
     const timeOf=r=>{
       try{return dispatchTimes.get(r.id)||sessionStorage.getItem('ep-dispatch-time-'+r.id)||'';}catch{return dispatchTimes.get(r.id)||'';}
@@ -480,12 +484,12 @@ if (document.body.dataset.role === 'passenger') {
       b.textContent=[r.day.replaceAll('-','/').slice(5),timeOf(r),r.kind==='departure'?'送機':'接機',r.flight].filter(Boolean).join('　');
       b.onclick=()=>openRide(r);return b;
     }));
-
+    return rides;
   };
   const driverFlight=async(id)=>{
     if(current?.id!==id)return;
     try {
-      const f=await api('/api/driver/rides/'+id+'/flight',admin);
+      const f=await api('/api/driver/rides/'+id+'/flight',null);
       if(current?.id!==id)return;
       $('arrival-flight').hidden=!paintFlight(f,'driver-flight','driver-flight-times');
     } catch {
@@ -529,16 +533,45 @@ if (document.body.dataset.role === 'passenger') {
   }
   async function recoverShare(id){
     try{
-      const r=await api('/api/driver/rides/'+id+'/link',admin);
+      const r=await api('/api/driver/rides/'+id+'/link',null);
       if(current?.id!==id||token)return;
       token=r.passenger;current.vehicle=r.vehicle;paintShare(current,token);
     }catch(err){if(current?.id===id&&!token)tell('feedback','無法讀取連結，請重開此單。');}
   }
+  function showLogin(message=''){
+    stopWatch();clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();
+    current=null;token='';
+    $('console').hidden=true;$('login').hidden=false;
+    tell('feedback',message);
+  }
+  onDriverUnauthorized=()=>showLogin($('console').hidden?'':'登入已過期');
+  async function resumeDriver(){
+    const rides=await refresh();
+    $('login').hidden=true;$('console').hidden=false;tell('feedback','');
+    let selected='';
+    try{selected=sessionStorage.getItem('ep-open-ride');}catch{}
+    const ride=rides.find(x=>x.id===selected);
+    if(ride)show(ride);else setTab(null);
+  }
   $('login').onsubmit=async(e)=>{
-    e.preventDefault();admin=$('secret').value.trim();$('secret').value='';
-    try{await refresh();$('login').hidden=true;$('console').hidden=false;tell('feedback','');}
-    catch(err){admin='';feedback(err);}
+    e.preventDefault();
+    $('sign-in').disabled=true;
+    try{
+      await api('/api/driver/session',null,{password:$('secret').value.trim()});
+      await resumeDriver();
+    }catch(err){showLogin(err.message);}
+    finally{$('secret').value='';$('sign-in').disabled=false;}
   };
+  $('sign-out').onclick=async()=>{
+    $('sign-out').disabled=true;
+    try{
+      if(watch!==null&&current)await command('pause');
+      await api('/api/driver/logout',null,{});
+      setTab(null);showLogin();
+    }catch(err){feedback(err);}
+    finally{$('sign-out').disabled=false;}
+  };
+  resumeDriver().catch(err=>showLogin(err.status===401?'':err.message));
   $('refresh').onclick=()=>refresh().catch(feedback);
   $('book').onsubmit=async(e)=>{
     e.preventDefault();
@@ -551,7 +584,7 @@ if (document.body.dataset.role === 'passenger') {
       const departure=$('ride-kind').value==='departure', day=$('day').value, flight=$('flight').value.trim().toUpperCase();
       if(departure&&(day!==today&&day!==tomorrow)){tell('feedback','上車日限今天或明天。');return;}
       if(departure&&(!time||!/^([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])\d{1,4}[A-Z]?$/.test(flight))){tell('feedback','請核對時間與航班。');return;}
-      const r=await api('/api/driver/rides',admin,{day,flight,kind:departure?'departure':'arrival',...v});
+      const r=await api('/api/driver/rides',null,{day,flight,kind:departure?'departure':'arrival',...v});
       saveAddress(r.id,$('pickup-draft').value,$('dropoff-draft').value);
       $('pickup-draft').value='';$('dropoff-draft').value='';
       if(time){
@@ -574,7 +607,7 @@ if (document.body.dataset.role === 'passenger') {
     const button=$('enable-link');button.disabled=true;
     try{
       const vehicle={plate:$('plate').value.trim(),phone:$('phone').value.trim()};
-      const next=await api('/api/driver/rides',admin,{day:old.day,flight:old.flight,kind:'departure',...vehicle});
+      const next=await api('/api/driver/rides',null,{day:old.day,flight:old.flight,kind:'departure',...vehicle});
       for(const prefix of ['ep-dispatch-time-','ep-dispatch-note-','ep-recipient-','ep-address-']){
         try{const value=sessionStorage.getItem(prefix+old.id);if(value!==null)sessionStorage.setItem(prefix+next.id,value);sessionStorage.removeItem(prefix+old.id);}catch{}
       }

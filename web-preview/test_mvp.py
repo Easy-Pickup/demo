@@ -293,6 +293,36 @@ class HTTP(unittest.TestCase):
         self.assertIsNone(self.req('/api/passenger/state',arr['passenger'],cookie=ac)[1]['progress'])
         self.assertIsNone(self.req('/api/passenger/state',dep['passenger'],cookie=dc)[1]['location'])
 
+    def test_driver_cookie_survives_refresh_and_logout_rejects_reuse(self):
+        self.assertEqual(self.req('/api/driver/rides')[0],401)
+        status,data,header=self.req('/api/driver/session',data={'password':KEY})
+        self.assertEqual(status,200)
+        self.assertEqual(data,{'signed_in':True})
+        self.assertNotIn(KEY,header)
+        self.assertIn('HttpOnly',header)
+        self.assertIn('SameSite=Strict',header)
+        self.assertIn('Path=/api/driver',header)
+        cookie=header.split(';')[0]
+        r=self.book()
+        self.assertEqual(self.req('/api/driver/rides',cookie=cookie)[1]['rides'][0]['id'],r['id'])
+        status, _, _=self.req('/api/driver/rides/'+r['id']+'/link',cookie=cookie)
+        self.assertEqual(status,200)
+        _, _, removed=self.req('/api/driver/logout',cookie=cookie,data={})
+        self.assertIn('Max-Age=0',removed)
+        self.assertEqual(self.req('/api/driver/rides',cookie=cookie)[0],401)
+
+    def test_driver_session_expires_and_passenger_refresh_does_not_rebind(self):
+        _,_,header=self.req('/api/driver/session',data={'password':KEY})
+        driver=header.split(';')[0]
+        ride=self.book()
+        self.assertEqual(self.req('/api/passenger/state',ride['passenger'],cookie=driver)[0],401)
+        passenger=self.claim(ride)
+        self.assertEqual(self.req('/api/passenger/state',ride['passenger'],cookie=passenger)[0],200)
+        self.assertEqual(self.req('/api/passenger/state',ride['passenger'],cookie=passenger)[0],200)
+        self.assertEqual(self.req('/api/driver/rides',cookie=passenger)[0],401)
+        self.clock+=dt.timedelta(hours=8,seconds=1)
+        self.assertEqual(self.req('/api/driver/rides',cookie=driver)[0],401)
+
 class AirportCSV(unittest.TestCase):
     def test_airport_day_and_flight_are_all_required(self):
         self.assertEqual(choose_flight(ROWS,'JX714',TODAY)['terminal'],'2')

@@ -235,6 +235,9 @@ class AirportFeed:
                 result['remark']='來源回報已到，但與該筆時間不一致，請以桃機看板核對'
         return result
 
+DRIVER_COOKIE = 'ep_driver'
+DRIVER_SESSION_SECONDS = 8 * 60 * 60
+
 class Pickup:
     def __init__(self, admin, clock=None, flight_lookup=None):
         self.admin = admin.encode()
@@ -242,6 +245,7 @@ class Pickup:
         self.flight_lookup = flight_lookup or AirportFeed()
         self.lock = threading.RLock()
         self.rides, self.by_hash = {}, {}
+        self.driver_sessions = {}
         self.invite_key = secrets.token_bytes(32)
 
     def invite_token(self, ident, version):
@@ -252,6 +256,9 @@ class Pickup:
         return self.clock().astimezone(TW)
 
     def cleanup(self, now):
+        for ident, expires in list(self.driver_sessions.items()):
+            if now >= expires:
+                self.driver_sessions.pop(ident,None)
         for ident, ride in list(self.rides.items()):
             if now >= ride['expires'] or ride['ended']:
                 self.by_hash.pop(ride['hash'], None)
@@ -264,6 +271,19 @@ class Pickup:
 
     def is_admin(self, key):
         return hmac.compare_digest(key.encode(), self.admin) if len(key) < 200 else False
+
+    def driver_ticket(self, env):
+        try:
+            jar=SimpleCookie(env.get('HTTP_COOKIE',''))
+        except CookieError:
+            return None
+        value=jar[DRIVER_COOKIE].value if DRIVER_COOKIE in jar else ''
+        return hashlib.sha256(value.encode()).digest() if TOKEN.fullmatch(value) else None
+
+    def driver_cookie(self, env, value, max_age):
+        secure=env.get('wsgi.url_scheme')=='https' or os.getenv('PICKUP_SECURE_COOKIES')=='1'
+        env['ep.set_cookie']=(f'{DRIVER_COOKIE}={value}; Path=/api/driver; Max-Age={max_age}; HttpOnly; SameSite=Strict'
+                              + ('; Secure' if secure else ''))
 
     def body(self, env):
         length = int(env.get('CONTENT_LENGTH') or 0)
@@ -369,8 +389,37 @@ class Pickup:
 
         if not path.startswith('/api/driver/') or method not in ('GET','POST'):
             return 404, notfound, None
-        if not self.is_admin(key):
-            return 401, unauthorized, None
+        ticket=self.driver_ticket(env)
+        if path == '/api/driver/session' and method == 'POST':
+            status,data=self.body(env)
+            if status!=200:
+                return status, {'error':'請確認輸入格式'},None
+            password=data.get('password')
+            if not isinstance(password,str) or not self.is_admin(password):
+                return 401, unauthorized,None
+            raw=secrets.token_urlsafe(32)
+            digest=hashlib.sha256(raw.encode()).digest()
+            with self.lock:
+                self.cleanup(now)
+                self.driver_sessions.pop(ticket,None)
+                if len(self.driver_sessions)>=64:
+                    self.driver_sessions.pop(next(iter(self.driver_sessions)))
+                self.driver_sessions[digest]=now+dt.timedelta(seconds=DRIVER_SESSION_SECONDS)
+            self.driver_cookie(env,raw,DRIVER_SESSION_SECONDS)
+            return 200, {'signed_in':True},None
+        if path == '/api/driver/logout' and method == 'POST':
+            status,_=self.body(env)
+            if status!=200:
+                return status, {'error':'請確認輸入格式'},None
+            with self.lock:
+                self.driver_sessions.pop(ticket,None)
+            self.driver_cookie(env,'',0)
+            return 200, {'signed_in':False},None
+        with self.lock:
+            expires=self.driver_sessions.get(ticket)
+            signed_in=bool(expires and expires>now)
+        if not signed_in and not self.is_admin(key):
+            return 401, {'error':'請登入司機頁'}, None
 
         if method == 'POST':
             status, data = self.body(env)

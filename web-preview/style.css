@@ -101,3 +101,5 @@ main{max-width:34rem;padding-top:18px}
 #ride-kind{font:inherit;width:100%;min-height:44px;border:1px solid #8ca5aa;border-radius:8px;padding:8px;margin:5px 0 10px;color:inherit;background:#fff}#route-link{margin-top:12px}
 
 .button[aria-disabled=true]{background:#e6eceb;color:#52706b;cursor:default}
+
+.driver-list-actions{display:flex;gap:6px}

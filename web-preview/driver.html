@@ -2,11 +2,11 @@
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css"><script type="module" src="/ui.js"></script></head>
 <body data-role="driver"><main>
 <header><span class="brand">Easy-Pickup</span><h1>司機</h1></header>
-<form id="login" class="card"><label for="secret">密碼</label><input id="secret" type="password" required autocomplete="off"><button>登入</button></form>
+<form id="login" class="card" method="post" hidden><input type="text" name="username" value="driver" autocomplete="username" hidden><label for="secret">密碼</label><input id="secret" name="password" type="password" required autocomplete="current-password"><button id="sign-in" type="submit">登入</button></form>
 <section id="console" hidden>
 <div id="overview">
 <section class="card">
-<div class="row-heading"><h2>行程</h2><button id="refresh" type="button" class="quiet">更新</button></div>
+<div class="row-heading"><h2>行程</h2><div class="driver-list-actions"><button id="refresh" type="button" class="quiet">更新</button><button id="sign-out" type="button" class="quiet">登出</button></div></div>
 <p id="trip-empty" hidden>沒有行程</p><div id="trip-tabs" class="trip-list"></div>
 </section>
 <details id="new-ride" class="card"><summary>新增行程</summary>
