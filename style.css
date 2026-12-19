@@ -1,0 +1,226 @@
+:root {
+    --primary-color: #2563eb;
+    --bg-color: #f3f4f6;
+    --card-bg: #ffffff;
+    --text-main: #1f2937;
+    --text-muted: #6b7280;
+    --border-color: #e5e7eb;
+}
+
+* {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background-color: var(--bg-color);
+    color: var(--text-main);
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.5;
+}
+
+/* 乘客視窗限制 390px 寬度模擬 */
+.passenger-view {
+    width: 100%;
+    max-width: 390px;
+    min-height: 100vh;
+    padding: 20px;
+    position: relative;
+    background-color: var(--bg-color);
+}
+
+.demo-badge {
+    text-align: center;
+    font-size: 12px;
+    color: #ef4444;
+    background: #fee2e2;
+    padding: 4px;
+    border-radius: 4px;
+    margin-bottom: 20px;
+    font-weight: bold;
+}
+
+.status-card {
+    background: var(--card-bg);
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+    margin-bottom: 24px;
+}
+
+.info-row {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.label {
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+.value {
+    font-weight: 600;
+    font-size: 16px;
+}
+
+hr {
+    border: 0;
+    border-top: 1px solid var(--border-color);
+    margin: 16px 0;
+}
+
+.status-main {
+    text-align: center;
+    padding: 20px 0;
+}
+
+.status-tag {
+    display: inline-block;
+    background: var(--primary-color);
+    color: white;
+    padding: 6px 16px;
+    border-radius: 20px;
+    font-weight: bold;
+    font-size: 18px;
+    margin-bottom: 12px;
+}
+
+.status-guidance {
+    font-size: 16px;
+    margin: 0;
+    color: var(--text-main);
+}
+
+.update-time {
+    text-align: right;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 12px;
+}
+
+.action-area {
+    margin-top: 40px;
+}
+
+.primary-btn {
+    width: 100%;
+    background: var(--primary-color);
+    color: white;
+    border: none;
+    padding: 16px;
+    border-radius: 12px;
+    font-size: 18px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+/* Modal 樣式 */
+.modal {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.5);
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 20px;
+}
+
+.modal-content {
+    background: white;
+    padding: 24px;
+    border-radius: 16px;
+    width: 100%;
+    max-width: 320px;
+    text-align: center;
+}
+
+.modal-content h3 {
+    margin-top: 0;
+    font-size: 18px;
+}
+
+#input-point {
+    width: 100%;
+    padding: 12px;
+    font-size: 24px;
+    text-align: center;
+    border: 2px solid var(--border-color);
+    border-radius: 8px;
+    margin-bottom: 16px;
+}
+
+.secondary-btn {
+    width: 100%;
+    background: #10b981;
+    color: white;
+    border: none;
+    padding: 14px;
+    border-radius: 8px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.hint {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin: 12px 0;
+}
+
+.text-btn {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    text-decoration: underline;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+/* 司機試玩區樣式 (不影響乘客視窗) */
+.driver-demo {
+    width: 100%;
+    max-width: 390px;
+    padding: 20px;
+    background: #e2e8f0;
+    border-top: 2px dashed #94a3b8;
+}
+
+.demo-note {
+    font-size: 12px;
+    color: #64748b;
+}
+
+.demo-controls {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-bottom: 20px;
+}
+
+.demo-controls button {
+    padding: 8px;
+    cursor: pointer;
+}
+
+.demo-sms-area {
+    background: white;
+    padding: 12px;
+    border-radius: 8px;
+    font-size: 14px;
+}
+
+.sms-btn {
+    background: #475569;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+}

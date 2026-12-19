@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>接機進度【示範】</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- 乘客視窗 -->
+    <main class="passenger-view">
+        <header class="demo-badge">此頁面為功能示範</header>
+        
+        <section class="status-card">
+            <div class="info-row">
+                <span class="label">航廈</span>
+                <span class="value" id="disp-terminal">第一航廈 (T1)</span>
+            </div>
+            <div class="info-row">
+                <span class="label">司機車牌</span>
+                <span class="value" id="disp-plate">AB-1234</span>
+            </div>
+            <hr>
+            <div class="status-main">
+                <div class="status-tag" id="disp-status-tag">接單確認</div>
+                <p class="status-guidance" id="disp-guidance">司機已確認接單，請放心準備出發。</p>
+            </div>
+            <div class="update-time">最後更新：<span id="disp-time">--:--</span></div>
+        </section>
+
+        <div class="action-area">
+            <button id="btn-arrive" class="primary-btn">我到會面點了</button>
+        </div>
+
+        <!-- 會面點輸入層 (隱藏) -->
+        <div id="modal-meeting" class="modal">
+            <div class="modal-content">
+                <h3>輸入會面點號碼</h3>
+                <input type="number" id="input-point" placeholder="例如：15" pattern="\d*">
+                <button id="btn-copy-msg" class="secondary-btn">複製報到訊息</button>
+                <p class="hint">已複製後，請貼到原本的 LINE 或簡訊傳給司機</p>
+                <button id="btn-close-modal" class="text-btn">取消</button>
+            </div>
+        </div>
+    </main>
+
+    <!-- 司機試玩區 (開發/測試用) -->
+    <section class="driver-demo">
+        <hr>
+        <h3>司機試玩控制區【示範】</h3>
+        <p class="demo-note">模擬司機更改狀態，乘客畫面會立即同步</p>
+        
+        <div class="demo-controls">
+            <button onclick="updateStatus(0)">設為：接單確認</button>
+            <button onclick="updateStatus(1)">設為：前往機場</button>
+            <button onclick="updateStatus(2)">設為：已在停車場等候</button>
+        </div>
+
+        <div class="demo-sms-area">
+            <p>發送給客人的簡訊：</p>
+            <button id="btn-copy-sms" class="sms-btn">複製接機簡訊</button>
+        </div>
+    </section>
+
+    <script src="app.js"></script>
+</body>
+</html>
