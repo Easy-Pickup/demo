@@ -30,13 +30,34 @@ function terminalLabel(raw){
   if(/^(?:T?2|第[二2]航[廈厦])$/.test(value))return 'T2';
   return '';
 }
-function paintFlight(f, stateId, rowsId, kind='passenger') {
+function flightLine(terminal,status='',full=false){
+  const t=terminalLabel(terminal);
+  const airport=t?'桃園機場・'+(full?(t==='T1'?'第一航廈 ':'第二航廈 '):'')+t:'';
+  return [airport,status].filter(Boolean).join('｜');
+}
+function flightChangeParts(change,kind){
+  const old=change?.scheduled,newTime=change?.estimated;
+  if(!old||!newTime)return null;
+  const crossing=old.slice(0,10)!==newTime.slice(0,10);
+  const clock=t=>crossing?viewTime(t):t.slice(11,16);
+  return {label:'預計'+(kind==='departure'?'起飛':'抵達'),before:clock(old),after:clock(newTime)};
+}
+function renderFlightChange(target,change){
+  target.hidden=!change;
+  if(!change){target.replaceChildren();return;}
+  const label=document.createElement('span');label.textContent=change.label;
+  const originalLabel=document.createElement('span');originalLabel.className='sr-only';originalLabel.textContent='原表定時間：';
+  const old=document.createElement('s');old.className='flight-time-old';old.textContent=change.before;
+  const time=document.createElement('strong');time.textContent=change.after;
+  target.replaceChildren(label,originalLabel,old,time);
+}
+function paintFlight(f, stateId, rowsId, kind='passenger', timeInHeader=false) {
   f=f||{};
   tell(stateId,f.state === 'available' ? (f.remark || '') : (flightMessages[f.state] || ''));
   const suffix=kind==='departure'?'起飛':'抵達';
   const bestTime=f.actual?['實際'+suffix,viewTime(f.actual)]:f.estimated?['預計'+suffix,viewTime(f.estimated)]:f.scheduled?['表定'+suffix,viewTime(f.scheduled)]:null;
   const rows = f.state === 'available' ? [
-    ...(kind!=='passenger'&&f.source ? [['資料來源',f.source]] : []), ...(kind==='passenger'&&f.terminal ? [['航廈',f.terminal]] : []), ...(kind!=='passenger'&&f.other_end ? [[kind==='departure'?'飛往':'來自',f.other_end]] : []), ...(bestTime ? [bestTime] : [])
+    ...(kind!=='passenger'&&f.source ? [['資料來源',f.source]] : []), ...(kind==='passenger'&&f.terminal ? [['航廈',f.terminal]] : []), ...(kind!=='passenger'&&f.other_end ? [[kind==='departure'?'飛往':'來自',f.other_end]] : []), ...(bestTime&&!timeInHeader ? [bestTime] : [])
   ] : [];
   $(rowsId).replaceChildren(...rows.flatMap(([label,val])=>{
     const a=document.createElement('dt'),b=document.createElement('dd');
@@ -629,26 +650,36 @@ if (document.body.dataset.role === 'passenger') {
     const timeOf=r=>{
       try{return r.dispatch_time||dispatchTimes.get(r.id)||sessionStorage.getItem('ep-dispatch-time-'+r.id)||'';}catch{return dispatchTimes.get(r.id)||'';}
     };
-    rides.sort((a,b)=>Number(!!a.link_expired)-Number(!!b.link_expired)||a.day.localeCompare(b.day)||(timeOf(a)||'~').localeCompare(timeOf(b)||'~')||a.flight.localeCompare(b.flight));
+    rides.sort((a,b)=>Number(!!a.link_expired)-Number(!!b.link_expired)||a.day.localeCompare(b.day)||(timeOf(a)||'99:99').localeCompare(timeOf(b)||'99:99')||a.flight.localeCompare(b.flight));
     if(revision!==listRevision)return rides;
     $('trip-empty').hidden=rides.length!==0;
     const buttons=rides.map(r=>{
       const b=document.createElement('button');b.type='button';b.className='quiet';
       const route=document.createElement('span');
       const status=document.createElement('span');status.className='trip-list-status';
-      route.textContent=[r.day.replaceAll('-','/').slice(5),timeOf(r),r.kind==='departure'?'送機':'接機',r.flight].filter(Boolean).join('　');
-      const terminal=terminalLabel(r.terminal);
-      if(terminal){
-        const location=document.createElement('small');location.className='trip-list-terminal';
-        location.textContent='桃園機場・'+terminal;route.append(location);
-      }
-      status.textContent=r.link_expired?'已逾期':stageLabels[r.passenger_stage]||r.flight_label||'';
+      const change=flightChangeParts(r.flight_change,r.kind);
+      route.textContent=[r.day.replaceAll('-','/').slice(5),change&&r.kind==='arrival'?'':timeOf(r),r.kind==='departure'?'送機':'接機',r.flight].filter(Boolean).join('　');
+      const summary=flightLine(r.terminal,r.flight_label);
+      status.textContent=r.link_expired?'已逾期':stageLabels[r.passenger_stage]||'';
       status.hidden=!status.textContent;
+      // Keep the optional passenger badge in column two, even if it has no text.
       b.replaceChildren(route,status);
+      if(summary||change){
+        const meta=document.createElement('span');meta.className='flight-meta trip-list-meta';
+        if(summary){
+          const location=document.createElement('small');location.className='trip-list-terminal';
+          location.textContent=summary;meta.append(location);
+        }
+        if(change){
+          const estimate=document.createElement('small');estimate.className='flight-change';
+          renderFlightChange(estimate,change);meta.append(estimate);
+        }
+        b.append(meta);
+      }
       b.onclick=()=>openRide(r);return b;
     });
     const list=$('trip-tabs');
-    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.link_expired,timeOf(r),r.passenger_stage,r.flight_label,r.terminal,r.flight_day]));
+    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.link_expired,timeOf(r),r.passenger_stage,r.flight_label,r.terminal,r.flight_day,r.flight_change]));
     if(list.dataset.signature!==signature){list.replaceChildren(...buttons);list.dataset.signature=signature;}
     return rides;
   };
@@ -660,10 +691,11 @@ if (document.body.dataset.role === 'passenger') {
     setTimeout(pollList,20000);
   }
   setTimeout(pollList,20000);
-  function paintDriverTerminal(raw){
-    const terminal=terminalLabel(raw);
-    tell('driver-terminal',terminal?'桃園機場・'+(terminal==='T1'?'第一':'第二')+'航廈 '+terminal:'');
-    $('driver-terminal').hidden=!terminal;
+  function paintDriverTerminal(raw,status='',change=null,kind='arrival'){
+    const summary=flightLine(raw,status,true),time=flightChangeParts(change,kind);
+    tell('driver-terminal',summary);$('driver-terminal').hidden=!summary;
+    renderFlightChange($('driver-flight-change'),time);$('driver-flight-meta').hidden=!(summary||time);
+    return Boolean(time);
   }
   let flightRevision=0;
   const driverFlight=async(id)=>{
@@ -672,9 +704,9 @@ if (document.body.dataset.role === 'passenger') {
     try {
       const f=await api('/api/driver/rides/'+id+'/flight',null);
       if(current?.id!==id||revision!==flightRevision)return;
-      paintDriverTerminal(f.state==='available'?f.terminal:'');
+      const marked=paintDriverTerminal(f.terminal,f.flight_label,f.flight_change,current.kind);
       $('arrival-flight').hidden=false;
-      paintFlight(f,'driver-flight','driver-flight-times',current.kind);
+      paintFlight(f,'driver-flight','driver-flight-times',current.kind,marked);
       if(f.state!=='available'){
         tell('driver-flight',({refreshing:'正在查詢桃機',unavailable:'暫時讀不到桃機資料',not_found:'桃機沒有符合這個日期和方向的航班',ambiguous:'桃機有多筆符合，請核對看板'})[f.state]||'暫時讀不到桃機資料');
       }else if(!terminalLabel(f.terminal)){
@@ -710,7 +742,7 @@ if (document.body.dataset.role === 'passenger') {
     $('edit-flight-day').open=departure&&!r.flight_day&&!local&&!r.link_expired;
     $('flight-day-value').value=r.flight_day||r.day;
     $('driver-airport-board').href=departure?'https://www.taoyuan-airport.com/flight_depart':'https://www.taoyuan-airport.com/flight_arrival';
-    paintDriverTerminal(r.terminal);
+    paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind);
     $('link-expired').hidden=!r.link_expired;
     $('enable-link').hidden=!local||r.link_expired;
     $('start').disabled=local||r.link_expired;$('pause').disabled=local||r.link_expired;

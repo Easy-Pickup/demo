@@ -147,11 +147,12 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.req('/api/driver/rides/'+old['id']+'/flight',KEY)[1]['other_end'],'成田')
         self.assertEqual(calls[-1],('JX714',TODAY))
 
-    def test_driver_list_shows_one_current_status_per_ride(self):
+    def test_driver_list_keeps_passenger_and_flight_status_separate(self):
         app=self.srv.get_app()
         times={
             'BR810':{'state':'available','remark':'準時／未起飛'},
-            'KE2021':{'state':'available','remark':'準時／飛行中'},
+            'KE2021':{'state':'available','remark':'準時／飛行中','terminal':'T2',
+                      'scheduled':'2026-12-19T22:20:00+08:00','estimated':'2026-12-19T21:49:00+08:00'},
             'CI834':{'state':'available','remark':'準時','estimated':'2026-12-19T23:45:00+08:00'},
             'JX714':{'state':'available','remark':'未起飛／飛行中'},
         }
@@ -160,9 +161,12 @@ class HTTP(unittest.TestCase):
             self.calls.append((f,d))
             return times[f]
         app.flight_lookup=lookup
+        departure_info={'state':'available','remark':'未起飛','terminal':'T2',
+                        'scheduled':'2026-12-19T22:45:00+08:00','estimated':'2026-12-20T00:05:00+08:00'}
+        app.departure_lookup=lambda f,d:departure_info
         a=self.book('BR810');b=self.book('KE2021');self.book('CI834');self.book('JX714')
         self.book('KE2021')
-        status,dep,_=self.req('/api/driver/rides',KEY,{'flight':'BR765','day':TODAY,'kind':'departure'})
+        status,dep,_=self.req('/api/driver/rides',KEY,{'flight':'BR765','day':TODAY,'kind':'departure','flight_day':TODAY,'dispatch_time':'20:45'})
         self.assertEqual(status,201)
         route='/api/driver/rides?summary=1'
         self.assertEqual(self.req(route)[0],401)
@@ -174,14 +178,28 @@ class HTTP(unittest.TestCase):
         self.assertEqual(by_flight['KE2021']['flight_label'],'飛行中')
         self.assertEqual(by_flight['CI834']['flight_label'],'')
         self.assertEqual(by_flight['JX714']['flight_label'],'')
-        self.assertNotIn('flight_label',by_flight['BR765'])
+        self.assertEqual(by_flight['BR765']['flight_label'],'未起飛')
+        self.assertEqual(by_flight['BR765']['dispatch_time'],'20:45')
+        self.assertEqual(by_flight['BR765']['flight_change'],{'scheduled':departure_info['scheduled'],'estimated':departure_info['estimated']})
+        self.assertNotIn('flight_change',by_flight['CI834'])
         self.assertEqual(self.calls.count(('KE2021',TODAY)),1)
         self.assertEqual(self.req('/api/passenger/progress',b['passenger'],{'stage':'deplaned'},self.claim(b))[0],200)
         self.assertEqual(self.req('/api/passenger/progress',dep['passenger'],{'stage':'at_pickup'},self.claim(dep))[0],200)
         rows={r['id']:r for r in self.req(route,KEY)[1]['rides']}
         self.assertEqual(rows[b['id']]['passenger_stage'],'deplaned')
-        self.assertNotIn('flight_label',rows[b['id']])
+        self.assertEqual(rows[b['id']]['flight_label'],'飛行中')
+        self.assertEqual(rows[b['id']]['flight_change']['estimated'],'2026-12-19T21:49:00+08:00')
+        self.assertEqual(self.req('/api/driver/rides/'+b['id']+'/flight',KEY)[1]['flight_change'],rows[b['id']]['flight_change'])
         self.assertEqual(rows[dep['id']]['passenger_stage'],'at_pickup')
+
+    def test_flight_time_change_requires_comparable_official_times(self):
+        from server import driver_flight_labels
+        now=self.clock
+        record=dict(state='available',scheduled='2026-12-20T07:20:00+08:00',estimated='2026-12-20T06:49:00+08:00')
+        self.assertEqual(driver_flight_labels(record,now,'arrival')['flight_change']['estimated'],record['estimated'])
+        self.assertNotIn('flight_change',driver_flight_labels(dict(record,actual='2026-12-20T06:48:00+08:00'),now,'arrival'))
+        self.assertNotIn('flight_change',driver_flight_labels(dict(record,estimated='2026-12-19T23:20:58Z'),now,'arrival'))
+        self.assertNotIn('flight_change',driver_flight_labels(dict(record,remark='取消'),now,'arrival'))
 
     def test_passenger_navigation_requires_explicit_new_consent(self):
         a=self.book()

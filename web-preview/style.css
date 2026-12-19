@@ -116,3 +116,10 @@ main{max-width:34rem;padding-top:18px}
 
 .trip-list-terminal{display:block;font-size:.85rem;margin-top:2px}
 .terminal-title{font-size:1.25rem;font-weight:800;color:#075850;margin:.3rem 0 .65rem}
+
+.flight-meta{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.trip-list-meta{grid-column:1/-1}
+.flight-change{display:inline-flex;gap:.4em;align-items:baseline;flex-wrap:wrap;justify-content:flex-end;margin-inline-start:auto;font-weight:700;font-size:.9rem;color:#8b3d12}
+.flight-time-old{color:#64748b;text-decoration:line-through}
+#driver-flight-meta{margin:4px 0 8px}
+#driver-flight-meta .terminal-title{margin:0}

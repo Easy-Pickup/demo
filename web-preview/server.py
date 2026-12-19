@@ -114,7 +114,7 @@ def choose_flight(rows, flight, day, kind="arrival"):
         'source_updated':stamp(row.get('UpdateTime'))
     }
 
-def flight_list_status(flight, now):
+def flight_list_status(flight, now, kind="arrival"):
     if flight.get('state')!='available':
         return ''
     tokens=re.split(r'[/／|｜、；;，,]',str(flight.get('remark') or ''))
@@ -125,11 +125,18 @@ def flight_list_status(flight, now):
         '取消':'已取消','已取消':'已取消','航班取消':'已取消','cancelled':'已取消','canceled':'已取消',
         '延遲':'延誤','延誤':'延誤','delayed':'延誤',
     }
+    completed='已出發' if kind=='departure' else '已抵達'
+    if kind=='departure':
+        labels.update({'已起飛':'已出發','已飛':'已出發','出發 已飛':'已出發','departed':'已出發'})
+        for key in ('已到','已抵達','已到達','已降落','landed','arrived'):
+            labels.pop(key,None)
+    else:
+        labels.update({'已到 抵達機坪':'已抵達','抵達機坪':'已抵達'})
     mapped={labels.get(' '.join(t.lower().split()),'') for t in tokens}-{''}
-    if flight.get('actual') and not (mapped-{'已抵達','延誤'}):
+    if flight.get('actual') and not (mapped-{completed,'延誤'}):
         try:
             if dt.datetime.fromisoformat(flight['actual'])<=now:
-                return '已抵達'
+                return completed
         except (ValueError,TypeError):
             pass
     phases=mapped-{'延誤'}
@@ -137,7 +144,7 @@ def flight_list_status(flight, now):
         return '延誤' if mapped=={'延誤'} else ''
     status=next(iter(phases))
     # A contradictory upstream ETA is not proof that the flight already arrived.
-    if status=='已抵達' and flight.get('estimated'):
+    if status==completed and flight.get('estimated'):
         try:
             if dt.datetime.fromisoformat(flight['estimated'])>now+dt.timedelta(minutes=5):
                 return ''
@@ -145,6 +152,18 @@ def flight_list_status(flight, now):
             return ''
     return status
 
+
+
+def driver_flight_labels(info, now, kind):
+    status=flight_list_status(info,now,kind)
+    result={'flight_label':status}
+    if info.get('state')!='available' or info.get('actual') or status in ('已取消','已抵達','已出發'):
+        return result
+    scheduled=stamp(info.get('scheduled'))
+    estimated=stamp(info.get('estimated'))
+    if scheduled and estimated and scheduled[:16]!=estimated[:16]:
+        result['flight_change']={'scheduled':scheduled,'estimated':estimated}
+    return result
 
 CSV_REQUIRED = frozenset(('航廈','方向','航空公司代碼','班次','表訂日期','表訂時間',
                           '預計日期','預計時間','往來地點','備註','航班動態中文'))
@@ -555,8 +574,7 @@ class Pickup:
                     info=results[flight]
                     if info.get('state')=='available':
                         r['terminal']=info.get('terminal','')
-                    if r['kind']=='arrival' and not r['passenger_stage']:
-                        r['flight_label']=flight_list_status(info,now)
+                    r.update(driver_flight_labels(info,now,r['kind']))
             return 200, {'persistent':self.store is not None,'rides':rows}, None
         if path == '/api/driver/rides' and method == 'POST':
             date = data.get('day')
@@ -646,7 +664,8 @@ class Pickup:
                     ride['flight_day']=date
                     return 200, {'flight_day':date},None
                 snapshot=dict(ride)
-            return 200, self.ride_flight(snapshot),None
+            f=self.ride_flight(snapshot)
+            return 200, dict(f,**driver_flight_labels(f,now,snapshot['kind'])),None
         m = re.fullmatch(r'/api/driver/rides/([\w-]{16})/(start|point|pause|end|renew)',path)
         if not m or method != 'POST':
             return 404, notfound, None
