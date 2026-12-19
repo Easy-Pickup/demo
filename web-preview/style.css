@@ -93,3 +93,7 @@ main{max-width:34rem;padding-top:18px}
 #meeting-send{width:auto}
 #progress-driver:empty,#meeting-driver:empty,#passenger-point:empty,#gps:empty,#position:empty{display:none}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+.recipient-row,.message-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.recipient-row{grid-template-columns:minmax(0,1fr) auto;margin:5px 0 10px}
+.recipient-row input{margin:0}

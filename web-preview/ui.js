@@ -53,6 +53,26 @@ function smsDraft(r,url) {
     return url ? ['歡迎回國！我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
       contact,'點開可看接機進度，也能回報目前進度或會面點。開啟連結不會分享位置。',url,'限同一瀏覽器開啟；接機結束後失效。'].filter(Boolean).join('\n') : '';
 }
+function normalizeRecipient(value) {
+  const raw=String(value||'').normalize('NFKC').trim();
+  if(!/^[+\d() .-]*$/.test(raw))return '';
+  const number=raw.replace(/[() .-]/g,'');
+  if(/^\+8860[2-9]\d{7,8}$/.test(number))return '+886'+number.slice(5);
+  return /^\+?[0-9]{8,15}$/.test(number)?number:'';
+}
+function dispatchPhones(raw) {
+  const text=raw.normalize('NFKC');
+  const found=[];
+  for(const m of text.matchAll(/(?<![+\d])(?:\+886[- ()]*0?[- ()]*9|09)(?:[- ()]*\d){8}(?!\d)/g)){
+    found.push(normalizeRecipient(m[0]));
+  }
+  for(const line of text.split(/\r?\n/)){
+    const labeled=line.match(/(?:手機|電話|聯絡號碼|Tel)\s*[:：]?\s*(\+?[0-9(][0-9(). -]+)\s*$/i);
+    const standalone=line.match(/^\s*(0[2-8][ -]\d{3,4}[ -]\d{3,4})\s*$/);
+    if(labeled||standalone)found.push(normalizeRecipient((labeled||standalone)[1]));
+  }
+  return [...new Map(found.filter(Boolean).map(n=>[n.replace(/^\+886/,'0'),n])).values()];
+}
 function parseDispatch(input,today) {
   const base=Date.parse(today+'T00:00:00Z'), year=Number(today.slice(0,4));
   const seen=new Set(), rows=[];
@@ -243,7 +263,38 @@ if (document.body.dataset.role === 'passenger') {
     const saved=JSON.parse(localStorage.getItem('ep-driver-contact')||'null');
     if(saved){$('plate').value=saved.plate;$('phone').value=saved.phone;$('remember').checked=true;}
   } catch {}
-  const dispatchTimes = new Map(), dispatchNotes = new Map();
+  const dispatchTimes = new Map(), dispatchNotes = new Map(), recipients = new Map();
+  const recipientKey=id=>'ep-recipient-'+id;
+  function recipientOf(id){
+    try{return normalizeRecipient(recipients.get(id)||sessionStorage.getItem(recipientKey(id)));}catch{return normalizeRecipient(recipients.get(id));}
+  }
+  function saveRecipient(id,number){
+    if(number)recipients.set(id,number);else recipients.delete(id);
+    try{if(number)sessionStorage.setItem(recipientKey(id),number);else sessionStorage.removeItem(recipientKey(id));}catch{}
+  }
+  function paintRecipient(id) {
+    const number=id?recipientOf(id):'';
+    $('recipient').value=number;
+    const link=$('open-messages');
+    link.hidden=!number;
+    if(number)link.href='sms:'+number;else link.removeAttribute('href');
+  }
+  $('recipient').oninput=()=>{
+    if(!current)return;
+    const link=$('open-messages');
+    const saved=recipientOf(current.id);
+    const valid=!!saved&&normalizeRecipient($('recipient').value)===saved;
+    link.hidden=!valid;
+    if(valid)link.href='sms:'+saved;else link.removeAttribute('href');
+  };
+  $('recipient-form').onsubmit=e=>{
+    e.preventDefault();
+    if(!current)return;
+    const raw=$('recipient').value.trim(), number=normalizeRecipient(raw);
+    if(raw&&!number){tell('feedback','請核對收件號碼。');return;}
+    saveRecipient(current.id,number);paintRecipient(current.id);
+    tell('feedback',number?'已儲存':'已清除');
+  };
   const noteKey=id=>'ep-dispatch-note-'+id;
   function saveDispatchNote(id,value) {
     const note=value.trim().slice(0,6000);
@@ -275,7 +326,12 @@ if (document.body.dataset.role === 'passenger') {
       b.textContent=[r.date,r.time,r.type,r.flight,r.reason].filter(Boolean).join('　');
       b.disabled=!r.eligible;
       b.onclick=()=>{$('day').value=r.date;$('flight').value=r.flight;$('ride-time').value=r.time?r.time.padStart(5,'0'):'';$('dispatch-note').value=r.rawOrder;$('dispatch-review').open=true;
-        tell('dispatch-result','核對後開單');$('day').focus();};
+        const numbers=dispatchPhones(r.rawOrder);
+        $('recipient-options').replaceChildren(...numbers.map(number=>{
+          const choice=document.createElement('option');choice.value=number;return choice;
+        }));
+        $('recipient-draft').value=numbers.length===1?numbers[0]:'';
+        tell('dispatch-result',numbers.length>1?'有多個電話，請選收件人。':numbers.length===1?'請核對電話與行程。':'核對後開單');$('day').focus();};
       li.append(b);return li;
     }));
   };
@@ -352,7 +408,7 @@ if (document.body.dataset.role === 'passenger') {
     flightTimer=setTimeout(()=>driverFlight(id),15000);
   };
   function show(r, passenger='') {
-    current=r;token=passenger;setTab(r.id);
+    current=r;token=passenger;setTab(r.id);paintRecipient(r.id);
     clearTimeout(riderTimer);resetRiderMap();tell('progress-driver','更新中…');tell('meeting-driver','');tell('passenger-point','');riderPoint(r.id);
     tell('trip',r.day+'　'+r.flight);
     let dispatchTime=dispatchTimes.get(r.id);
@@ -393,13 +449,16 @@ if (document.body.dataset.role === 'passenger') {
     if(watch!==null){tell('feedback','先暫停位置分享。');return;}
     try{
       const v={plate:$('plate').value.trim(),phone:$('phone').value.trim()};
-      const time=$('ride-time').value, note=$('dispatch-note').value;
+      const time=$('ride-time').value, note=$('dispatch-note').value, rawRecipient=$('recipient-draft').value.trim();
+      const recipient=normalizeRecipient(rawRecipient);
+      if(rawRecipient&&!recipient){tell('feedback','請核對聯絡電話。');return;}
       const r=await api('/api/driver/rides',admin,{day:$('day').value,flight:$('flight').value,...v});
       if(time){
         dispatchTimes.set(r.id,time);
         try{sessionStorage.setItem('ep-dispatch-time-'+r.id,time);}catch{}
       }
-      saveDispatchNote(r.id,note);
+      saveDispatchNote(r.id,note);saveRecipient(r.id,recipient);
+      $('recipient-draft').value='';$('recipient-options').replaceChildren();
       $('dispatch-note').value='';$('dispatch-review').open=false;
       $('ride-time').value='';
       $('dispatch-options').replaceChildren();
@@ -417,7 +476,7 @@ if (document.body.dataset.role === 'passenger') {
     const field=$(id);
     if(!field.value)return;
     try{await navigator.clipboard.writeText(field.value);tell('feedback','已複製，尚未送出。');}
-    catch{$('share-details').open=true;field.focus();field.select();try{field.setSelectionRange(0,field.value.length);}catch{}tell('feedback','請長按選取的文字，再複製。');}
+    catch{$('share-details').open=true;const details=field.closest('details');if(details)details.open=true;field.focus();field.select();try{field.setSelectionRange(0,field.value.length);}catch{}tell('feedback','請長按選取的文字，再複製。');}
   }
   $('sms').onclick=()=>copyField('message');
   $('copy-link').onclick=()=>copyField('link');
@@ -452,7 +511,7 @@ if (document.body.dataset.role === 'passenger') {
     try{
       await command(action);current.active=false;
       tell('gps',action==='end'?'已結束，乘客連結失效。':'已暫停');
-      if(action==='end'){saveDispatchNote(current.id,'');paintDispatchNote('');dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';tell('feedback','已結束，乘客連結失效。');}
+      if(action==='end'){saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('');dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';tell('feedback','已結束，乘客連結失效。');}
       await refresh();
     }catch(e){tell('gps','未確認停止，請連線重試。');}
   };
