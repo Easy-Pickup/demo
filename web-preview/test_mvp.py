@@ -1,0 +1,158 @@
+import datetime as dt
+import http.client
+import json
+import threading
+import unittest
+from wsgiref.simple_server import make_server
+from server import Pickup, TW, AirportFeed, Quiet, choose_flight, csv_rows
+
+KEY = 'test-only-random-shape-admin-0123456789'
+TODAY = '2026-12-19'
+ROWS = [
+    dict(FlightDate=TODAY,AirlineID='JX',FlightNumber='714',ArrivalAirportID='TPE',
+         DepartureAirportID='SGN',ScheduleArrivalTime=TODAY+'T22:20',
+         EstimatedArrivalTime=TODAY+'T23:22',ActualArrivalTime=TODAY+'T23:38',
+         Terminal='2',ArrivalRemark='已到抵達機坪',UpdateTime=TODAY+'T23:45:00+08:00'),
+    dict(FlightDate='2026-12-20',AirlineID='JX',FlightNumber='714',ArrivalAirportID='TPE',
+         DepartureAirportID='SGN',ScheduleArrivalTime='2026-12-20T22:20',
+         ActualArrivalTime='2026-12-20T22:30'),
+]
+
+class HTTP(unittest.TestCase):
+    def setUp(self):
+        self.clock=dt.datetime(2026,12,19,20,0,tzinfo=TW)
+        self.calls=[]
+        def lookup(f,d):
+            self.calls.append((f,d))
+            return choose_flight(ROWS,f,d)
+        self.srv=make_server('127.0.0.1',0,Pickup(KEY,lambda:self.clock,lookup),handler_class=Quiet)
+        self.t=threading.Thread(target=self.srv.serve_forever,daemon=True);self.t.start()
+
+    def tearDown(self):
+        self.srv.shutdown();self.srv.server_close();self.t.join()
+
+    def req(self,path,key=None,data=None,cookie=None):
+        head={}
+        if key is not None: head['Authorization']='Bearer '+key
+        if cookie: head['Cookie']=cookie
+        if data is not None: head['Content-Type']='application/json'
+        with_client=http.client.HTTPConnection('127.0.0.1',self.srv.server_port,timeout=3)
+        try:
+            with_client.request('GET' if data is None else 'POST',path,
+                body=None if data is None else json.dumps(data),headers=head)
+            r=with_client.getresponse(); raw=r.read()
+            self.assertIn('no-store',r.getheader('Cache-Control',''))
+            return r.status,(json.loads(raw) if 'json' in r.getheader('Content-Type','') else raw),r.getheader('Set-Cookie')
+        finally:
+            with_client.close()
+
+    def book(self, flight='JX714',date=TODAY):
+        status,r,_=self.req('/api/driver/rides',KEY,{'flight':flight,'day':date})
+        self.assertEqual(status,201)
+        return r
+
+    def driver(self,r,op,data=None):
+        return self.req('/api/driver/rides/'+r['id']+'/'+op,KEY,data or {})
+
+    def claim(self,r):
+        status,_,cookie=self.req('/api/passenger/claim',r['passenger'],{})
+        self.assertEqual(status,200)
+        self.assertIn('HttpOnly',cookie)
+        return cookie.split(';')[0]
+
+    def test_http_two_passengers_isolated_and_bound(self):
+        a,b=self.book(),self.book('BR810')
+        c1,c2=self.claim(a),self.claim(b)
+        self.assertEqual(self.req('/api/passenger/claim',a['passenger'],{},c1)[0],200)
+        self.assertEqual(self.req('/api/passenger/claim',a['passenger'],{})[0],409)
+        self.assertEqual(self.req('/api/passenger',a['passenger'],cookie=c2)[0],401)
+        self.assertEqual(self.req('/api/driver/rides',a['passenger'])[0],401)
+        self.assertEqual(self.calls,[])
+        _,ss,_=self.driver(a,'start')
+        self.assertEqual(self.driver(b,'start')[0],409)
+        self.assertEqual(self.driver(a,'point',dict(lat=25.078,lon=121.23,accuracy=10,stream=ss['stream']))[0],200)
+        status,p,_=self.req('/api/passenger',a['passenger'],cookie=c1)
+        self.assertEqual(status,200)
+        self.assertEqual(p['location']['lat'],25.078)
+        self.assertEqual(p['flight_status']['actual'],TODAY+'T23:38:00+08:00')
+        self.assertIsNone(self.req('/api/passenger',b['passenger'],cookie=c2)[1]['location'])
+        driver_flight='/api/driver/rides/'+a['id']+'/flight'
+        self.assertEqual(self.req(driver_flight,a['passenger'])[0],401)
+        self.assertEqual(self.req(driver_flight,KEY)[1]['actual'],TODAY+'T23:38:00+08:00')
+        self.assertEqual(p['day'],TODAY)
+        self.assertNotIn('id',p);self.assertNotIn('passenger',p)
+        self.assertEqual(self.driver(a,'pause')[0],200)
+        self.assertIsNone(self.req('/api/passenger',a['passenger'],cookie=c1)[1]['location'])
+        self.assertEqual(self.driver(a,'end')[0],200)
+        self.assertEqual(self.req('/api/passenger',a['passenger'],cookie=c1)[0],404)
+
+    def test_day_and_point_expiry(self):
+        self.assertEqual(self.req('/api/driver/rides',KEY,{'flight':'JX714','day':'2026-12-18'})[0],400)
+        f=self.book(date='2026-12-20')
+        self.assertEqual(self.req('/api/passenger/claim',f['passenger'],{})[0],404)
+        a=self.book()
+        c=self.claim(a)
+        _,ss,_=self.driver(a,'start')
+        self.driver(a,'point',dict(lat=25,lon=121,accuracy=10,stream=ss['stream']))
+        self.clock+=dt.timedelta(seconds=46)
+        self.assertIsNone(self.req('/api/passenger',a['passenger'],cookie=c)[1]['location'])
+        self.clock=dt.datetime(2026,12,20,0,0,tzinfo=TW)
+        self.assertEqual(self.req('/api/passenger',a['passenger'],cookie=c)[0],404)
+        self.assertEqual(self.req('/api/passenger/claim',f['passenger'],{})[0],200)
+
+    def test_renew_revokes_old_and_clears_location(self):
+        a=self.book();c=self.claim(a);self.driver(a,'start')
+        status,renewed,_=self.driver(a,'renew');self.assertEqual(status,200)
+        self.assertEqual(self.req('/api/passenger',a['passenger'],cookie=c)[0],404)
+        a['passenger']=renewed['passenger'];new=self.claim(a)
+        self.assertFalse(self.req('/api/passenger',a['passenger'],cookie=new)[1]['sharing'])
+
+    def test_old_stream_is_not_accepted_after_restart(self):
+        a=self.book()
+        _,old,_=self.driver(a,'start');self.driver(a,'pause')
+        _,new,_=self.driver(a,'start')
+        base=dict(lat=25,lon=121,accuracy=10)
+        self.assertEqual(self.driver(a,'point',dict(base,stream=old['stream']))[0],409)
+        self.assertEqual(self.driver(a,'point',dict(base,stream=new['stream']))[0],200)
+        self.assertEqual(self.driver(a,'point',dict(base,lat=999,stream=new['stream']))[0],400)
+
+    def test_public_shells_only_no_sensitive_fields_in_assets(self):
+        for path in ('/','/p','/ui.js','/style.css'):
+            status,raw,_=self.req(path)
+            self.assertEqual(status,200)
+            self.assertNotIn(KEY.encode(),raw)
+        self.assertEqual(self.req('/server.py')[0],404)
+        self.assertEqual(self.req('/p/')[0],404)
+
+class AirportCSV(unittest.TestCase):
+    def test_airport_day_and_flight_are_all_required(self):
+        self.assertEqual(choose_flight(ROWS,'JX714',TODAY)['terminal'],'2')
+        self.assertEqual(choose_flight(ROWS,'JX714','2026-12-21')['state'],'not_found')
+        self.assertEqual(choose_flight(ROWS,'BR714',TODAY)['state'],'not_found')
+        self.assertEqual(choose_flight([dict(ROWS[0],ArrivalAirportID='KHH')],'JX714',TODAY)['state'],'not_found')
+        self.assertEqual(choose_flight([dict(ROWS[0],IsCargo=True)],'JX714',TODAY)['state'],'not_found')
+        self.assertEqual(choose_flight([ROWS[0],dict(ROWS[0],DepartureAirportID='NRT')],'JX714',TODAY)['state'],'ambiguous')
+        self.assertEqual(choose_flight([dict(ROWS[0],FlightNumber='714A')],'JX714A',TODAY)['state'],'available')
+
+    def test_official_csv_units_and_cache(self):
+        fixture=('航廈,方向,航空公司代碼,班次,表訂日期,表訂時間,預計日期,預計時間,往來地點,備註,航班動態中文\n'
+                 'T1,D,JX,714,2026-12-19,10:20:00,2026-12-19,10:38:00,NRT,已飛,離場\n'
+                 'T2,A,JX,714,2026-12-19,22:20:00,2026-12-19,23:38:00,SGN,已到,抵達機坪\n'
+                 'T2,A,JX,714,2026-12-20,22:20:00,2026-12-20,22:25:00,SGN,,\n').encode()
+        rows=csv_rows(fixture)
+        self.assertEqual(len(rows),2)
+        self.assertEqual(choose_flight(rows,'JX714',TODAY)['estimated'],TODAY+'T23:38:00+08:00')
+        self.assertIsNone(choose_flight(rows,'JX714',TODAY)['actual'])
+        calls=[]
+        f=AirportFeed(lambda: (calls.append(True),fixture)[1])
+        self.assertEqual(f('JX714',TODAY)['state'],'available')
+        self.assertEqual(f('BR810',TODAY)['state'],'not_found')
+        self.assertEqual(len(calls),1)
+
+    def test_unavailable_and_schema_change(self):
+        for load in (lambda: b'<html>access unavailable</html>', lambda: (_ for _ in ()).throw(TimeoutError())):
+            f=AirportFeed(load)
+            self.assertEqual(f('JX714',TODAY),{'state':'unavailable'})
+            self.assertEqual(f('JX714',TODAY),{'state':'unavailable'})
+
+if __name__=='__main__': unittest.main()

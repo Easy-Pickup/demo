@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: easy-pickup-preview
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python -m unittest -q
+    startCommand: "gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 8 web_app:app"
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PICKUP_ADMIN_KEY
+        generateValue: true
+      - key: PICKUP_SECURE_COOKIES
+        value: "1"
+      - key: PYTHON_VERSION
+        value: "3.13.13"

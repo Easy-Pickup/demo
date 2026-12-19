@@ -1,0 +1,16 @@
+:root{color-scheme:light;font:16px/1.55 system-ui,"Microsoft JhengHei",sans-serif;background:#edf3f6;color:#172d3b}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+main{max-width:37rem;margin:auto;padding:22px 16px 44px}
+header{margin-bottom:18px}h1{line-height:1.2;margin:12px 0;font-size:clamp(1.65rem,7vw,2.2rem)}h2{margin:0 0 8px;font-size:1.18rem}
+.brand{font-weight:800;color:#075850}.badge{font-size:.8rem;background:#ffe8b6;padding:4px 10px;border-radius:20px;margin-left:10px}
+.card{border:1px solid #d1e1e3;background:#fff;border-radius:17px;margin:0 0 16px;padding:18px;box-shadow:0 4px 15px #163c3a0d}
+p{margin:.45em 0 1em;overflow-wrap:anywhere}
+label{display:block;font-weight:650;margin-top:9px}
+input,textarea{font:inherit;display:block;width:100%;min-height:45px;margin:5px 0 14px;padding:10px;border:1px solid #8ca5aa;border-radius:8px;color:inherit;background:#fff}
+button,.button{font:inherit;font-weight:700;min-height:44px;width:100%;border:0;border-radius:9px;background:#075850;color:white;cursor:pointer;padding:10px 12px;text-align:center;text-decoration:none;display:block}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #b66d04;outline-offset:2px}
+button.quiet{background:#e3f0ee;color:#075850}
+a{color:#075850}ul{padding-left:0;list-style:none}li+li{margin-top:8px}.actions{display:grid;gap:8px}
+dl{display:grid;grid-template-columns:6rem minmax(0,1fr);row-gap:5px;margin:0 0 12px}dt{font-weight:700}dd{margin:0;overflow-wrap:anywhere}
+#feedback,#gps{font-weight:650;white-space:pre-wrap}
