@@ -580,7 +580,9 @@ if (document.body.dataset.role === 'passenger') {
       const {point,meeting,progress}=await api('/api/driver/rides/'+id+'/passenger-point',null);
       if(current?.id!==id||revision!==riderRevision)return;
       paintRiderProgress(progress);paintRiderNav(point);
-      tell('meeting-driver',meeting?meeting.number+' 號柱':'');
+      const pillar=current.kind!=='departure'&&meeting?meeting.number+' 號柱':'';
+      if($('meeting-driver').textContent!==pillar)tell('meeting-driver',pillar);
+      $('meeting-driver').hidden=!pillar;
       tell('passenger-point',point&&!point.map_allowed?point.lat+', '+point.lon:'');
       riderUrl=point?.map_allowed?osmUrl(point):null;
       if(!riderUrl)riderOpen=false;
@@ -597,7 +599,7 @@ if (document.body.dataset.role === 'passenger') {
       $('arrival-progress').hidden=true;
       drawRiderUpdates(updateState());
       paintRiderProgress(null);
-      tell('meeting-driver','');
+      $('meeting-driver').hidden=true;tell('meeting-driver','');
       tell('passenger-point','');
     }
     riderTimer=setTimeout(()=>riderPoint(id),5000);
@@ -696,7 +698,7 @@ if (document.body.dataset.role === 'passenger') {
     const departure=r.kind==='departure';
     $('arrival-flight').hidden=true;
     $('arrival-progress').hidden=true;drawRiderUpdates(riderUpdates(r.id));
-    $('meeting-driver').hidden=departure;
+    $('meeting-driver').hidden=true;
     const local=isLocal(r);
     $('edit-flight-day').hidden=!departure||local||r.link_expired;
     $('edit-flight-day').open=departure&&!r.flight_day&&!local&&!r.link_expired;

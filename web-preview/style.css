@@ -36,7 +36,6 @@ details[open]>summary{margin-bottom:10px}
 .progress-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .progress-options button{margin:0;padding:9px 6px}
 .progress-options button[aria-pressed=true]{background:#0a5a53;color:#fff}
-.progress-driver{font-weight:700;color:#095d54}
 
 /* Keep the trip screen focused; background and edge treatments stay quiet. */
 :root{background:#f6f8f8;color:#182f31}
@@ -105,10 +104,10 @@ main{max-width:34rem;padding-top:18px}
 .driver-list-actions{display:flex;gap:6px}
 
 .trip-has-update{outline:3px solid #b42318;outline-offset:-3px}
-.trip-update{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin:8px 0 12px;color:#9c241b;font-size:1.12rem;font-weight:800}
+.trip-update{display:flex;align-items:center;justify-content:flex-end;margin:8px 0 12px}
 .trip-update button.quiet{background:#fff0ee;color:#902219;min-width:80px;width:auto}
 
-#progress-driver.progress-driver{color:#9c241b;font-size:clamp(1.45rem,6vw,1.85rem);font-weight:850;line-height:1.2;margin:8px 0 4px}
+.progress-driver{color:#9c241b;font-size:clamp(1.45rem,6vw,1.85rem);font-weight:850;line-height:1.2;margin:8px 0 4px}
 .progress-driver-time{font-size:.875rem;color:#475569;margin:0 0 10px}
 #rider-nav{margin-top:8px}
 
