@@ -1,6 +1,7 @@
 """Easy-Pickup single-driver staging prototype. Run only locally or behind HTTPS."""
 import csv
 import base64
+from PIL import Image, UnidentifiedImageError
 import datetime as dt
 import io
 import hashlib
@@ -49,7 +50,7 @@ HEADERS = [
     ('X-Content-Type-Options','nosniff'),
     ('X-Frame-Options','DENY'),
     ('Permissions-Policy','geolocation=(self)'),
-    ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; frame-src https://www.openstreetmap.org"),
+    ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; frame-src https://www.openstreetmap.org"),
 ]
 
 def stamp(v):
@@ -413,6 +414,42 @@ def passenger_report(ride):
     return current
 
 
+PHOTO_MAX_BYTES = 64 * 1024
+PHOTO_BODY_LIMIT = 96 * 1024
+
+
+def clean_vehicle_photo(value):
+    if not isinstance(value,str) or len(value)>((PHOTO_MAX_BYTES+2)//3)*4:
+        raise ValueError('車照格式不符')
+    try:
+        raw=base64.b64decode(value,validate=True)
+        if not raw or len(raw)>PHOTO_MAX_BYTES: raise ValueError
+        with Image.open(io.BytesIO(raw),formats=['JPEG']) as source:
+            if not (1<=source.width<=640 and 1<=source.height<=640): raise ValueError
+            source.load()
+            image=source.convert('RGB')
+            for quality in (82,70,55,40):
+                out=io.BytesIO()
+                image.save(out,format='JPEG',quality=quality,optimize=True)
+                if out.tell()<=PHOTO_MAX_BYTES:
+                    return base64.b64encode(out.getvalue()).decode('ascii')
+    except (ValueError,OSError,UnidentifiedImageError,Image.DecompressionBombError):
+        pass
+    raise ValueError('車照格式不符')
+
+
+def visible_photo_version(ride):
+    photo=ride.get('vehicle_photo') or {}
+    if photo.get('plate') and photo['plate']==ride.get('vehicle',{}).get('plate'):
+        return photo.get('version','')
+    return ''
+
+
+def vehicle_photo_payload(ride):
+    version=visible_photo_version(ride)
+    return {'version':version,'jpeg':ride['vehicle_photo']['jpeg'] if version else ''}
+
+
 CHAT_LIMIT = 120
 CHAT_TEXT_LIMIT = 300
 
@@ -541,11 +578,11 @@ class Pickup:
         env['ep.set_cookie']=(f'{DRIVER_COOKIE}={value}; Path=/api/driver; Max-Age={max_age}; HttpOnly; SameSite=Strict'
                               + ('; Secure' if secure else ''))
 
-    def body(self, env):
+    def body(self, env, limit=4096):
         length = int(env.get('CONTENT_LENGTH') or 0)
-        if length > 4096:
+        if length > limit:
             return 413, None
-        if not 1 <= length <= 4096 or env.get('CONTENT_TYPE','').split(';')[0] != 'application/json':
+        if not 1 <= length <= limit or env.get('CONTENT_TYPE','').split(';')[0] != 'application/json':
             return 400, None
         v = json.loads(env['wsgi.input'].read(length))
         return (200,v) if isinstance(v, dict) else (400,None)
@@ -562,7 +599,7 @@ class Pickup:
         unauthorized = {'error':'密碼不正確'}
         notfound = {'error':'連結目前無法使用'}
         key = env.get('HTTP_AUTHORIZATION','').removeprefix('Bearer ') if env.get('HTTP_AUTHORIZATION','').startswith('Bearer ') else ''
-        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/chat','GET'),('/api/passenger/chat','POST'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST'),('/api/passenger/opened','POST'),('/api/passenger/seen','POST')):
+        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/vehicle-photo','GET'),('/api/passenger/chat','GET'),('/api/passenger/chat','POST'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST'),('/api/passenger/opened','POST'),('/api/passenger/seen','POST')):
             if not TOKEN.fullmatch(key):
                 return 404, notfound, None
             hashed = hashlib.sha256(key.encode()).digest()
@@ -603,6 +640,8 @@ class Pickup:
                     if path == '/api/passenger/state' and ride['viewer']:
                         return 401, {'code':'browser_bound','error':'請用原本的瀏覽器開啟，或聯絡司機。'},None
                     return 401, {'error':'請先按「查看行程」'},None
+                if path == '/api/passenger/vehicle-photo':
+                    return 200, vehicle_photo_payload(ride), None
                 if path == '/api/passenger/chat':
                     if method == 'GET': return ride_chat(ride,'passenger',method,now)
                     status,data=self.body(env)
@@ -676,6 +715,7 @@ class Pickup:
                              'sharing':ride['active'], 'location':point, 'chat_unread':chat_unread(ride,'passenger'),
                              'map_allowed':bool(point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
+                             'photo_version':visible_photo_version(ride),
                              'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}), 'driver_last_seen':ride.get('driver_last_seen'), 'latest_report':passenger_report(ride),
                              'passenger_version':ride['passenger_point']['received'].isoformat() if ride.get('passenger_point') else '',
                              'passenger_shared':bool(ride.get('passenger_point')), 'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
@@ -714,16 +754,41 @@ class Pickup:
         if not signed_in and not self.is_admin(key):
             return 401, {'error':'請登入司機頁'}, None
 
+        photo_route = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/vehicle-photo',path)
         if method == 'POST':
-            status, data = self.body(env)
+            status, data = self.body(env,PHOTO_BODY_LIMIT if path=='/api/driver/rides' or photo_route else 4096)
             if status != 200:
                 return status, {'error':'資料格式不符'}, None
+        if photo_route:
+            photo=None
+            if method=='POST' and data.get('jpeg') is not None:
+                try:
+                    photo=clean_vehicle_photo(data.get('jpeg'))
+                except ValueError:
+                    return 400, {'error':'車照無法讀取，請重新選取。'}, None
+            with self.lock:
+                rid=photo_route.group(1)
+                ride=self.rides.get(rid)
+                if not ride: return 404, notfound,None
+                if self.now()>=ride['expires']: return 409, {'error':'行程已到期'},None
+                if method=='GET': return 200, vehicle_photo_payload(ride),None
+                if set(data)=={'jpeg','plate'} and photo and data['plate']==ride.get('vehicle',{}).get('plate') and data['plate']:
+                    snapshot={'jpeg':photo,'plate':data['plate'],'version':secrets.token_urlsafe(12)}
+                elif data=={'jpeg':None}:
+                    snapshot=None
+                else:
+                    return 409, {'error':'照片車牌與這筆行程不同，請先更新車輛。'},None
+                candidate=dict(ride,vehicle_photo=snapshot)
+                self.save_ride(rid,candidate)
+                ride['vehicle_photo']=snapshot
+                return 200, vehicle_photo_payload(ride),None
         if path == '/api/driver/rides' and method == 'GET':
             with self.lock:
                 self.cleanup(now)
                 rows=[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'],
                            dispatch_time=r['dispatch_time'],link_expired=now>=r['expires'],
                            flight_day=r.get('flight_day',''),
+                           photo_version=visible_photo_version(r) if now<r['expires'] else '',
                            opened_at=r.get('opened_at','') if now<r['expires'] else '',
                            passenger_stage=(r.get('progress') or {}).get('stage',''),
                            meeting_number=(r.get('meeting') or {}).get('number') if r['kind']=='arrival' else None)
@@ -774,6 +839,14 @@ class Pickup:
             if description is None:return 400, {'error':'車型／顏色限 40 字，請用單行'},None
             vehicle={'plate':plate,'phone':phone}
             if description:vehicle['description']=description
+            snapshot=None
+            if 'photo_jpeg' in data:
+                try:
+                    if not plate: raise ValueError
+                    jpeg=clean_vehicle_photo(data['photo_jpeg'])
+                except ValueError:
+                    return 400, {'error':'車照無法使用，請重新選取或移除。'},None
+                snapshot={'jpeg':jpeg,'plate':plate,'version':secrets.token_urlsafe(12)}
             flight_day=data.get('flight_day','') if kind=='departure' else date
             if flight_day and flight_day not in (date,(day+dt.timedelta(days=1)).isoformat()):
                 return 400, {'error':'請核對起飛日'},None
@@ -796,12 +869,12 @@ class Pickup:
                 expires = dt.datetime.combine(day+dt.timedelta(days=1),dt.time.min,tzinfo=TW)
                 ride=dict(day=date,flight=f,kind=kind,hash=hashed,expires=expires,latest=None,active=False,
                           stream=None,viewer=None,invite_version=version,vehicle=vehicle,
-                          dispatch_time=dispatch_time,flight_day=flight_day,details=details)
+                          dispatch_time=dispatch_time,flight_day=flight_day,details=details,vehicle_photo=snapshot)
                 self.save_ride(ident,ride,create=True)
                 self.rides[ident]=ride
                 self.by_hash[hashed] = ident
                 return 201, {'id':ident,'day':date,'flight':f,'kind':kind,'passenger':passenger,
-                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':details},None
+                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':details,'photo_version':visible_photo_version(ride)},None
         dm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/details',path)
         if dm:
             ident=dm.group(1)
@@ -858,11 +931,13 @@ class Pickup:
                     for k in ('plate','phone'):
                         if saved.get(k):vehicle[k]=saved[k]
                     if vehicle==saved:
-                        return 200, {'vehicle':vehicle},None
+                        return 200, {'vehicle':vehicle,'photo_version':visible_photo_version(ride)},None
                 candidate=dict(ride,vehicle=vehicle)
+                if vehicle.get('plate')!=saved.get('plate'):
+                    candidate['vehicle_photo']=None
                 self.save_ride(ident,candidate)
                 ride.update(candidate)
-                return 200, {'vehicle':ride['vehicle']},None
+                return 200, {'vehicle':ride['vehicle'],'photo_version':visible_photo_version(ride)},None
         lm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/link',path)
         if lm and method == 'GET':
             ident=lm.group(1)
@@ -872,7 +947,7 @@ class Pickup:
                 if not ride:return 404, notfound, None
                 if now>=ride['expires']:return 409, {'error':'乘客連結已到期'},None
                 return 200, {'passenger':self.invite_token(ident,ride['invite_version']),
-                             'vehicle':ride.get('vehicle',{})}, None
+                             'vehicle':ride.get('vehicle',{}),'photo_version':visible_photo_version(ride)}, None
         cm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/chat',path)
         if cm:
             with self.lock:

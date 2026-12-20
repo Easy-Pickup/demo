@@ -62,6 +62,69 @@ class HTTP(unittest.TestCase):
         self.assertIn('HttpOnly',cookie)
         return cookie.split(';')[0]
 
+    def test_vehicle_photo_scoped_snapshot_update_removal_and_metadata(self):
+        import base64, io
+        from PIL import Image
+        def sample(color):
+            img=Image.new('RGB',(80,60),color)
+            marker=Image.Exif(); marker[270]='remove-me'
+            fp=io.BytesIO();img.save(fp,format='JPEG',exif=marker)
+            return base64.b64encode(fp.getvalue()).decode()
+        new={'flight':'KE2021','day':TODAY,'plate':'TEST-001','photo_jpeg':sample('black')}
+        route='/api/passenger/vehicle-photo'
+        s,ride,_=self.req('/api/driver/rides',KEY,new)
+        self.assertEqual(s,201)
+        self.assertTrue(ride['photo_version'])
+        self.assertNotIn('photo_jpeg',ride)
+        other=self.book('BR765');k=ride['passenger']
+        self.assertEqual(self.req(route,k)[0],401)
+        mine,other_viewer=self.claim(ride),self.claim(other)
+        self.assertEqual(self.req(route,k,cookie=other_viewer)[0],401)
+        before=self.req(route,k,cookie=mine)[1]
+        self.assertEqual(before['version'],ride['photo_version'])
+        with Image.open(io.BytesIO(base64.b64decode(before['jpeg']))) as clean:
+            self.assertEqual(clean.size,(80,60))
+            self.assertEqual(len(clean.getexif()),0)
+        state=self.req('/api/passenger/state',k,cookie=mine)[1]
+        self.assertEqual(state['photo_version'],before['version'])
+        self.assertNotIn('jpeg',state)
+        driver_url='/api/driver/rides/'+ride['id']+'/vehicle-photo'
+        self.assertEqual(self.req(driver_url)[0],401)
+        bad={'plate':'TEST-002','jpeg':sample('white')}
+        self.assertEqual(self.req(driver_url,KEY,bad)[0],409)
+        self.assertEqual(self.req(driver_url,KEY,{'plate':'TEST-001','jpeg':'not-a-photo'})[0],400)
+        self.assertEqual(self.req(route,k,cookie=mine)[1],before)
+        after=self.req(driver_url,KEY,{'plate':'TEST-001','jpeg':sample('red')})[1]
+        self.assertNotEqual(after['version'],before['version'])
+        self.assertEqual(self.req(route,k,cookie=mine)[1],after)
+        self.assertEqual(self.req(route,other['passenger'],cookie=other_viewer)[1],{'version':'','jpeg':''})
+        updated=self.driver(ride,'vehicle',{'plate':'TEST-002','phone':'0900000000'})[1]
+        self.assertEqual(updated['photo_version'],'')
+        self.assertEqual(self.req(route,k,cookie=mine)[1],{'version':'','jpeg':''})
+        self.assertEqual(self.req(driver_url,KEY,{'plate':'TEST-002','jpeg':sample('gray')})[0],200)
+        self.assertEqual(self.req(driver_url,KEY,{'jpeg':None})[1],{'version':'','jpeg':''})
+        self.assertEqual(self.req(driver_url,KEY,{'plate':'TEST-002','jpeg':sample('gray')})[0],200)
+        self.assertEqual(self.driver(ride,'end')[0],200)
+        self.assertEqual(self.req(route,k,cookie=mine)[0],404)
+
+    def test_vehicle_photo_persists_with_ride_but_not_past_passenger_access(self):
+        import base64, io, tempfile
+        from pathlib import Path
+        from PIL import Image
+        from ride_store import RideStore
+        with tempfile.TemporaryDirectory() as folder:
+            path=str(Path(folder)/'rides.sqlite3')
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=RideStore(path=path)))
+            fp=io.BytesIO();Image.new('RGB',(48,32),'blue').save(fp,format='JPEG')
+            _,ride,_=self.req('/api/driver/rides',KEY,{'day':TODAY,'flight':'BR765','plate':'P-1','photo_jpeg':base64.b64encode(fp.getvalue()).decode()})
+            cookie=self.claim(ride);key=ride['passenger'];route='/api/passenger/vehicle-photo'
+            snapshot=self.req(route,key,cookie=cookie)[1]
+            self.assertTrue(snapshot['jpeg'])
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=RideStore(path=path)))
+            self.assertEqual(self.req(route,key,cookie=cookie)[1],snapshot)
+            self.clock+=dt.timedelta(days=1)
+            self.assertEqual(self.req(route,key,cookie=cookie)[0],404)
+
     def test_trip_chat_access_receipts_rotation_and_close(self):
         ride=self.book()
         other=self.book('BR765')

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.45"><script type="module" src="/ui.js?v=0.13.45"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.46"><script type="module" src="/ui.js?v=0.13.46"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden><input type="text" name="username" value="driver" autocomplete="username" hidden><label for="secret">密碼</label><input id="secret" name="password" type="password" required autocomplete="current-password"><button id="sign-in" type="submit">登入</button></form>
@@ -29,11 +29,12 @@
 <button>開單</button></form>
 <details id="dispatch-review" class="entry-section" hidden><summary>原始派單</summary><p id="dispatch-note" class="dispatch-original"></p></details>
 </details>
-<details id="driver-vehicle" class="card"><summary>我的車牌與電話</summary><form id="driver-profile">
+<details id="driver-vehicle" class="card"><summary>我的車輛</summary><form id="driver-profile">
 <label for="plate">我的車牌</label><input id="plate" maxlength="12" autocomplete="off">
 <label for="phone">我的電話</label><input id="phone" type="tel" maxlength="20" autocomplete="tel">
 <label for="vehicle-description">車型／顏色（選填）</label><input id="vehicle-description" maxlength="40" placeholder="例如：白色 Toyota Altis" autocomplete="off">
 <button type="submit" class="quiet">儲存</button><p id="driver-profile-status" role="status" hidden></p>
+<div class="home-photo"><label for="vehicle-photo-input">選擇車照（選填）</label><input id="vehicle-photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif"><div class="photo-controls"><img id="home-photo" class="car-thumb" alt="目前選擇的車照" hidden><button id="remove-home-photo" type="button" class="quiet" hidden>移除預設車照</button></div><p id="home-photo-status" role="status" hidden></p></div>
 </form></details></div>
 <section id="manage" class="card" hidden><h2 id="trip"></h2><div id="driver-flight-meta" class="flight-meta" hidden><span id="driver-terminal" class="trip-list-terminal" hidden></span><span id="driver-flight-right" class="flight-data-right" hidden><span id="driver-flight-status" class="flight-state-badge" hidden></span><span id="driver-flight-change" class="flight-change" hidden></span></span></div><p id="driver-flight-note" class="flight-note" role="status" hidden></p><details id="edit-pickup-time" class="entry-section" hidden><summary id="pickup-time-summary">上車時間</summary><form id="pickup-time-form"><label class="sr-only" for="pickup-time-edit">上車時間（24 小時制）</label><input id="pickup-time-edit" type="text" inputmode="numeric" placeholder="24 小時制，如 0600" maxlength="5" autocomplete="off" required><button id="pickup-time-save" type="submit" class="quiet">儲存</button><span id="pickup-time-status" role="status"></span></form><div id="edit-flight-day" hidden><form id="flight-day-form"><label for="flight-day-value">起飛日</label><div class="recipient-row"><input id="flight-day-value" type="date" required><button type="submit" class="quiet">儲存</button></div></form></div></details><p id="link-expired" hidden>乘客連結已到期</p><p id="dispatch-sync-status" role="status" hidden></p><button id="dispatch-sync" type="button" class="quiet" hidden>同步這支手機的舊單明細</button><section id="arrival-progress" class="flight-card" hidden><h3>乘客進度</h3><p id="progress-driver" class="progress-driver" role="status" hidden></p><p id="progress-driver-time" class="progress-driver-time" hidden></p><p id="meeting-driver" class="progress-driver" role="status" hidden></p><p id="passenger-point" aria-live="polite"></p><button id="rider-map" type="button" class="quiet" hidden>乘客位置</button><iframe id="rider-frame" title="乘客回傳位置地圖" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe><a id="rider-nav" class="button" target="_blank" rel="noopener noreferrer" hidden>預覽到乘客的路線</a>
 <div id="passenger-update" class="trip-update" hidden><span id="passenger-update-text" class="sr-only" role="status" aria-atomic="true"></span><button type="button" id="passenger-update-seen" class="quiet">知道了</button></div></section>
@@ -51,7 +52,7 @@
 <label for="route-dropoff">下車地址</label><input id="route-dropoff" maxlength="120" autocomplete="off">
 <button type="submit" class="quiet">儲存</button></form></details>
 <details id="share-details"><summary>給乘客</summary><p id="share-hint" role="status" hidden></p>
-<button id="apply-home-vehicle" type="button" class="quiet" hidden>這單改用首頁車輛</button>
+<button id="apply-home-vehicle" type="button" class="quiet" hidden>這單改用首頁車輛</button><div id="trip-photo-controls" class="photo-controls" hidden><img id="trip-photo" class="car-thumb" alt="這筆行程的車照" hidden><button id="apply-home-photo" type="button" class="quiet" hidden>套用首頁車照</button><button id="remove-trip-photo" type="button" class="quiet" hidden>移除這單車照</button></div><p id="trip-photo-status" role="status" hidden></p>
 <form id="recipient-form"><label for="recipient">收件號碼</label><div class="recipient-row"><input id="recipient" type="tel" maxlength="28" autocomplete="off"><button class="quiet" type="submit">儲存</button></div></form>
 <form id="approach-form" hidden><label for="approach-minutes">前往會面點（分鐘，選填）</label>
 <div class="recipient-row"><input id="approach-minutes" inputmode="numeric" maxlength="3" placeholder="例如 15" autocomplete="off"><button class="quiet" id="approach-save" type="submit">儲存</button></div><p id="approach-check" role="status" hidden></p></form>

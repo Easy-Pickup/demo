@@ -45,6 +45,8 @@ class RideStore:
     def save(self, ident, ride, *, create=False):
         record={key:ride[key] for key in ('day','flight','kind','vehicle','invite_version','dispatch_time')}
         record['opened_at']=ride.get('opened_at','')
+        if ride.get('vehicle_photo'):
+            record['vehicle_photo']=ride['vehicle_photo']
         record['details']=ride.get('details',{})
         record['flight_day']=ride.get('flight_day','')
         record['expires']=ride['expires'].isoformat()
