@@ -445,6 +445,11 @@ def visible_photo_version(ride):
     return ''
 
 
+def can_auto_photo(ride):
+    return bool(ride.get('vehicle',{}).get('plate') and not visible_photo_version(ride)
+                and not ride.get('vehicle_photo_opt_out'))
+
+
 def vehicle_photo_payload(ride):
     version=visible_photo_version(ride)
     return {'version':version,'jpeg':ride['vehicle_photo']['jpeg'] if version else ''}
@@ -771,17 +776,21 @@ class Pickup:
                 ride=self.rides.get(rid)
                 if not ride: return 404, notfound,None
                 if self.now()>=ride['expires']: return 409, {'error':'行程已到期'},None
-                if method=='GET': return 200, vehicle_photo_payload(ride),None
-                if set(data)=={'jpeg','plate'} and photo and data['plate']==ride.get('vehicle',{}).get('plate') and data['plate']:
+                if method=='GET':
+                    return 200, dict(vehicle_photo_payload(ride),photo_auto=can_auto_photo(ride)),None
+                auto=set(data)=={'jpeg','plate','mode'} and data.get('mode')=='fill'
+                if auto and not can_auto_photo(ride):
+                    return 200, dict(vehicle_photo_payload(ride),photo_auto=False),None
+                if (set(data)=={'jpeg','plate'} or auto) and photo and data['plate']==ride.get('vehicle',{}).get('plate') and data['plate']:
                     snapshot={'jpeg':photo,'plate':data['plate'],'version':secrets.token_urlsafe(12)}
                 elif data=={'jpeg':None}:
                     snapshot=None
                 else:
                     return 409, {'error':'照片車牌與這筆行程不同，請先更新車輛。'},None
-                candidate=dict(ride,vehicle_photo=snapshot)
+                candidate=dict(ride,vehicle_photo=snapshot,vehicle_photo_opt_out=snapshot is None)
                 self.save_ride(rid,candidate)
-                ride['vehicle_photo']=snapshot
-                return 200, vehicle_photo_payload(ride),None
+                ride.update(candidate)
+                return 200, dict(vehicle_photo_payload(ride),photo_auto=can_auto_photo(ride)),None
         if path == '/api/driver/rides' and method == 'GET':
             with self.lock:
                 self.cleanup(now)
@@ -789,6 +798,7 @@ class Pickup:
                            dispatch_time=r['dispatch_time'],link_expired=now>=r['expires'],
                            flight_day=r.get('flight_day',''),
                            photo_version=visible_photo_version(r) if now<r['expires'] else '',
+                           photo_auto=now<r['expires'] and can_auto_photo(r),
                            opened_at=r.get('opened_at','') if now<r['expires'] else '',
                            passenger_stage=(r.get('progress') or {}).get('stage',''),
                            meeting_number=(r.get('meeting') or {}).get('number') if r['kind']=='arrival' else None)
@@ -874,7 +884,7 @@ class Pickup:
                 self.rides[ident]=ride
                 self.by_hash[hashed] = ident
                 return 201, {'id':ident,'day':date,'flight':f,'kind':kind,'passenger':passenger,
-                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':details,'photo_version':visible_photo_version(ride)},None
+                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':details,'photo_version':visible_photo_version(ride),'photo_auto':can_auto_photo(ride)},None
         dm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/details',path)
         if dm:
             ident=dm.group(1)
@@ -931,13 +941,13 @@ class Pickup:
                     for k in ('plate','phone'):
                         if saved.get(k):vehicle[k]=saved[k]
                     if vehicle==saved:
-                        return 200, {'vehicle':vehicle,'photo_version':visible_photo_version(ride)},None
+                        return 200, {'vehicle':vehicle,'photo_version':visible_photo_version(ride),'photo_auto':can_auto_photo(ride)},None
                 candidate=dict(ride,vehicle=vehicle)
                 if vehicle.get('plate')!=saved.get('plate'):
                     candidate['vehicle_photo']=None
                 self.save_ride(ident,candidate)
                 ride.update(candidate)
-                return 200, {'vehicle':ride['vehicle'],'photo_version':visible_photo_version(ride)},None
+                return 200, {'vehicle':ride['vehicle'],'photo_version':visible_photo_version(ride),'photo_auto':can_auto_photo(ride)},None
         lm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/link',path)
         if lm and method == 'GET':
             ident=lm.group(1)
@@ -947,7 +957,7 @@ class Pickup:
                 if not ride:return 404, notfound, None
                 if now>=ride['expires']:return 409, {'error':'乘客連結已到期'},None
                 return 200, {'passenger':self.invite_token(ident,ride['invite_version']),
-                             'vehicle':ride.get('vehicle',{}),'photo_version':visible_photo_version(ride)}, None
+                             'vehicle':ride.get('vehicle',{}),'photo_version':visible_photo_version(ride),'photo_auto':can_auto_photo(ride)}, None
         cm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/chat',path)
         if cm:
             with self.lock:

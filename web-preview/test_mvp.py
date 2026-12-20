@@ -96,16 +96,37 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.req(route,k,cookie=mine)[1],before)
         after=self.req(driver_url,KEY,{'plate':'TEST-001','jpeg':sample('red')})[1]
         self.assertNotEqual(after['version'],before['version'])
-        self.assertEqual(self.req(route,k,cookie=mine)[1],after)
+        self.assertEqual(self.req(route,k,cookie=mine)[1],{k:after[k] for k in ('version','jpeg')})
         self.assertEqual(self.req(route,other['passenger'],cookie=other_viewer)[1],{'version':'','jpeg':''})
         updated=self.driver(ride,'vehicle',{'plate':'TEST-002','phone':'0900000000'})[1]
         self.assertEqual(updated['photo_version'],'')
         self.assertEqual(self.req(route,k,cookie=mine)[1],{'version':'','jpeg':''})
         self.assertEqual(self.req(driver_url,KEY,{'plate':'TEST-002','jpeg':sample('gray')})[0],200)
-        self.assertEqual(self.req(driver_url,KEY,{'jpeg':None})[1],{'version':'','jpeg':''})
+        self.assertEqual(self.req(driver_url,KEY,{'jpeg':None})[1],{'version':'','jpeg':'','photo_auto':False})
         self.assertEqual(self.req(driver_url,KEY,{'plate':'TEST-002','jpeg':sample('gray')})[0],200)
         self.assertEqual(self.driver(ride,'end')[0],200)
         self.assertEqual(self.req(route,k,cookie=mine)[0],404)
+
+    def test_home_photo_fill_is_same_plate_non_overwriting_and_respects_removal(self):
+        import base64, io
+        from PIL import Image
+        def jpg(color):
+            file=io.BytesIO();Image.new('RGB',(32,24),color).save(file,format='JPEG')
+            return base64.b64encode(file.getvalue()).decode()
+        _,ride,_=self.req('/api/driver/rides',KEY,{'day':TODAY,'flight':'BR765','plate':'V-1'})
+        root='/api/driver/rides/'+ride['id']+'/'
+        photo_url=root+'vehicle-photo'
+        self.assertTrue(self.req(root+'link',KEY)[1]['photo_auto'])
+        image=jpg('black')
+        self.assertEqual(self.req(photo_url,KEY,{'jpeg':image,'plate':'V-2','mode':'fill'})[0],409)
+        first=self.req(photo_url,KEY,{'jpeg':image,'plate':'V-1','mode':'fill'})[1]
+        self.assertTrue(first['version'])
+        self.assertFalse(first['photo_auto'])
+        self.assertEqual(self.req(photo_url,KEY,{'jpeg':jpg('white'),'plate':'V-1','mode':'fill'})[1],first)
+        self.assertEqual(self.req(photo_url,KEY,{'jpeg':None})[0],200)
+        self.assertFalse(self.req(root+'link',KEY)[1]['photo_auto'])
+        self.assertEqual(self.req(photo_url,KEY,{'jpeg':jpg('white'),'plate':'V-1','mode':'fill'})[1]['version'],'')
+        self.assertEqual(self.req(root+'link',KEY)[1]['passenger'],ride['passenger'])
 
     def test_vehicle_photo_persists_with_ride_but_not_past_passenger_access(self):
         import base64, io, tempfile

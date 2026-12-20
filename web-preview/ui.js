@@ -1126,39 +1126,19 @@ if (document.body.dataset.role === 'passenger') {
     }catch{shown('home-photo-status','無法移除，請再試一次。');}
     paintHomePhoto();
   };
-  function paintTripPhoto(r){
-    if(current!==r)return;
-    const enabled=!isLocal(r)&&!r.link_expired&&renewingId!==r.id;
-    const version=enabled?r.photo_version:'';
-    const canApply=enabled&&Boolean(photoForPlate(r.vehicle?.plate));
-    $('apply-home-photo').hidden=!canApply;
-    $('remove-trip-photo').hidden=!version;
-    $('trip-photo-controls').hidden=!(canApply||version);
-    $('apply-home-photo').disabled=$('remove-trip-photo').disabled=Boolean(r.photoSaving);
-    paintCarPhoto('trip-photo',version&&r.photoImage?.version===version?r.photoImage.jpeg:'');
-    if(!version||r.photoImage?.version===version||r.photoLoading===version)return;
-    r.photoLoading=version;
-    api('/api/driver/rides/'+r.id+'/vehicle-photo',null).then(photo=>{
-      if(current===r&&r.photo_version===version&&photo.version===version){
-        r.photoImage=photo;paintCarPhoto('trip-photo',photo.jpeg);
-      }
-    }).catch(()=>{}).finally(()=>{if(r.photoLoading===version)r.photoLoading='';});
-  }
-  async function changeTripPhoto(remove=false){
-    const r=current;
-    if(!r||isLocal(r)||r.link_expired||renewingId===r.id||r.photoSaving)return;
+  async function paintTripPhoto(r){
+    if(current!==r||$('manage').hidden||isLocal(r)||r.link_expired||renewingId===r.id||
+      r.photo_version||r.photo_auto!==true||r.photoSaving||r.photoAutoAttempt===homePhoto)return;
     const plate=r.vehicle?.plate, jpeg=photoForPlate(plate);
-    if(remove?!r.photo_version:!jpeg)return;
-    r.photoSaving=true;paintTripPhoto(r);shown('trip-photo-status','');
+    if(!jpeg)return;
+    r.photoAutoAttempt=homePhoto;r.photoSaving=true;
     try{
-      const photo=await command('vehicle-photo',remove?{jpeg:null}:{plate,jpeg},r.id);
-      r.photo_version=photo.version;r.photoImage=photo;
-      if(current===r)shown('trip-photo-status',remove?'已移除這單車照。':'已更新這單車照。');
-    }catch(e){if(current===r)shown('trip-photo-status',e.message||'車照未變更，請再試。');}
-    finally{r.photoSaving=false;paintTripPhoto(r);}
+      const photo=await command('vehicle-photo',{plate,jpeg,mode:'fill'},r.id);
+      r.photo_version=photo.version;r.photo_auto=photo.photo_auto===true;
+      if(current===r)shown('trip-photo-status','');
+    }catch(e){if(current===r)shown('trip-photo-status','這單的車照未帶入，請返回行程列表後重新開啟。');}
+    finally{r.photoSaving=false;}
   }
-  $('apply-home-photo').onclick=()=>changeTripPhoto();
-  $('remove-trip-photo').onclick=()=>changeTripPhoto(true);
   paintHomePhoto();
 
   let gpsTimer=null, gpsFreshTimer=null, driverGPSUpdated=0, gpsStarting=false, gpsStopping=false;
@@ -1365,7 +1345,7 @@ if (document.body.dataset.role === 'passenger') {
     try{
       const result=await command('vehicle',profile,r.id);
       if(current!==r)return;
-      linkRevision++;r.vehicle=result.vehicle;r.photo_version=result.photo_version||'';paintShare(r,token);smsStatus('已套用首頁車輛。');
+      linkRevision++;r.vehicle=result.vehicle;r.photo_version=result.photo_version||'';r.photo_auto=result.photo_auto===true;paintShare(r,token);smsStatus('已套用首頁車輛。');
       if(!token)recoverShare(r.id);
     }catch(err){if(current===r)smsStatus(err.message||'未確認更新，請重試。');}
     finally{button.disabled=false;}
@@ -1394,7 +1374,7 @@ if (document.body.dataset.role === 'passenger') {
     try{
       const result=await command('vehicle',{plate,phone,mode:'fill',...(description?{description}:{})},r.id);
       if(current===r&&linkRevision===revision&&renewingId!==r.id){
-        r.vehicle=result.vehicle;r.photo_version=result.photo_version||'';
+        r.vehicle=result.vehicle;r.photo_version=result.photo_version||'';r.photo_auto=result.photo_auto===true;
         paintShare(r,token);
       }
     }catch{
@@ -1407,7 +1387,7 @@ if (document.body.dataset.role === 'passenger') {
     try{
       const r=await api('/api/driver/rides/'+id+'/link',null);
       if(current?.id!==id||revision!==linkRevision||renewingId===id)return false;
-      token=r.passenger;current.vehicle=r.vehicle;current.photo_version=r.photo_version||'';paintShare(current,token);await fillMissingVehicle(current);return true;
+      token=r.passenger;current.vehicle=r.vehicle;if(!current.photoSaving){current.photo_version=r.photo_version||'';current.photo_auto=r.photo_auto===true;if(current.photo_auto)current.photoAutoAttempt=null;}paintShare(current,token);await fillMissingVehicle(current);return true;
     }catch(err){
       if(current?.id===id&&revision===linkRevision){
         if(err.status===409){stopWatch();show({...current,link_expired:true});}

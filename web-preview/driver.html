@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.47"><script type="module" src="/ui.js?v=0.13.47"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.48"><script type="module" src="/ui.js?v=0.13.48"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden><input type="text" name="username" value="driver" autocomplete="username" hidden><label for="secret">密碼</label><input id="secret" name="password" type="password" required autocomplete="current-password"><button id="sign-in" type="submit">登入</button></form>
@@ -52,7 +52,7 @@
 <label for="route-dropoff">下車地址</label><input id="route-dropoff" maxlength="120" autocomplete="off">
 <button type="submit" class="quiet">儲存</button></form></details>
 <details id="share-details"><summary>給乘客</summary><p id="share-hint" role="status" hidden></p>
-<button id="apply-home-vehicle" type="button" class="quiet" hidden>這單改用首頁車輛</button><div id="trip-photo-controls" class="photo-controls" hidden><img id="trip-photo" class="car-thumb" alt="這筆行程的車照" hidden><button id="apply-home-photo" type="button" class="quiet" hidden>套用首頁車照</button><button id="remove-trip-photo" type="button" class="quiet" hidden>移除這單車照</button></div><p id="trip-photo-status" role="status" hidden></p>
+<button id="apply-home-vehicle" type="button" class="quiet" hidden>這單改用首頁車輛</button><p id="trip-photo-status" role="status" hidden></p>
 <form id="recipient-form"><label for="recipient">收件號碼</label><div class="recipient-row"><input id="recipient" type="tel" maxlength="28" autocomplete="off"><button class="quiet" type="submit">儲存</button></div></form>
 <form id="approach-form" hidden><label for="approach-minutes">前往會面點（分鐘，選填）</label>
 <div class="recipient-row"><input id="approach-minutes" inputmode="numeric" maxlength="3" placeholder="例如 15" autocomplete="off"><button class="quiet" id="approach-save" type="submit">儲存</button></div><p id="approach-check" role="status" hidden></p></form>
