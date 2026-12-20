@@ -146,6 +146,36 @@ class HTTP(unittest.TestCase):
             self.clock+=dt.timedelta(days=1)
             self.assertEqual(self.req(route,key,cookie=cookie)[0],404)
 
+    def test_both_last_locations_remain_independent_until_revoke_stop_or_end(self):
+        ride=self.book()
+        key=ride['passenger']; cookie=self.claim(ride)
+        passenger_state='/api/passenger/state'
+        driver_state='/api/driver/rides/'+ride['id']+'/passenger-point'
+        pos={'lat':25.01,'lon':121,'accuracy':12,'map_allowed':True,'navigation_allowed':True}
+        self.assertEqual(self.req('/api/passenger/point',key,pos,cookie)[0],200)
+        st=self.driver(ride,'start',{'map_allowed':True})[1]['stream']
+        self.assertEqual(self.driver(ride,'point',{'lat':25.02,'lon':121,'accuracy':12,'stream':st})[0],200)
+        self.clock+=dt.timedelta(seconds=121)
+        ps=self.req(passenger_state,key,cookie=cookie)[1];ds=self.req(driver_state,KEY)[1]
+        self.assertIsNone(ps['location'])
+        self.assertEqual(ps['last_location']['lat'],25.02)
+        self.assertTrue(ps['passenger_shared'])
+        self.assertIsNone(ds['point'])
+        self.assertEqual(ds['last_point']['lat'],25.01)
+        self.assertFalse(ds['last_point']['navigation_allowed'])
+        self.driver(ride,'start',{'map_allowed':True})
+        self.assertEqual(self.req(passenger_state,key,cookie=cookie)[1]['last_location']['lat'],25.02)
+        self.assertEqual(self.req(driver_state,KEY)[1]['last_point']['lat'],25.01)
+        self.driver(ride,'pause')
+        self.assertIsNone(self.req(passenger_state,key,cookie=cookie)[1]['last_location'])
+        self.assertEqual(self.req(driver_state,KEY)[1]['last_point']['lat'],25.01)
+        self.req('/api/passenger/point',key,{'clear':True},cookie)
+        self.assertIsNone(self.req(driver_state,KEY)[1]['last_point'])
+        self.assertFalse(self.req(passenger_state,key,cookie=cookie)[1]['passenger_shared'])
+        self.driver(ride,'end')
+        self.assertEqual(self.req(passenger_state,key,cookie=cookie)[0],404)
+        self.assertEqual(self.req(driver_state,KEY)[0],404)
+
     def test_location_notice_receipt_survives_refresh_and_gps_heartbeats(self):
         ride=self.book(); key=ride['passenger']; cookie=self.claim(ride)
         state='/api/passenger/state'
@@ -553,8 +583,8 @@ class HTTP(unittest.TestCase):
         self.assertNotIn('seen_at',point)
         self.clock+=dt.timedelta(seconds=120)
         data=self.req(status,key,cookie=cookie)[1]
-        self.assertFalse(data['passenger_shared'])
-        self.assertEqual(data['latest_report']['location_state'],'expired')
+        self.assertTrue(data['passenger_shared'])
+        self.assertEqual(data['latest_report']['location_state'],'shared')
         self.assertNotIn('lat',data['latest_report'])
 
     def test_map_presence_requires_open_ride_and_fresh_passenger_heartbeat(self):

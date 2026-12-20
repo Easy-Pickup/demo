@@ -376,9 +376,9 @@ def record_receipt(ride, data, reader, now):
     if reader=='passenger':
         anchor=ride.get('location_notice')
         allowed={'location':ride.get('location_versions',[])+([anchor['at'].isoformat()] if anchor else [])
-                 if ride.get('active') and ride.get('map_allowed') and ride.get('latest') else []}
+                 if ride.get('active') and ride.get('map_allowed') and (ride.get('latest') or ride.get('last_location')) else []}
     else:
-        point=ride.get('passenger_point')
+        point=ride.get('passenger_point') or ride.get('passenger_last_point')
         allowed={k:[(ride.get(k) or {}).get('updated')] for k in ('meeting','progress')}
         allowed['location']=[point['received'].isoformat()] if point else []
     receipts = ride.setdefault(reader+'_seen',{})
@@ -406,7 +406,7 @@ def passenger_report(ride):
         reports.append({'kind':'meeting','version':meeting['updated'],'number':meeting['number']})
     if point:
         reports.append({'kind':'location','version':point['version'],
-                        'location_state':point['state'] if ride.get('passenger_point') or point['state']=='cleared' else 'expired'})
+                        'location_state':point['state'] if ride.get('passenger_point') or ride.get('passenger_last_point') or point['state']=='cleared' else 'expired'})
     if not reports:return None
     priority={'progress':0,'meeting':1,'location':2}
     current=max(reports,key=lambda row:(dt.datetime.fromisoformat(row['version']),priority[row['kind']]))
@@ -559,9 +559,11 @@ class Pickup:
             if now >= ride['expires']:
                 # Expired links and location are not itinerary deletions.
                 self.by_hash.pop(ride['hash'],None)
-                ride.update(active=False,latest=None,stream=None,passenger_point=None)
+                ride.update(active=False,latest=None,last_location=None,stream=None,passenger_point=None,passenger_last_point=None)
                 ride.pop('meeting',None)
                 ride.pop('progress',None)
+                ride.pop('location_notice',None)
+                ride.pop('location_versions',None)
                 ride.pop('chat',None)
                 continue
             if ride['latest'] and (now - ride['latest']['received']).total_seconds() >= 45:
@@ -692,7 +694,7 @@ class Pickup:
                     if status != 200:
                         return status, {'error':'定位資料格式錯誤'}, None
                     if data.get('clear') is True:
-                        ride['passenger_point'] = None
+                        ride.update(passenger_point=None,passenger_last_point=None)
                         ride['passenger_position_event']={'version':now.isoformat(),'state':'cleared'}
                         return 200, {'saved':False,'latest_report':passenger_report(ride)}, None
                     lat,lon,acc=(data.get(k) for k in ('lat','lon','accuracy'))
@@ -701,6 +703,7 @@ class Pickup:
                     ride['passenger_point'] = dict(lat=round(lat,5),lon=round(lon,5),accuracy=round(acc),received=now,
                                                   map_allowed=data.get('map_allowed') is True,
                                                   navigation_allowed=data.get('map_allowed') is True and data.get('navigation_allowed') is True)
+                    ride['passenger_last_point']=ride['passenger_point']
                     ride['passenger_position_event']={'version':now.isoformat(),'state':'shared'}
                     return 200, {'saved':True,'latest_report':passenger_report(ride)}, None
                 flight_day = ride['flight'], ride['day']
@@ -713,20 +716,23 @@ class Pickup:
                 ride = self.rides.get(self.by_hash.get(hashed))
                 if not ride or ride['day'] != now.date().isoformat():
                     return 404, notfound, None
-                loc = ride['latest']
+                fresh=ride['latest']
+                loc=fresh or (ride.get('last_location') if ride.get('map_allowed') else None)
                 point = None if not loc or not ride['active'] else {
                     'lat':loc['lat'], 'lon':loc['lon'], 'accuracy':loc['accuracy'],
                     'received':loc['received'].isoformat(),
                     'notice_version':ride['location_notice']['at'].isoformat() if ride.get('location_notice') else loc['received'].isoformat(),
-                    'ttl_ms':max(0, int((45-(now-loc['received']).total_seconds())*1000))}
+                    'ttl_ms':max(0, int((45-(now-loc['received']).total_seconds())*1000)) if fresh else 0}
+                passenger_location=ride.get('passenger_point') or ride.get('passenger_last_point')
                 return 200, {'day':ride['day'], 'flight':ride['flight'], 'kind':ride['kind'],
-                             'sharing':ride['active'], 'location':point, 'chat_unread':chat_unread(ride,'passenger'),
+                             'sharing':ride['active'], 'location':point if fresh else None,
+                             'last_location':point if not fresh else None,'chat_unread':chat_unread(ride,'passenger'),
                              'map_allowed':bool(point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
                              'photo_version':visible_photo_version(ride), 'passenger_seen':ride.get('passenger_seen',{}),
                              'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}), 'driver_last_seen':ride.get('driver_last_seen'), 'latest_report':passenger_report(ride),
-                             'passenger_version':ride['passenger_point']['received'].isoformat() if ride.get('passenger_point') else '',
-                             'passenger_shared':bool(ride.get('passenger_point')), 'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
+                             'passenger_version':passenger_location['received'].isoformat() if passenger_location else '',
+                             'passenger_shared':bool(passenger_location), 'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
 
         if not path.startswith('/api/driver/') or method not in ('GET','POST'):
             return 404, notfound, None
@@ -978,12 +984,14 @@ class Pickup:
                 if not ride:
                     return 404, notfound, None
                 point=ride.get('passenger_point')
+                last=ride.get('passenger_last_point') if not point else None
                 presence=ride.get('passenger_presence')
                 online=bool(now<ride['expires'] and presence and 0<=(now-presence['at']).total_seconds()<30)
-                map_viewing=bool(online and presence['map_viewing'] and ride.get('active') and ride.get('map_allowed') and ride.get('latest'))
+                map_viewing=bool(online and presence['map_viewing'] and ride.get('active') and ride.get('map_allowed') and (ride.get('latest') or ride.get('last_location')))
                 return 200, {'page_online':online,'map_viewing':map_viewing,'chat_open':ride['day']==now.date().isoformat() and now<ride['expires'],
                              'chat_unread':chat_unread(ride,'driver'),'point':dict(point,received=point['received'].isoformat(),
-                                     ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
+                                     ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,
+                             'last_point':dict(last,received=last['received'].isoformat(),ttl_ms=0,navigation_allowed=False) if last else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
                              'opened_at':ride.get('opened_at',''), 'passenger_seen':ride.get('passenger_seen',{}), 'driver_seen':ride.get('driver_seen',{})}, None
         fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/(flight|flight-day)',path)
         if fm and (fm.group(2),method) in (('flight','GET'),('flight-day','POST')):
@@ -1025,7 +1033,7 @@ class Pickup:
                 ride.update(candidate)
                 for field in ('meeting','progress','driver_seen','driver_last_seen','driver_seen_time','passenger_seen','passenger_presence','passenger_position_event','location_versions','location_notice','chat'):
                     ride.pop(field,None)
-                ride.update(passenger_point=None,active=False,latest=None,stream=None)
+                ride.update(passenger_point=None,passenger_last_point=None,active=False,latest=None,last_location=None,stream=None)
                 self.by_hash[new_hash]=ident
                 return 200, {'passenger':passenger,'vehicle':ride.get('vehicle',{})}, None
             if command == 'end':
@@ -1034,7 +1042,7 @@ class Pickup:
                 del self.rides[ident]
                 return 200, {'sharing':False},None
             if command == 'pause':
-                ride.update(active=False,latest=None,stream=None)
+                ride.update(active=False,latest=None,last_location=None,stream=None)
                 return 200, {'sharing':False},None
             if ride['day'] != now.date().isoformat():
                 return 409, {'error':'到行程當天才能分享位置'},None
@@ -1043,6 +1051,7 @@ class Pickup:
                     return 409, {'error':'請先暫停另一單的位置分享'},None
                 ride['active'],ride['latest'] = True,None
                 ride['map_allowed'] = data.get('map_allowed') is True
+                if not ride['map_allowed']:ride['last_location']=None
                 ride['location_versions'] = []
                 ride['stream'] = secrets.token_urlsafe(16)
                 return 200, {'sharing':True,'stream':ride['stream']},None
@@ -1054,6 +1063,7 @@ class Pickup:
                 return 400, {'error':'定位資料無效或精度不足'},None
             # Only the last location; no route history or personal data is persisted.
             ride['latest'] = dict(lat=round(lat,5),lon=round(lon,5),accuracy=round(acc),received=now)
+            if ride.get('map_allowed'):ride['last_location']=ride['latest']
             if ride.get('map_allowed'):
                 anchor=ride.get('location_notice')
                 if anchor is None or (
