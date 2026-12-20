@@ -94,6 +94,15 @@ function cleanVehicleDescription(value) {
   const raw=String(value||'').trim();
   return raw.length<=40&&!/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(raw)?raw:null;
 }
+function carColorAndModel(description){
+  const zh='(?:深|淺|霧面|珍珠|金屬)?(?:黑|白|灰|銀|紅|藍|綠|黃|橘|橙|棕|咖啡|米|香檳|金|紫)色';
+  const en='(?:(?:dark|light|metallic|pearl) )?(?:black|white|gray|grey|silver|red|blue|green|yellow|orange|brown|beige|gold|purple)';
+  const prefix=description.match(new RegExp('^('+zh+'|'+en+'(?= |$))','i'));
+  const suffix=prefix?null:description.match(new RegExp(' (?:('+zh+'|'+en+'))$','i'));
+  const color=prefix?.[1]||suffix?.[1]||'';
+  const model=prefix?description.slice(prefix[0].length).trim():suffix?description.slice(0,suffix.index).trim():description;
+  return {color,model};
+}
 function approachMinutes(value) {
   const text=String(value??'').normalize('NFKC').trim();
   if(!text)return '';
@@ -488,14 +497,17 @@ if (document.body.dataset.role === 'passenger') {
   }
   function paintCarIdentity(){
     const photo=passengerPhotoReady&&Boolean(carPlate);
-    const rightModel=!photo&&carModel;
-    const rightPlate=!photo&&!rightModel?carPlate:'';
+    const {color,model}=photo?carColorAndModel(carModel):{color:'',model:carModel};
+    const rightPlate=!photo&&!model?carPlate:'';
     const leftPlate=rightPlate?'':carPlate;
+    $('driver-card-row').classList.toggle('has-car-details',photo&&Boolean(color||model));
+    $('driver-card-photo').hidden=!photo;
     $('passenger-car-photo').hidden=!photo;
-    shown('driver-car-model',rightModel||'');
+    shown('driver-car-color',color);
+    shown('driver-car-model',model);
     shown('driver-plate-right',rightPlate);
     shown('driver-plate',leftPlate);
-    $('driver-card-side').hidden=!(photo||rightModel||rightPlate);
+    $('driver-card-side').hidden=!(color||model||rightPlate);
     $('driver-title-default').hidden=Boolean(leftPlate);
     $('driver-title').classList.toggle('sr-only',Boolean(rightPlate));
   }
