@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.28"><script type="module" src="/ui.js?v=0.13.28"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.29"><script type="module" src="/ui.js?v=0.13.29"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden><input type="text" name="username" value="driver" autocomplete="username" hidden><label for="secret">密碼</label><input id="secret" name="password" type="password" required autocomplete="current-password"><button id="sign-in" type="submit">登入</button></form>
@@ -11,10 +11,12 @@
 <p id="storage-warning" hidden>尚未設定行程保存，伺服器重啟後會清空。</p><p id="trip-empty" hidden>沒有行程</p><div id="trip-tabs" class="trip-list"></div>
 </section>
 <details id="new-ride" class="card"><summary>新增行程</summary>
-<details id="dispatch-entry" class="entry-section"><summary>派單</summary>
-<label for="dispatch-text" class="sr-only">派單</label><textarea id="dispatch-text" rows="4" maxlength="6000" autocomplete="off" placeholder="貼上派單"></textarea>
-<button id="parse-dispatch" type="button">辨識</button><p id="dispatch-result" role="status" hidden></p><ul id="dispatch-options" hidden></ul>
-<button id="manual-dispatch" type="button" class="quiet">手動填寫</button></details>
+<div id="dispatch-entry">
+<label for="dispatch-text" class="sr-only">派單訊息</label><textarea id="dispatch-text" rows="4" maxlength="6000" autocomplete="off" placeholder="貼上派單訊息"></textarea>
+<div class="message-actions"><button id="parse-dispatch" type="button">辨識</button>
+<button id="manual-dispatch" type="button" class="quiet">手動填寫</button></div>
+<p id="dispatch-result" role="status" hidden></p><ul id="dispatch-options" hidden></ul>
+</div>
 <form id="book" class="entry-section" hidden>
 <label for="ride-kind">行程類型</label><select id="ride-kind"><option value="arrival">接機</option><option value="departure">送機</option></select>
 <label for="day" id="date-label">抵達日</label><input id="day" type="date" required>
