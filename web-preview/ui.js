@@ -128,7 +128,7 @@ function smsDraft(r,url) {
     const meetup='拿到行李或快出關時，請先和我說一聲。'+
       (minutes?'我到會面點約需 '+minutes+' 分鐘。':'')+'到接機區後，再告訴我您在幾號柱旁。';
     return [greeting,
-      contact,vehicleLine,meetup,url?'也可點開以下連結查看接機進度或回報會面位置。開啟連結不會分享位置。':'',url].filter(Boolean).join('\n');
+      contact,vehicleLine,meetup,url?'也可點開以下連結，查看接機進度或回報會面位置。':'',url].filter(Boolean).join('\n');
 }
 function normalizeRecipient(value) {
   const raw=String(value||'').normalize('NFKC').trim();
@@ -136,6 +136,14 @@ function normalizeRecipient(value) {
   const number=raw.replace(/[() .-]/g,'');
   if(/^\+8860[2-9]\d{7,8}$/.test(number))return '+886'+number.slice(5);
   return /^\+?[0-9]{8,15}$/.test(number)?number:'';
+}
+function paintContactLinks(group, call, sms, value){
+  const phone=normalizeRecipient(value);
+  $(group).hidden=!phone;
+  for(const [id,scheme] of [[call,'tel'],[sms,'sms']]){
+    if(phone)$(id).href=scheme+':'+phone;
+    else $(id).removeAttribute('href');
+  }
 }
 function dispatchPhones(raw) {
   const text=raw.normalize('NFKC');
@@ -313,18 +321,13 @@ if (document.body.dataset.role === 'passenger') {
   function paintDriverTitle(vehicle={}){
     const parts=[vehicle.plate,cleanVehicleDescription(vehicle.description)].filter(Boolean);
     hasVehicle=parts.length>0;
-    tell('driver-title',hasVehicle?['專車',...parts].join(' ').replace(/\s+/gu,' '):'接我的司機');
+    tell('driver-title',hasVehicle?parts.join(' ').replace(/\s+/gu,' '):'接我的司機');
   }
   function driverPanel(){
     $('driver-panel').hidden=$('driver-contact').hidden&&!hasVehicle&&$('map').hidden&&$('passenger-receipt').hidden;
   }
   function showContact(phone) {
-    const valid=typeof phone==='string' && /^\+?[0-9]{8,15}$/.test(phone);
-    $('driver-contact').hidden=!valid;
-    for (const [id, scheme] of [['call','tel'],['text-driver','sms']]) {
-      if(valid) $(id).href=scheme+':'+phone;
-      else $(id).removeAttribute('href');
-    }
+    paintContactLinks('driver-contact','call','text-driver',phone);
   }
   function hideMap() {
     $('mapframe').hidden=true;
@@ -412,22 +415,36 @@ if (document.body.dataset.role === 'passenger') {
     }
     flightTimer=setTimeout(updateFlight,30000);
   }
+  let riderShareBusy=false;
+  function paintRiderSharing(shared){
+    $('clear-point').hidden=!shared;
+    tell('send-point',shared?'更新位置':'分享一次位置給司機');
+    $('send-point').setAttribute('aria-label',shared?'更新一次分享給司機的位置':'分享一次位置給司機');
+    shown('rider-sharing-state',shared?'已分享一次':'');
+  }
+  function setRiderShareBusy(value){
+    riderShareBusy=value;$('send-point').disabled=value;$('clear-point').disabled=value;
+  }
   $('send-point').onclick=()=>{
+    if(riderShareBusy||$('rider').hidden)return;
     if(!navigator.geolocation){tell('rider-feedback','此瀏覽器無法定位。');return;}
-    $('send-point').disabled=true;tell('rider-feedback','定位中…');
-    const shareMap=$('rider-allow-map').checked;
+    setRiderShareBusy(true);tell('rider-feedback','定位中…');
     navigator.geolocation.getCurrentPosition(async({coords:c})=>{
       try{
-        const result=await api('/api/passenger/point',key,{lat:c.latitude,lon:c.longitude,accuracy:c.accuracy,map_allowed:shareMap,navigation_allowed:shareMap});
-        $('clear-point').hidden=false;tell('rider-feedback','');recordLocalReport(result);
+        if($('rider').hidden)return;
+        const result=await api('/api/passenger/point',key,{lat:c.latitude,lon:c.longitude,accuracy:c.accuracy,map_allowed:true,navigation_allowed:true});
+        paintRiderSharing(true);tell('rider-feedback','');recordLocalReport(result);
       }catch(e){tell('rider-feedback',e.message);}
-      finally{$('send-point').disabled=false;}
-    },()=>{$('send-point').disabled=false;tell('rider-feedback',isDeparture?'無法定位，請聯絡司機。':'無法定位，可改填柱號。');},
+      finally{setRiderShareBusy(false);}
+    },()=>{setRiderShareBusy(false);tell('rider-feedback',isDeparture?'無法定位，請聯絡司機。':'無法定位，可改填幾號柱。');},
     {enableHighAccuracy:true,maximumAge:0,timeout:15000});
   };
   $('clear-point').onclick=async()=>{
-    try{const result=await api('/api/passenger/point',key,{clear:true});$('clear-point').hidden=true;tell('rider-feedback','');recordLocalReport(result);}
+    if(riderShareBusy||$('clear-point').hidden)return;
+    setRiderShareBusy(true);
+    try{const result=await api('/api/passenger/point',key,{clear:true});paintRiderSharing(false);tell('rider-feedback','');recordLocalReport(result);}
     catch(e){tell('rider-feedback',e.message);}
+    finally{setRiderShareBusy(false);}
   };
   function passengerNotice(message=''){
     tell('position',message);$('position').hidden=!message;
@@ -452,7 +469,7 @@ if (document.body.dataset.role === 'passenger') {
       const v=d.vehicle||{};
       paintDriverTitle(v);
       showContact(v.phone);
-      $('clear-point').hidden=!d.passenger_shared;
+      if(!riderShareBusy&&requestedEpoch===reportEpoch)paintRiderSharing(d.passenger_shared);
       if(!$('meeting-send').disabled)showMeeting(d.meeting);
       if(!progressBusy&&(d.progress?.updated||null)!==savedProgress)paintProgress(d.progress);
       if(d.map_allowed && d.location?.ttl_ms>0 && osmUrl(d.location)){
@@ -511,6 +528,7 @@ if (document.body.dataset.role === 'passenger') {
   function paintRecipient(id) {
     const number=id?recipientOf(id):'';
     $('recipient').value=number;
+    paintContactLinks('ride-contact','call-rider','text-rider',number);
     syncSmsLink(id);
   }
   function syncSmsLink(id=current?.id){
@@ -882,8 +900,25 @@ if (document.body.dataset.role === 'passenger') {
   }
   let current=null, token='', watch=null, linkRevision=0, renewingId=null, session=0, pending=false, last=0, stream='', flightTimer=null;
   const command=(c,p={},id=current?.id)=>api('/api/driver/rides/'+id+'/'+c,null,p);
-  let gpsTimer=null;
-  const stopWatch=()=>{session++;clearTimeout(gpsTimer);gpsTimer=null;if(watch!==null) navigator.geolocation.clearWatch(watch);watch=null;stream='';};
+  let gpsTimer=null, gpsFreshTimer=null, driverGPSUpdated=0, gpsStarting=false, gpsStopping=false;
+  function paintDriverSharing(){
+    const enabled=current&&!isLocal(current)&&!current.link_expired;
+    const watching=watch!==null;
+    $('start').disabled=!enabled||gpsStarting||gpsStopping;
+    $('start').hidden=watching;
+    $('pause').disabled=!enabled||gpsStarting||gpsStopping;
+    $('pause').hidden=!enabled||!(watching||current?.active);
+    const label=!enabled?'':
+      watching?(document.hidden?'更新已暫停':driverGPSUpdated&&Date.now()-driverGPSUpdated<45000?'位置更新中':'等待位置更新'):
+      current?.active?'本頁未更新':'';
+    shown('driver-sharing-state',label);
+  }
+  const stopWatch=()=>{
+    session++;clearTimeout(gpsTimer);gpsTimer=null;clearTimeout(gpsFreshTimer);gpsFreshTimer=null;
+    driverGPSUpdated=0;gpsStarting=false;
+    if(watch!==null)navigator.geolocation.clearWatch(watch);
+    watch=null;stream='';
+  };
   const feedback=e=>tell('feedback',e.message||'操作失敗');
   function setTab(id){
     $('overview').hidden=id!==null;
@@ -894,6 +929,7 @@ if (document.body.dataset.role === 'passenger') {
   }
   $('overview-tab').onclick=()=>{setTab(null);refresh().catch(feedback);};
   function openRide(r){
+    if(gpsStarting||gpsStopping)return;
     if(current?.id===r.id&&Boolean(current.link_expired)!==Boolean(r.link_expired)){stopWatch();show(r);return;}
     if(current?.id===r.id){setTab(r.id);readDetails(current);if(!isLocal(r)&&!r.link_expired&&renewingId!==r.id)recoverShare(r.id);return;}
     if(watch!==null){tell('feedback','先暫停位置分享。');return;}
@@ -1024,7 +1060,6 @@ if (document.body.dataset.role === 'passenger') {
     $('flight-day-value').value=r.flight_day||r.day;
     $('link-expired').hidden=!r.link_expired;
     $('enable-link').hidden=!local||r.link_expired;
-    $('start').disabled=local||r.link_expired;$('pause').disabled=local||r.link_expired;
     clearTimeout(riderTimer);riderRevision++;resetRiderMap();paintRiderProgress(null);tell('meeting-driver','');tell('passenger-point','');if(!local&&!r.link_expired)riderPoint(r.id);
     tell('trip',[r.flight,departure?'送機':'接機',r.day.slice(5).replace('-','/')].join('　'));
     $('edit-pickup-time').open=false;tell('pickup-time-status','');paintPickupTime(r);
@@ -1032,8 +1067,8 @@ if (document.body.dataset.role === 'passenger') {
     try{note=note||sessionStorage.getItem(noteKey(r.id));}catch{}
     paintDispatchNote(note);
     paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind,r.flight_time);
-    clearTimeout(flightTimer);$('allow-map').checked=false;if(!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
-    shown('driver-sharing-state',r.active?'分享中，可重新開始':'');tell('gps','');
+    clearTimeout(flightTimer);if(!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
+    paintDriverSharing();tell('gps','');
     paintRiderPresence(r,{opened_at:r.opened_at});
     smsStatus();paintShare(r,token);
     if(!local&&!r.detailsReady)readDetails(r);
@@ -1119,7 +1154,7 @@ if (document.body.dataset.role === 'passenger') {
     }
   }
   $('renew-sms').onclick=async()=>{
-    if(!current||isLocal(current)||current.link_expired||renewingId!==null||$('apply-home-vehicle').disabled)return;
+    if(!current||isLocal(current)||current.link_expired||renewingId!==null||gpsStarting||gpsStopping||$('apply-home-vehicle').disabled)return;
     if(!confirm('舊連結會失效，位置分享會暫停，乘客需用新連結重新開啟。要更新嗎？'))return;
     const id=current.id;
     renewingId=id;linkRevision++;riderRevision++;clearTimeout(riderTimer);clearRiderNav();stopWatch();
@@ -1134,10 +1169,10 @@ if (document.body.dataset.role === 'passenger') {
       token=fresh.passenger;current.vehicle=fresh.vehicle;current.active=false;
       current.opened_at='';paintRiderPresence(current,{});
       resetRiderMap();$('arrival-progress').hidden=true;tripUpdates.delete(id);drawRiderUpdates(updateState());
-      shown('driver-sharing-state','');tell('gps','');
+      paintDriverSharing();tell('gps','');
       smsStatus('已更新。請複製簡訊，把新連結傳給乘客。');
     }catch{
-      if(current?.id===id){current.active=false;shown('driver-sharing-state','');tell('gps','位置更新已停止。');smsStatus('未確認更新，正在重新讀取連結。');}
+      if(current?.id===id){current.active=false;paintDriverSharing();tell('gps','位置更新已停止。');smsStatus('未確認更新，正在重新讀取連結。');}
     }finally{
       renewingId=null;
       if(current?.id===id){
@@ -1302,31 +1337,28 @@ if (document.body.dataset.role === 'passenger') {
   }
   $('sms').onclick=()=>{if(!$('sms').disabled) return copyField('message');};
   $('start').onclick=async()=>{
-    if(!current||isLocal(current)||current.link_expired||renewingId===current.id)return;
+    if(!current||isLocal(current)||current.link_expired||renewingId===current.id||gpsStarting||gpsStopping||watch!==null||document.hidden)return;
     if(!window.isSecureContext||!navigator.geolocation){tell('gps','此頁無法定位，請看使用說明。');return;}
-    stopWatch();
     const id=current.id, seq=session;
+    gpsStarting=true;paintDriverSharing();
     try{
-      const result=await command('start',{map_allowed:$('allow-map').checked},id);
+      const result=await command('start',{map_allowed:true},id);
       if(seq!==session||current?.id!==id)return;
       stream=result.stream;current.active=true;last=0;pending=false;
-      shown('driver-sharing-state','');tell('gps','');
+      tell('gps','');
       const pushPosition=async(p)=>{
         if(seq!==session||document.hidden||Date.now()-last<8000||pending)return;
         pending=true;last=Date.now();
         try{
           const {latitude,longitude,accuracy}=p.coords;
           await command('point',{lat:latitude,lon:longitude,accuracy,stream},id);
-          if(seq===session){shown('driver-sharing-state','分享中，可重新開始');tell('gps','');}
+          if(seq===session&&!document.hidden){
+            driverGPSUpdated=Date.now();clearTimeout(gpsFreshTimer);
+            gpsFreshTimer=setTimeout(paintDriverSharing,45000);paintDriverSharing();tell('gps','');
+          }
         }catch(err){if(seq===session)tell('gps',err.message);}
         finally{if(seq===session)pending=false;}
       };
-      watch=navigator.geolocation.watchPosition(pushPosition,async()=>{
-        if(seq!==session)return;
-        stopWatch();
-        try{await command('pause',{},id);current.active=false;}catch{}
-        shown('driver-sharing-state','');tell('gps','定位失敗，請確認權限。');
-      },{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
       const resample=()=>{
         if(seq!==session||watch===null)return;
         if(!document.hidden&&Date.now()-last>=20000)
@@ -1334,19 +1366,32 @@ if (document.body.dataset.role === 'passenger') {
             {enableHighAccuracy:true,maximumAge:10000,timeout:10000});
         gpsTimer=setTimeout(resample,20000);
       };
+      watch=navigator.geolocation.watchPosition(pushPosition,async()=>{
+        if(seq!==session)return;
+        gpsStopping=true;stopWatch();paintDriverSharing();
+        try{await command('pause',{},id);if(current?.id===id)current.active=false;}catch{}
+        finally{gpsStopping=false;paintDriverSharing();}
+        if(current?.id===id)tell('gps','定位失敗，請確認權限。');
+      },{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
       gpsTimer=setTimeout(resample,20000);
-    }catch(e){feedback(e);}
+    }catch(e){if(seq===session)tell('gps',e.message);}
+    finally{if(seq===session){gpsStarting=false;paintDriverSharing();}}
   };
+  document.addEventListener?.('visibilitychange',()=>{
+    if(watch===null)return;
+    driverGPSUpdated=0;clearTimeout(gpsFreshTimer);paintDriverSharing();
+  });
   for(const action of ['pause','end']) $(''+action).onclick=async()=>{
-    if(!current||renewingId===current.id)return;
+    if(!current||renewingId===current.id||gpsStarting||gpsStopping)return;
     const local=isLocal(current);
     if(action==='end'&&!confirm(local?'結束這筆送機？':'結束後連結失效。要結束嗎？'))return;
-    stopWatch();
+    gpsStopping=true;stopWatch();paintDriverSharing();
     try{
       if(local){if(action!=='end')return;departures.delete(current.id);persistDepartures();}else await command(action);current.active=false;
-      shown('driver-sharing-state','');tell('gps',action==='end'?'':'已暫停');
+      paintDriverSharing();tell('gps','');
       if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('',false);dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';tell('feedback','');}
       await refresh();
-    }catch(e){shown('driver-sharing-state','');tell('gps','未確認停止，請連線重試。');}
+    }catch(e){tell('gps','未確認停止，請連線重試。');}
+    finally{gpsStopping=false;paintDriverSharing();}
   };
 }

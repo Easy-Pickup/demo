@@ -681,16 +681,17 @@ class HTTP(unittest.TestCase):
             self.assertIn(f'href="/help#{section}" target="_blank" rel="noopener noreferrer">使用說明</a>'.encode(), self.req(path)[1])
 
     def test_short_map_labels_and_help(self):
-        for page, option, label in (('/', 'allow-map', '讓乘客知道我在哪'), ('/p', 'rider-allow-map', '讓司機知道我在哪')):
+        for page, option, label in (('/', 'allow-map', '開始分享給乘客'), ('/p', 'rider-allow-map', '分享一次位置給司機')):
             body=self.req(page)[1].decode()
             self.assertIn(label, body)
-            self.assertIn('id="'+option+'"', body)
+            self.assertNotIn('id="'+option+'"', body)
+            self.assertIn('位置會提供給地圖服務。', body)
             self.assertNotIn('OpenStreetMap', body)
         self.assertIn(b'OpenStreetMap', self.req('/help')[1])
 
     def test_passenger_location_copy_and_help(self):
         body=self.req('/p')[1].decode()
-        self.assertIn('id="send-point">分享一次位置</button>', body)
+        self.assertIn('id="send-point" aria-describedby="rider-map-note">分享一次位置給司機</button>', body)
         self.assertNotIn('分享目前在機場的位置', body)
         self.assertIn('分享一次位置', self.req('/help')[1].decode())
 

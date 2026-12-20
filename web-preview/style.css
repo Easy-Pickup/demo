@@ -17,8 +17,6 @@ dl{display:grid;grid-template-columns:6rem minmax(0,1fr);row-gap:5px;margin:0 0 
 
 .flight-card{background:#eef7f6;padding:12px 14px;border-radius:12px;margin-bottom:12px}
 .flight-card h3{margin:0}
-.map-consent{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:12px 0}
-.map-consent input{width:auto;flex:none;margin-top:.35em}
 #mapframe,#rider-frame{width:100%;height:clamp(220px,55vw,360px);border:1px solid #b9c9cd;border-radius:12px;margin-top:6px}
 
 .trip-tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px}
@@ -52,12 +50,12 @@ h1{margin:5px 0 0;font-size:clamp(1.55rem,6vw,2.1rem)}
 #meeting-form label{margin-top:0}
 #meeting-form input{margin-bottom:8px}
 #vehicle{margin-bottom:3px;font-weight:700}
-.contact-actions{display:flex;flex-wrap:wrap;column-gap:16px}
-.contact-actions a{display:inline-flex;align-items:center;min-height:44px;text-underline-offset:3px}
+.contact-actions{display:flex;flex-wrap:wrap;gap:8px}
+.contact-icon{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:#24534c;background:#e5efed;border-radius:12px;text-decoration:none}
+.contact-icon svg{width:21px;height:21px}
+.ride-contact{margin:8px 0 12px}
 #position,#pointnote,#progress-readback,#meeting-readback,#rider-feedback{font-size:.9rem;margin:.35rem 0 .6rem}
 [role=status]:empty{display:none}
-.map-consent{align-items:center;font-size:.9rem;min-height:44px}
-.map-consent input{min-height:0;margin:0}
 #pointnote{color:#3a5655}
 .end-trip{margin-top:10px}
 .page-footer{text-align:center;font-size:.88rem;color:#476460;margin-top:15px}
@@ -150,3 +148,5 @@ body[data-role=driver] main{padding-top:10px}
 #flight-day-value{min-width:0;max-width:100%;-webkit-min-logical-width:0}
 
 #feedback:empty{display:none}
+
+.location-note{font-size:.875rem;color:#42645d;margin:.5rem 0}
