@@ -544,10 +544,14 @@ class Pickup:
                 if not valid_ticket:
                     return 401, {'error':'請先按「查看行程」'},None
                 if path == '/api/passenger/opened':
+                    status,data=self.body(env)
+                    if status!=200 or ('map_viewing' in data and type(data['map_viewing']) is not bool):
+                        return 400, {'error':'頁面狀態格式錯誤'}, None
                     if not ride.get('opened_at'):
                         candidate=dict(ride,opened_at=now.isoformat())
                         self.save_ride(self.by_hash[hashed],candidate)
                         ride.update(candidate)
+                    ride['passenger_presence']={'at':now,'map_viewing':data.get('map_viewing') is True}
                     return 200, {'opened_at':ride['opened_at']}, None
                 if path == '/api/passenger/seen':
                     status,data=self.body(env)
@@ -812,7 +816,10 @@ class Pickup:
                 if not ride:
                     return 404, notfound, None
                 point=ride.get('passenger_point')
-                return 200, {'point':dict(point,received=point['received'].isoformat(),
+                presence=ride.get('passenger_presence')
+                online=bool(now<ride['expires'] and presence and 0<=(now-presence['at']).total_seconds()<30)
+                map_viewing=bool(online and presence['map_viewing'] and ride.get('active') and ride.get('map_allowed') and ride.get('latest'))
+                return 200, {'page_online':online,'map_viewing':map_viewing,'point':dict(point,received=point['received'].isoformat(),
                                      ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
                              'opened_at':ride.get('opened_at',''), 'passenger_seen':ride.get('passenger_seen',{})}, None
         fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/(flight|flight-day)',path)
@@ -853,7 +860,7 @@ class Pickup:
                 self.save_ride(ident,candidate)
                 self.by_hash.pop(ride['hash'],None)
                 ride.update(candidate)
-                for field in ('meeting','progress','driver_seen','driver_last_seen','driver_seen_time','passenger_seen','passenger_position_event','location_versions'):
+                for field in ('meeting','progress','driver_seen','driver_last_seen','driver_seen_time','passenger_seen','passenger_presence','passenger_position_event','location_versions'):
                     ride.pop(field,None)
                 ride.update(passenger_point=None,active=False,latest=None,stream=None)
                 self.by_hash[new_hash]=ident

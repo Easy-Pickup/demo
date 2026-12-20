@@ -390,6 +390,35 @@ class HTTP(unittest.TestCase):
         self.assertEqual(data['latest_report']['location_state'],'expired')
         self.assertNotIn('lat',data['latest_report'])
 
+    def test_map_presence_requires_open_ride_and_fresh_passenger_heartbeat(self):
+        a=self.book()
+        key=a['passenger']
+        path='/api/driver/rides/'+a['id']+'/passenger-point'
+        self.assertFalse(self.req(path,KEY)[1]['page_online'])
+        c=self.claim(a)
+        self.assertFalse(self.req(path,KEY)[1]['page_online'])
+        self.assertEqual(self.req('/api/passenger/opened',key,{'map_viewing':True})[0],401)
+        self.assertEqual(self.req('/api/passenger/opened',key,{'map_viewing':'true'},c)[0],400)
+        self.req('/api/passenger/opened',key,{'map_viewing':True},c)
+        result=self.req(path,KEY)[1]
+        self.assertTrue(result['page_online'])
+        self.assertFalse(result['map_viewing'])
+        stream=self.driver(a,'start',{'map_allowed':True})[1]['stream']
+        self.driver(a,'point',{'lat':25,'lon':121,'accuracy':10,'stream':stream})
+        self.req('/api/passenger/opened',key,{'map_viewing':True},c)
+        self.assertTrue(self.req(path,KEY)[1]['map_viewing'])
+        self.req('/api/passenger/opened',key,{'map_viewing':False},c)
+        self.assertFalse(self.req(path,KEY)[1]['map_viewing'])
+        self.req('/api/passenger/opened',key,{'map_viewing':True},c)
+        self.clock+=dt.timedelta(seconds=30)
+        result=self.req(path,KEY)[1]
+        self.assertFalse(result['page_online'])
+        self.assertFalse(result['map_viewing'])
+        self.assertTrue(result['opened_at'])
+        self.req('/api/passenger/opened',key,{'map_viewing':True},c)
+        self.driver(a,'renew')
+        self.assertFalse(self.req(path,KEY)[1]['page_online'])
+
     def test_same_invite_can_be_recovered_by_driver_without_unbinding(self):
         ride=self.book(); key=ride['passenger']; viewer=self.claim(ride)
         route='/api/driver/rides/'+ride['id']+'/link'

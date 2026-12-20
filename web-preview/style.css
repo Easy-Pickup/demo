@@ -102,8 +102,12 @@ main{max-width:34rem;padding-top:18px}
 .button[aria-disabled=true]{background:#e6eceb;color:#52706b;cursor:default}
 
 .driver-list-actions{display:flex;gap:6px}
-.standby-controls{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
-.standby-controls button{width:auto;min-height:44px}
+.standby-controls{display:flex;align-items:center;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.standby-controls:has(#rider-presence:not([hidden])) #standby-toggle{margin-left:auto}
+#rider-presence{flex:1;min-width:0;color:#465750;line-height:1.28;padding-inline:2px}
+#rider-presence span:not([hidden]){display:block}
+#standby-status:not([hidden]){flex-basis:100%;text-align:right;}
+.standby-controls button{width:auto;min-height:44px;padding-inline:8px;white-space:nowrap}
 .standby-controls button[aria-pressed=true]{background:#075850;color:white}
 .standby-controls span{font-size:.875rem}
 
@@ -138,3 +142,5 @@ main{max-width:34rem;padding-top:18px}
 
 .driver-contact-row{display:flex;flex-wrap:wrap;align-items:center;column-gap:10px}
 #passenger-receipt{margin:0 0 0 auto;font-size:.86rem;color:#465750;text-align:right;white-space:nowrap}
+
+#driver-sharing-state{color:#42645d;font-size:.875rem;font-weight:normal}
