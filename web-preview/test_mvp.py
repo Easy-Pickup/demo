@@ -62,6 +62,54 @@ class HTTP(unittest.TestCase):
         self.assertIn('HttpOnly',cookie)
         return cookie.split(';')[0]
 
+    def test_trip_chat_access_receipts_rotation_and_close(self):
+        ride=self.book()
+        other=self.book('BR765')
+        url='/api/driver/rides/'+ride['id']+'/chat'
+        route='/api/passenger/chat'
+        key=ride['passenger']
+        nonce='a'*36
+        self.assertEqual(self.req(url)[0],401)
+        self.assertEqual(self.req(route,key)[0],401)
+        mine,wrong=self.claim(ride),self.claim(other)
+        self.assertEqual(self.req(route,key,cookie=wrong)[0],401)
+        rev=self.req(url,KEY)[1]['revision']
+        self.assertEqual(self.req(route,key,cookie=mine)[1]['revision'],rev)
+        text={'revision':rev,'text':'請在 6 號柱等候','nonce':nonce}
+        self.assertEqual(self.req(url,KEY,text)[0],200)
+        self.assertEqual(len(self.req(url,KEY,text)[1]['messages']),1)
+        self.assertFalse(self.req(url,KEY)[1]['messages'][0]['seen'])
+        status='/api/passenger/state'
+        self.assertEqual(self.req(status,key,cookie=mine)[1]['chat_unread'],1)
+        self.assertEqual(self.req(route,key,cookie=mine)[1]['unread'],1)
+        self.assertFalse(self.req(url,KEY)[1]['messages'][0]['seen'])
+        self.assertEqual(self.req(route,key,{'revision':rev,'seen_through':99},mine)[0],400)
+        self.assertEqual(self.req(route,key,{'revision':rev,'seen_through':1},mine)[1]['unread'],0)
+        self.assertTrue(self.req(url,KEY)[1]['messages'][0]['seen'])
+        reply={'revision':rev,'text':'我到了','nonce':'b'*36}
+        self.assertEqual(self.req(route,key,reply,mine)[0],200)
+        self.assertFalse(self.req(route,key,cookie=mine)[1]['messages'][1]['seen'])
+        self.assertEqual(self.req(url,KEY,{'revision':rev,'seen_through':2})[1]['unread'],0)
+        self.assertTrue(self.req(route,key,cookie=mine)[1]['messages'][1]['seen'])
+        self.assertEqual(self.req(route,other['passenger'],cookie=wrong)[1]['messages'],[])
+        rotated=self.driver(ride,'renew')[1]['passenger']
+        self.assertEqual(self.req(route,key,cookie=mine)[0],404)
+        self.assertEqual(self.req(url,KEY)[1]['messages'],[])
+        self.assertEqual(self.req(url,KEY,text)[1]['code'],'chat_changed')
+        self.assertEqual(self.driver(ride,'end')[0],200)
+        self.assertEqual(self.req(url,KEY)[0],404)
+        self.assertEqual(self.req(route,rotated)[0],404)
+
+    def test_trip_chat_is_closed_before_and_after_trip_day(self):
+        for day in ('2026-12-20',TODAY):
+            ride=self.book(date=day)
+            url='/api/driver/rides/'+ride['id']+'/chat'
+            if day==TODAY:
+                state=self.req(url,KEY)[1]
+                self.assertEqual(self.req(url,KEY,{'revision':state['revision'],'nonce':'c'*36,'text':'早安'})[0],200)
+                self.clock+=dt.timedelta(days=1)
+            self.assertEqual(self.req(url,KEY)[1]['code'],'chat_closed')
+
     def test_tomorrow_invite_shows_date_only_and_opens_at_taipei_midnight(self):
         ride=self.book('KE2021',date='2026-12-20')
         key=ride['passenger']

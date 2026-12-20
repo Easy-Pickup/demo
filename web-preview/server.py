@@ -413,6 +413,61 @@ def passenger_report(ride):
     return current
 
 
+CHAT_LIMIT = 120
+CHAT_TEXT_LIMIT = 300
+
+
+def chat_unread(ride, side):
+    chat = ride.get('chat')
+    if not chat:
+        return 0
+    return sum(row['from'] != side and row['id'] > chat['seen'][side] for row in chat['messages'])
+
+
+def ride_chat(ride, side, method, now, data=None):
+    # Caller has already authenticated the ride and holds the ride lock.
+    chat = ride.get('chat')
+    if chat is None:
+        chat = {'revision':secrets.token_urlsafe(12),'messages':[], 'seen':{'driver':0,'passenger':0}}
+        ride['chat'] = chat
+    peer = 'passenger' if side == 'driver' else 'driver'
+    def view():
+        return {'revision':chat['revision'], 'unread':chat_unread(ride,side),
+                'messages':[{'id':m['id'],'from':m['from'],'text':m['text'],'at':m['at'],
+                             'seen':m['from']==side and m['id']<=chat['seen'][peer]}
+                            for m in chat['messages']]}
+    if method == 'GET':
+        return 200, view(), None
+    if data.get('revision') != chat['revision']:
+        return 409, {'code':'chat_changed','error':'對話已重開，請確認後再送出。'}, None
+    if set(data)=={'revision','seen_through'}:
+        through = data['seen_through']
+        if type(through) is not int or not any(m['id']==through and m['from']==peer for m in chat['messages']):
+            return 400, {'error':'已讀資料格式不符'}, None
+        chat['seen'][side] = max(chat['seen'][side], through)
+        return 200, view(), None
+    if set(data)!={'revision','text','nonce'}:
+        return 400, {'error':'訊息格式不符'}, None
+    text, nonce = data['text'], data['nonce']
+    if not isinstance(text,str) or not isinstance(nonce,str):
+        return 400, {'error':'訊息格式不符'}, None
+    text = text.strip().replace(chr(13)+chr(10),chr(10)).replace(chr(13),chr(10))
+    if (not 1<=len(text)<=CHAT_TEXT_LIMIT or
+        any(ord(c)<32 and c not in '\n\t' or 0xD800<=ord(c)<=0xDFFF for c in text) or
+        not re.fullmatch(r'[A-Fa-f0-9-]{36}',nonce)):
+        return 400, {'error':'請輸入 1–300 字的純文字訊息'}, None
+    for old in chat['messages']:
+        if old['from']==side and old['nonce']==nonce:
+            if old['text'] != text:
+                return 409, {'error':'訊息已變更，請重新輸入'}, None
+            return 200, view(), None
+    if len(chat['messages'])>=CHAT_LIMIT:
+        return 409, {'error':'這趟的訊息已達上限，請用電話或手機簡訊聯絡。'}, None
+    chat['messages'].append({'id':len(chat['messages'])+1,'from':side,'text':text,
+                             'nonce':nonce,'at':now.isoformat()})
+    return 200, view(), None
+
+
 class Pickup:
     def __init__(self, admin, clock=None, flight_lookup=None, store=None, departure_lookup=None):
         self.admin = admin.encode()
@@ -463,6 +518,7 @@ class Pickup:
                 ride.update(active=False,latest=None,stream=None,passenger_point=None)
                 ride.pop('meeting',None)
                 ride.pop('progress',None)
+                ride.pop('chat',None)
                 continue
             if ride['latest'] and (now - ride['latest']['received']).total_seconds() >= 45:
                 ride['latest'] = None
@@ -506,7 +562,7 @@ class Pickup:
         unauthorized = {'error':'密碼不正確'}
         notfound = {'error':'連結目前無法使用'}
         key = env.get('HTTP_AUTHORIZATION','').removeprefix('Bearer ') if env.get('HTTP_AUTHORIZATION','').startswith('Bearer ') else ''
-        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST'),('/api/passenger/opened','POST'),('/api/passenger/seen','POST')):
+        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/chat','GET'),('/api/passenger/chat','POST'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST'),('/api/passenger/opened','POST'),('/api/passenger/seen','POST')):
             if not TOKEN.fullmatch(key):
                 return 404, notfound, None
             hashed = hashlib.sha256(key.encode()).digest()
@@ -547,6 +603,11 @@ class Pickup:
                     if path == '/api/passenger/state' and ride['viewer']:
                         return 401, {'code':'browser_bound','error':'請用原本的瀏覽器開啟，或聯絡司機。'},None
                     return 401, {'error':'請先按「查看行程」'},None
+                if path == '/api/passenger/chat':
+                    if method == 'GET': return ride_chat(ride,'passenger',method,now)
+                    status,data=self.body(env)
+                    if status!=200: return status, {'error':'訊息格式不符'}, None
+                    return ride_chat(ride,'passenger',method,now,data)
                 if path == '/api/passenger/opened':
                     status,data=self.body(env)
                     if status!=200 or ('map_viewing' in data and type(data['map_viewing']) is not bool):
@@ -612,7 +673,7 @@ class Pickup:
                     'received':loc['received'].isoformat(),
                     'ttl_ms':max(0, int((45-(now-loc['received']).total_seconds())*1000))}
                 return 200, {'day':ride['day'], 'flight':ride['flight'], 'kind':ride['kind'],
-                             'sharing':ride['active'], 'location':point,
+                             'sharing':ride['active'], 'location':point, 'chat_unread':chat_unread(ride,'passenger'),
                              'map_allowed':bool(point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
                              'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}), 'driver_last_seen':ride.get('driver_last_seen'), 'latest_report':passenger_report(ride),
@@ -812,6 +873,15 @@ class Pickup:
                 if now>=ride['expires']:return 409, {'error':'乘客連結已到期'},None
                 return 200, {'passenger':self.invite_token(ident,ride['invite_version']),
                              'vehicle':ride.get('vehicle',{})}, None
+        cm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/chat',path)
+        if cm:
+            with self.lock:
+                self.cleanup(now)
+                ride=self.rides.get(cm.group(1))
+                if not ride: return 404, notfound,None
+                if now>=ride['expires']: return 409, {'code':'chat_closed','error':'行程已到期，對話已關閉。'},None
+                if ride['day']!=now.date().isoformat(): return 409, {'code':'chat_closed','error':'行程當天才開放對話。'},None
+                return ride_chat(ride,'driver',method,now,data if method=='POST' else None)
         pm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/passenger-point',path)
         if pm and method == 'GET':
             with self.lock:
@@ -823,7 +893,8 @@ class Pickup:
                 presence=ride.get('passenger_presence')
                 online=bool(now<ride['expires'] and presence and 0<=(now-presence['at']).total_seconds()<30)
                 map_viewing=bool(online and presence['map_viewing'] and ride.get('active') and ride.get('map_allowed') and ride.get('latest'))
-                return 200, {'page_online':online,'map_viewing':map_viewing,'point':dict(point,received=point['received'].isoformat(),
+                return 200, {'page_online':online,'map_viewing':map_viewing,'chat_open':ride['day']==now.date().isoformat() and now<ride['expires'],
+                             'chat_unread':chat_unread(ride,'driver'),'point':dict(point,received=point['received'].isoformat(),
                                      ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
                              'opened_at':ride.get('opened_at',''), 'passenger_seen':ride.get('passenger_seen',{})}, None
         fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/(flight|flight-day)',path)
@@ -864,7 +935,7 @@ class Pickup:
                 self.save_ride(ident,candidate)
                 self.by_hash.pop(ride['hash'],None)
                 ride.update(candidate)
-                for field in ('meeting','progress','driver_seen','driver_last_seen','driver_seen_time','passenger_seen','passenger_presence','passenger_position_event','location_versions'):
+                for field in ('meeting','progress','driver_seen','driver_last_seen','driver_seen_time','passenger_seen','passenger_presence','passenger_position_event','location_versions','chat'):
                     ride.pop(field,None)
                 ride.update(passenger_point=None,active=False,latest=None,stream=None)
                 self.by_hash[new_hash]=ident

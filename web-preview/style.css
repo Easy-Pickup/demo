@@ -149,3 +149,22 @@ body[data-role=driver] main{padding-top:10px}
 
 #feedback:empty{display:none}
 
+
+#driver-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px}
+#driver-title #driver-plate{font-weight:800;white-space:nowrap}
+#driver-car-model{font-weight:500}
+#driver-panel #map:not([hidden]){margin-top:10px}
+button.contact-icon{position:relative;width:44px;padding:0}
+.chat-badge{position:absolute;inset:-5px -5px auto auto;min-width:17px;height:17px;padding:0 3px;display:grid;place-items:center;border-radius:20px;background:#a13123;color:white;font-size:10px;line-height:1}
+.ride-chat{margin:10px 0;padding:11px;border:1px solid #d1e1e3;border-radius:12px}
+.chat-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.chat-heading a{font-size:.875rem}
+.chat-log{max-height:250px;overflow:auto;display:flex;flex-direction:column;gap:7px;margin-top:6px}
+.chat-bubble{max-width:87%;align-self:flex-start;background:#eff2f3;border-radius:9px;padding:6px 9px;overflow-wrap:anywhere;min-width:0}
+.chat-bubble.mine{align-self:flex-end;background:#e1f0eb}
+.chat-bubble p{margin:0;white-space:pre-wrap}
+.chat-bubble small{display:block;color:#42645d;text-align:right}
+.chat-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;margin-top:8px}
+.chat-form textarea{margin:0;min-width:0;resize:vertical}
+.chat-form button{width:auto}
+.chat-status{margin:.4em 0 0;color:#82372c;font-size:.9rem}
