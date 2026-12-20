@@ -363,7 +363,7 @@ def vehicle_description(value):
     return value.strip()
 
 
-def record_receipt(ride, data, reader):
+def record_receipt(ride, data, reader, now):
     requested = data.get('versions')
     if not isinstance(requested,dict) or not requested or len(requested)>3:
         return None
@@ -378,10 +378,37 @@ def record_receipt(ride, data, reader):
         allowed['location']=[point['received'].isoformat()] if point else []
     receipts = ride.setdefault(reader+'_seen',{})
     accepted={}
+    changed=set()
     for kind,version in requested.items():
-        if version in allowed.get(kind,[]) and version>=receipts.get(kind,''):
+        previous=receipts.get(kind,'')
+        if version in allowed.get(kind,[]) and version>=previous:
             receipts[kind]=accepted[kind]=version
+            if version>previous:changed.add(kind)
+    if reader=='driver' and changed:
+        seen_time=ride.setdefault('driver_seen_time',{})
+        for item in changed:seen_time[item]=now.isoformat()
+        kind=next(k for k in ('meeting','location','progress') if k in changed)
+        ride['driver_last_seen']={'kind':kind,'at':now.isoformat()}
     return accepted
+
+
+def passenger_report(ride):
+    reports=[]
+    progress,meeting=ride.get('progress'),ride.get('meeting')
+    point=ride.get('passenger_position_event')
+    if progress:reports.append({'kind':'progress','version':progress['updated'],'stage':progress['stage']})
+    if meeting and ride['kind']=='arrival':
+        reports.append({'kind':'meeting','version':meeting['updated'],'number':meeting['number']})
+    if point:
+        reports.append({'kind':'location','version':point['version'],
+                        'location_state':point['state'] if ride.get('passenger_point') or point['state']=='cleared' else 'expired'})
+    if not reports:return None
+    priority={'progress':0,'meeting':1,'location':2}
+    current=max(reports,key=lambda row:(dt.datetime.fromisoformat(row['version']),priority[row['kind']]))
+    kind=current['kind']
+    if ride.get('driver_seen',{}).get(kind)==current['version']:
+        current['seen_at']=ride.get('driver_seen_time',{}).get(kind)
+    return current
 
 
 class Pickup:
@@ -525,7 +552,7 @@ class Pickup:
                 if path == '/api/passenger/seen':
                     status,data=self.body(env)
                     if status!=200:return status, {'error':'已讀資料格式錯誤'},None
-                    accepted=record_receipt(ride,data,'passenger')
+                    accepted=record_receipt(ride,data,'passenger',now)
                     if accepted is None:return 400, {'error':'已讀資料格式錯誤'},None
                     return 200, {'accepted':accepted},None
                 if path == '/api/passenger/progress':
@@ -536,7 +563,7 @@ class Pickup:
                     if not isinstance(stage,str) or stage not in stages:
                         return 400, {'error':'請選擇目前的進度'}, None
                     ride['progress']=dict(stage=stage,updated=now.isoformat())
-                    return 200, {'progress':ride['progress']}, None
+                    return 200, {'progress':ride['progress'],'latest_report':passenger_report(ride)}, None
                 if path == '/api/passenger/meeting':
                     status,data=self.body(env)
                     if status!=200:return status, {'error':'會面點格式錯誤'}, None
@@ -544,21 +571,23 @@ class Pickup:
                     if type(n) is not int or not 1<=n<=99:
                         return 400, {'error':'請填 1–99 號柱'}, None
                     ride['meeting']=dict(number=n,updated=now.isoformat())
-                    return 200, {'meeting':ride['meeting']}, None
+                    return 200, {'meeting':ride['meeting'],'latest_report':passenger_report(ride)}, None
                 if path == '/api/passenger/point':
                     status, data = self.body(env)
                     if status != 200:
                         return status, {'error':'定位資料格式錯誤'}, None
                     if data.get('clear') is True:
                         ride['passenger_point'] = None
-                        return 200, {'saved':False}, None
+                        ride['passenger_position_event']={'version':now.isoformat(),'state':'cleared'}
+                        return 200, {'saved':False,'latest_report':passenger_report(ride)}, None
                     lat,lon,acc=(data.get(k) for k in ('lat','lon','accuracy'))
                     if not all(type(x) in (int,float) and math.isfinite(x) for x in (lat,lon,acc)) or not (-90<=lat<=90 and -180<=lon<=180 and 0<=acc<=5000):
                         return 400, {'error':'定位資料無效或精度不足'}, None
                     ride['passenger_point'] = dict(lat=round(lat,5),lon=round(lon,5),accuracy=round(acc),received=now,
                                                   map_allowed=data.get('map_allowed') is True,
                                                   navigation_allowed=data.get('map_allowed') is True and data.get('navigation_allowed') is True)
-                    return 200, {'saved':True}, None
+                    ride['passenger_position_event']={'version':now.isoformat(),'state':'shared'}
+                    return 200, {'saved':True,'latest_report':passenger_report(ride)}, None
                 flight_day = ride['flight'], ride['day']
                 is_arrival = ride['kind']=='arrival'
             flight = self.flight_lookup(*flight_day) if path=='/api/passenger' and is_arrival else None
@@ -578,7 +607,7 @@ class Pickup:
                              'sharing':ride['active'], 'location':point,
                              'map_allowed':bool(point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
-                             'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}),
+                             'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}), 'driver_last_seen':ride.get('driver_last_seen'), 'latest_report':passenger_report(ride),
                              'passenger_version':ride['passenger_point']['received'].isoformat() if ride.get('passenger_point') else '',
                              'passenger_shared':bool(ride.get('passenger_point')), 'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
 
@@ -742,7 +771,7 @@ class Pickup:
                 if not ride:return 404, notfound,None
                 if now>=ride['expires']:return 409, {'error':'乘客連結已到期'},None
                 if action=='seen':
-                    accepted=record_receipt(ride,data,'driver')
+                    accepted=record_receipt(ride,data,'driver',now)
                     if accepted is None:return 400, {'error':'已讀資料格式錯誤'},None
                     return 200, {'accepted':accepted},None
                 plate,phone=data.get('plate'),data.get('phone')
@@ -824,7 +853,7 @@ class Pickup:
                 self.save_ride(ident,candidate)
                 self.by_hash.pop(ride['hash'],None)
                 ride.update(candidate)
-                for field in ('meeting','progress','driver_seen','passenger_seen','location_versions'):
+                for field in ('meeting','progress','driver_seen','driver_last_seen','driver_seen_time','passenger_seen','passenger_position_event','location_versions'):
                     ride.pop(field,None)
                 ride.update(passenger_point=None,active=False,latest=None,stream=None)
                 self.by_hash[new_hash]=ident

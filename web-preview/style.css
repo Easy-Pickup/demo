@@ -135,3 +135,6 @@ main{max-width:34rem;padding-top:18px}
 .flight-change:has(.flight-time-old){color:#8b3d12}
 
 .flight-note{font-size:.9rem;color:#53645f;margin:.25rem 0 .5rem}
+
+.driver-contact-row{display:flex;flex-wrap:wrap;align-items:center;column-gap:10px}
+#passenger-receipt{margin:0 0 0 auto;font-size:.86rem;color:#465750;text-align:right;white-space:nowrap}

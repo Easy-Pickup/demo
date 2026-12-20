@@ -313,8 +313,15 @@ class HTTP(unittest.TestCase):
         versions={'progress':p['updated'],'meeting':m['updated']}
         self.assertEqual(self.driver(b,'seen',{'versions':versions})[1]['accepted'],{})
         self.assertEqual(self.driver(a,'seen',{'versions':versions})[1]['accepted'],versions)
-        self.assertEqual(self.req('/api/passenger/state',ka,cookie=ca)[1]['driver_seen'],versions)
-        self.assertEqual(self.req('/api/passenger/state',kb,cookie=cb)[1]['driver_seen'],{})
+        own=self.req('/api/passenger/state',ka,cookie=ca)[1]
+        self.assertEqual(own['driver_seen'],versions)
+        self.assertEqual(own['driver_last_seen'],{'kind':'meeting','at':self.clock.isoformat()})
+        self.clock+=dt.timedelta(seconds=1)
+        self.driver(a,'seen',{'versions':versions})
+        self.assertEqual(self.req('/api/passenger/state',ka,cookie=ca)[1]['driver_last_seen'],own['driver_last_seen'])
+        other=self.req('/api/passenger/state',kb,cookie=cb)[1]
+        self.assertEqual(other['driver_seen'],{})
+        self.assertIsNone(other['driver_last_seen'])
         stream=self.driver(a,'start',{'map_allowed':True})[1]['stream']
         self.driver(a,'point',{'lat':25,'lon':121,'accuracy':10,'stream':stream})
         version=self.req('/api/passenger/state',ka,cookie=ca)[1]['location']['received']
@@ -356,6 +363,32 @@ class HTTP(unittest.TestCase):
         payload={'day':TODAY,'flight':'BR810',**v}
         self.assertEqual(self.req('/api/driver/rides',KEY,payload)[1]['vehicle'],v)
         self.assertEqual(self.req('/api/driver/rides',KEY,dict(payload,description=42))[0],400)
+
+    def test_latest_passenger_report_only_uses_its_own_read_receipt(self):
+        a=self.book()
+        cookie=self.claim(a)
+        key=a['passenger']
+        status='/api/passenger/state'
+        progress=self.req('/api/passenger/progress',key,{'stage':'shopping'},cookie)[1]
+        self.assertEqual(progress['latest_report']['kind'],'progress')
+        self.clock+=dt.timedelta(seconds=5)
+        meeting=self.req('/api/passenger/meeting',key,{'number':6},cookie)[1]
+        self.assertEqual(meeting['latest_report']['number'],6)
+        self.assertNotIn('seen_at',meeting['latest_report'])
+        self.driver(a,'seen',{'versions':{'progress':progress['progress']['updated']}})
+        self.assertNotIn('seen_at',self.req(status,key,cookie=cookie)[1]['latest_report'])
+        self.clock+=dt.timedelta(seconds=5)
+        self.driver(a,'seen',{'versions':{'meeting':meeting['meeting']['updated']}})
+        self.assertEqual(self.req(status,key,cookie=cookie)[1]['latest_report']['seen_at'],self.clock.isoformat())
+        self.clock+=dt.timedelta(seconds=5)
+        point=self.req('/api/passenger/point',key,{'lat':25,'lon':121,'accuracy':10},cookie)[1]['latest_report']
+        self.assertEqual(point['location_state'],'shared')
+        self.assertNotIn('seen_at',point)
+        self.clock+=dt.timedelta(seconds=120)
+        data=self.req(status,key,cookie=cookie)[1]
+        self.assertFalse(data['passenger_shared'])
+        self.assertEqual(data['latest_report']['location_state'],'expired')
+        self.assertNotIn('lat',data['latest_report'])
 
     def test_same_invite_can_be_recovered_by_driver_without_unbinding(self):
         ride=self.book(); key=ride['passenger']; viewer=self.claim(ride)
