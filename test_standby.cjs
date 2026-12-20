@@ -1,12 +1,17 @@
 const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
 const text=fs.readFileSync('web-preview/ui.js','utf8');
 const html=fs.readFileSync('web-preview/driver.html','utf8');
+const css=fs.readFileSync('web-preview/style.css','utf8');
+const help=fs.readFileSync('web-preview/help.html','utf8');
+assert.match(css,/\.standby-controls #standby-toggle\{margin-inline-start:auto\}/);
+assert.doesNotMatch(html,/standby-status/);
+assert.match(help,/每次待命最多 2 小時/);
 assert.ok(html.includes('id="standby-toggle"'));
 assert.ok(!fs.readFileSync('web-preview/passenger.html','utf8').includes('id="standby-toggle"'));
 const code=text.slice(text.indexOf('  const standbyInterval='),text.indexOf('  function showLogin('));
 assert.match(text,/function showLogin\(message=''\)\{\s*stopStandby\(\);/);
 assert.match(text,/if\(action==='end'\)\{stopStandby\(\);/);
-const e=Object.fromEntries(['console','standby-toggle','standby-status'].map(k=>[k,{hidden:k!=='console',setAttribute(k,v){this[k]=v;}}]));
+const e=Object.fromEntries(['console','standby-toggle'].map(k=>[k,{hidden:k!=='console',setAttribute(k,v){this[k]=v;}}]));
 let now=0, i=0, visibility;
 const calls=[], timers=new Map();
 const context={

@@ -1123,7 +1123,6 @@ if (document.body.dataset.role === 'passenger') {
     standbyUntil=0;standbyProbe?.abort();standbyProbe=null;
     $('standby-toggle').setAttribute('aria-pressed','false');
     tell('standby-toggle','接機待命');
-    $('standby-status').hidden=true;
   }
   function checkStandby(){
     clearTimeout(standbyTimer);standbyTimer=null;
@@ -1148,8 +1147,6 @@ if (document.body.dataset.role === 'passenger') {
     standbyUntil=Date.now()+standbyLimit;
     $('standby-toggle').setAttribute('aria-pressed','true');
     tell('standby-toggle','停止待命');
-    tell('standby-status','待命中 · 最多 2 小時');
-    $('standby-status').hidden=false;
     checkStandby();
   };
   document.addEventListener?.('visibilitychange',()=>{
