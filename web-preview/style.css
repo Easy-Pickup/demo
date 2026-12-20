@@ -147,3 +147,5 @@ body[data-role=driver] main{padding-top:10px}
 #passenger-receipt{margin:0 0 0 auto;font-size:.86rem;color:#465750;text-align:right;white-space:nowrap}
 
 #driver-sharing-state{color:#42645d;font-size:.875rem;font-weight:normal}
+
+#flight-day-value{min-width:0;max-width:100%;-webkit-min-logical-width:0}

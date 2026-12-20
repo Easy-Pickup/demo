@@ -655,7 +655,9 @@ if (document.body.dataset.role === 'passenger') {
   function paintPickupTime(r){
     const departure=r.kind==='departure', time=rideTime(r);
     $('edit-pickup-time').hidden=!departure;
-    tell('pickup-time-summary',time?'上車時間 '+time:'設定上車時間');
+    const dateHint=departure&&!isLocal(r)&&!r.link_expired?
+      (!r.flight_day?' · 起飛日待確認':r.flight_day!==r.day?' · 隔日起飛':''):'';
+    tell('pickup-time-summary',(time?'上車時間 '+time:'設定上車時間')+dateHint);
     $('pickup-time-edit').value=time;
   }
   $('pickup-time-form').onsubmit=async e=>{
@@ -988,12 +990,12 @@ if (document.body.dataset.role === 'passenger') {
 
   $('flight-day-form').onsubmit=async e=>{
     e.preventDefault();
-    if(!current||current.kind!=='departure'||isLocal(current))return;
+    if(!current||current.kind!=='departure'||isLocal(current)||current.link_expired)return;
     const id=current.id;
     try{
       const f=await command('flight-day',{flight_day:$('flight-day-value').value},id);
       if(current?.id!==id)return;
-      current.flight_day=f.flight_day;
+      current.flight_day=f.flight_day;paintPickupTime(current);
       clearTimeout(flightTimer);paintDriverTerminal('','',null,current.kind);shown('driver-flight-note','');
       driverFlight(id);tell('feedback','已更新起飛日');
     }catch(error){feedback(error);}
@@ -1007,7 +1009,6 @@ if (document.body.dataset.role === 'passenger') {
     $('meeting-driver').hidden=true;
     const local=isLocal(r);
     $('edit-flight-day').hidden=!departure||local||r.link_expired;
-    $('edit-flight-day').open=false;
     $('flight-day-value').value=r.flight_day||r.day;
     $('link-expired').hidden=!r.link_expired;
     $('enable-link').hidden=!local||r.link_expired;
