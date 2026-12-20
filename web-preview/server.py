@@ -343,7 +343,7 @@ DRIVER_SESSION_SECONDS = 8 * 60 * 60
 
 # Only these structured dispatch fields are eligible for driver sync.
 def dispatch_fields(data):
-    limits={'recipient':16,'pickup':120,'dropoff':120,'note':300}
+    limits={'recipient':16,'pickup':120,'dropoff':120,'note':300,'approach_minutes':3}
     if not isinstance(data,dict) or data.keys()-limits.keys():
         return None
     fields={}
@@ -352,6 +352,8 @@ def dispatch_fields(data):
             return None
         value=value.strip()
         if key=='recipient' and value and not re.fullmatch(r'\+?[0-9]{8,15}',value):
+            return None
+        if key=='approach_minutes' and value and (not re.fullmatch(r'[1-9][0-9]{0,2}',value) or int(value)>180):
             return None
         fields[key]=value
     return fields
@@ -718,7 +720,7 @@ class Pickup:
             if not isinstance(dispatch_time,str) or (dispatch_time and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',dispatch_time)):
                 return 400, {'error':'請核對行程時間'},None
             details=dispatch_fields(data.get('details',{}))
-            if details is None:
+            if details is None or (kind!='arrival' and 'approach_minutes' in details):
                 return 400, {'error':'請核對派單明細'},None
             with self.lock:
                 self.cleanup(now)
@@ -750,7 +752,7 @@ class Pickup:
                 patch=dispatch_fields(data.get('details',{}))
                 mode=data.get('mode','edit')
                 time=data.get('dispatch_time','')
-                if (patch is None or mode not in ('edit','fill') or
+                if (patch is None or (ride['kind']!='arrival' and 'approach_minutes' in patch) or mode not in ('edit','fill') or
                     not isinstance(time,str) or
                     (time and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',time)) or
                     (mode=='edit' and 'dispatch_time' in data and (not time or ride['kind']!='departure'))):

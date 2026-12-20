@@ -94,6 +94,12 @@ function cleanVehicleDescription(value) {
   const raw=String(value||'').trim();
   return raw.length<=40&&!/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(raw)?raw:null;
 }
+function approachMinutes(value) {
+  const text=String(value??'').normalize('NFKC').trim();
+  if(!text)return '';
+  if(!/^\d{1,3}$/.test(text)||Number(text)<1||Number(text)>180)return null;
+  return String(Number(text));
+}
 function smsDraft(r,url) {
     const v=r.vehicle||{};
     const parts=new Intl.DateTimeFormat('en',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
@@ -107,8 +113,11 @@ function smsDraft(r,url) {
       return ['您好，我是'+(when?' '+when+' 的':'這趟')+'送機司機。',contact,vehicleLine,
         url?'上車前可查看司機位置：':'',url,'如需調整上車時間或地點，請回覆這則訊息。'].filter(Boolean).join('\n');
     }
+    const minutes=approachMinutes(r.details?.approach_minutes);
+    const meetup=minutes?'我前往會面點約需 '+minutes+' 分鐘。您快到時可以先回覆，到了再告訴我柱號。':
+      '到會面點後，也可以直接回覆這則簡訊，告訴我您在幾號柱。';
     return ['歡迎回國！我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
-      contact,vehicleLine,url?'點開可看接機進度，也能回報目前進度或會面點。開啟連結不會分享位置。':'',url,'到會面點後，也可以直接回覆這則簡訊，告訴我您在幾號柱。'].filter(Boolean).join('\n');
+      contact,vehicleLine,url?'點開可看接機進度，也能回報目前進度或會面點。開啟連結不會分享位置。':'',url,meetup].filter(Boolean).join('\n');
 }
 function normalizeRecipient(value) {
   const raw=String(value||'').normalize('NFKC').trim();
@@ -571,6 +580,8 @@ if (document.body.dataset.role === 'passenger') {
     $('dispatch-sync').disabled=busy;
     $('pickup-time-edit').disabled=!local&&(busy||!r.detailsReady);
     $('pickup-time-save').disabled=$('pickup-time-edit').disabled;
+    $('approach-minutes').disabled=local||busy||!r.detailsReady;
+    $('approach-save').disabled=$('approach-minutes').disabled;
     for(const id of ['route-pickup','route-dropoff','recipient','dispatch-memo']){
       $(id).disabled=local?id==='dispatch-memo':busy||!r.detailsReady;
     }
@@ -578,16 +589,19 @@ if (document.body.dataset.role === 'passenger') {
   function paintDetails(r){
     paintRecipient(r.id);paintRoute(r);
     $('dispatch-memo').value=r.details?.note||'';
+    $('approach-form').hidden=r.kind!=='arrival'||isLocal(r)||r.link_expired;
+    if(!$('approach-minutes').matches?.(':focus'))$('approach-minutes').value=r.details?.approach_minutes||'';
     paintDetailControls(r);
   }
   function applyDetails(r, result, oldTime=r.dispatch_time){
+    const oldApproach=r.details?.approach_minutes||'';
     r.details=result.details||{};r.detailsReady=true;
     r.dispatch_time=result.dispatch_time??r.dispatch_time;
     if(current===r&&oldTime!==r.dispatch_time){
       paintPickupTime(r);
       paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind,r.flight_time);
-      paintShare(r,token);
     }
+    if(current===r&&(oldTime!==r.dispatch_time||oldApproach!==(r.details.approach_minutes||'')))paintShare(r,token);
   }
   async function readDetails(r){
     if(isLocal(r)||r.detailsBusy)return;
@@ -617,6 +631,15 @@ if (document.body.dataset.role === 'passenger') {
       r.detailsBusy=false;if(current===r)paintDetailControls(r);
     }
   }
+  $('approach-form').onsubmit=async e=>{
+    e.preventDefault();const r=current;
+    if(!r||r.kind!=='arrival'||isLocal(r)||r.link_expired)return;
+    const minutes=approachMinutes($('approach-minutes').value);
+    if(minutes===null){shown('approach-check','請填 1–180 分鐘，或留空。');return;}
+    shown('approach-check','');
+    if(await writeDetails(r,{approach_minutes:minutes})&&current===r)
+      $('approach-minutes').value=r.details.approach_minutes||'';
+  };
   $('dispatch-memo-form').onsubmit=async e=>{
     e.preventDefault();const r=current;if(!r)return;
     if(await writeDetails(r,{note:$('dispatch-memo').value.trim()})&&current===r)$('dispatch-memo').value=r.details.note||'';
@@ -973,7 +996,7 @@ if (document.body.dataset.role === 'passenger') {
   };
   function show(r, passenger='') {
     for(const panel of $('manage').querySelectorAll?.('details[open]')||[])panel.open=false;
-    linkRevision++;current=r;token=passenger;setTab(r.id);r.detailsReady=Boolean(r.details);paintDetails(r);syncStatus();
+    linkRevision++;current=r;token=passenger;setTab(r.id);shown('approach-check','');r.detailsReady=Boolean(r.details);paintDetails(r);syncStatus();
     const departure=r.kind==='departure';
     shown('driver-flight-note','');
     $('arrival-progress').hidden=true;drawRiderUpdates(riderUpdates(r.id));

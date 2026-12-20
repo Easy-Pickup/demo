@@ -419,6 +419,20 @@ class HTTP(unittest.TestCase):
         self.driver(a,'renew')
         self.assertFalse(self.req(path,KEY)[1]['page_online'])
 
+    def test_optional_approach_minutes_are_private_and_not_a_pickup_time(self):
+        a=self.book()
+        cookie=self.claim(a)
+        path='/api/driver/rides/'+a['id']+'/details'
+        for value in ('0','181','abc','15m',15):
+            self.assertEqual(self.req(path,KEY,{'details':{'approach_minutes':value}})[0],400)
+        result=self.req(path,KEY,{'details':{'approach_minutes':'15'}})
+        self.assertEqual(result[0],200)
+        self.assertEqual(result[1]['dispatch_time'],'')
+        self.assertEqual(self.req(path,KEY)[1]['details']['approach_minutes'],'15')
+        self.assertNotIn('approach_minutes',self.req('/api/passenger/state',a['passenger'],cookie=cookie)[1])
+        self.assertEqual(self.req(path,KEY,{'details':{'approach_minutes':''}})[1]['details']['approach_minutes'],'')
+        self.assertEqual(self.req('/api/driver/rides/'+a['id']+'/link',KEY)[1]['passenger'],a['passenger'])
+
     def test_same_invite_can_be_recovered_by_driver_without_unbinding(self):
         ride=self.book(); key=ride['passenger']; viewer=self.claim(ride)
         route='/api/driver/rides/'+ride['id']+'/link'

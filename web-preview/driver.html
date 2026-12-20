@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.24"><script type="module" src="/ui.js?v=0.13.24"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.25"><script type="module" src="/ui.js?v=0.13.25"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden><input type="text" name="username" value="driver" autocomplete="username" hidden><label for="secret">密碼</label><input id="secret" name="password" type="password" required autocomplete="current-password"><button id="sign-in" type="submit">登入</button></form>
@@ -50,6 +50,8 @@
 <label for="ride-vehicle-description">車型／顏色（選填）</label><input id="ride-vehicle-description" maxlength="40" autocomplete="off">
 <button id="ride-vehicle-save" class="quiet">儲存</button><p id="ride-vehicle-status" role="status" hidden></p></form></details>
 <form id="recipient-form"><label for="recipient">收件號碼</label><div class="recipient-row"><input id="recipient" type="tel" maxlength="28" autocomplete="off"><button class="quiet" type="submit">儲存</button></div></form>
+<form id="approach-form" hidden><label for="approach-minutes">前往會面點（分鐘，選填）</label>
+<div class="recipient-row"><input id="approach-minutes" inputmode="numeric" maxlength="3" placeholder="例如 15" autocomplete="off"><button class="quiet" id="approach-save" type="submit">儲存</button></div><p id="approach-check" role="status" hidden></p></form>
 <button id="enable-link" type="button" class="quiet" hidden>啟用乘客連結</button><div class="actions message-actions"><button id="sms" type="button" disabled>複製簡訊</button><a id="open-messages" class="button" aria-disabled="true">開啟訊息</a></div>
 <details id="arrival-share-details" class="entry-section"><summary>簡訊內容</summary><label for="message">簡訊</label><textarea id="message" rows="5" readonly></textarea>
 <button id="renew-sms" type="button" class="quiet" hidden disabled>重產簡訊並換連結</button><p id="sms-status" role="status" hidden></p>
