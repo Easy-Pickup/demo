@@ -817,10 +817,6 @@ if (document.body.dataset.role === 'passenger') {
       if(current?.id===id)drawRiderUpdates(state);
     }catch{if(current?.id===id)tell('feedback','已讀未送出，請再試一次。');}
   };
-  function paintLineReport(r, progress=null, meeting=null, opened=''){
-    const latest=r.kind==='arrival'&&meeting?meeting.number+' 號柱':stageLabels[progress?.stage]||(opened?'乘客已開啟':'');
-    $('line-report').value=[r.day+' '+r.flight+' '+(r.kind==='departure'?'送機':'接機'),latest].filter(Boolean).join('\n');
-  }
   function paintRiderPresence(ride, status){
     const inactive=ride.link_expired||isLocal(ride);
     const opened=status?.opened_at;
@@ -833,12 +829,11 @@ if (document.body.dataset.role === 'passenger') {
     const revision=riderRevision;
     try{
       const status=await api('/api/driver/rides/'+id+'/passenger-point',null);
-      const {point,meeting,progress,opened_at}=status;
+      const {point,meeting,progress}=status;
       if(current?.id!==id||revision!==riderRevision)return;
       const pillar=current.kind==='arrival'&&meeting?.number?meeting.number+' 號柱':'';
       paintRiderProgress(pillar?null:progress);paintRiderNav(point);
       paintRiderPresence(current,status);
-      paintLineReport(current,progress,meeting,opened_at);
       if($('meeting-driver').textContent!==pillar)tell('meeting-driver',pillar);
       $('meeting-driver').hidden=!pillar;
       tell('passenger-point',point&&!point.map_allowed?point.lat+', '+point.lon:'');
@@ -1017,7 +1012,7 @@ if (document.body.dataset.role === 'passenger') {
     paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind,r.flight_time);
     clearTimeout(flightTimer);$('allow-map').checked=false;if(!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
     shown('driver-sharing-state',r.active?'分享中，可重新開始':'');tell('gps','');
-    paintRiderPresence(r,{opened_at:r.opened_at});paintLineReport(r,null,null,r.opened_at);
+    paintRiderPresence(r,{opened_at:r.opened_at});
     smsStatus();paintShare(r,token);
     if(!local&&!r.detailsReady)readDetails(r);
     if(!token&&!local&&!r.link_expired)recoverShare(r.id);
@@ -1269,7 +1264,6 @@ if (document.body.dataset.role === 'passenger') {
     catch{const details=field.closest('details');if(details)details.open=true;field.focus();field.select();try{field.setSelectionRange(0,field.value.length);}catch{}tell('feedback','請長按選取的文字，再複製。');}
   }
   $('sms').onclick=()=>{if(!$('sms').disabled) return copyField('message');};
-  $('copy-line-report').onclick=()=>copyField('line-report');
   $('start').onclick=async()=>{
     if(!current||isLocal(current)||current.link_expired||renewingId===current.id)return;
     if(!window.isSecureContext||!navigator.geolocation){tell('gps','此頁無法定位，請看使用說明。');return;}
