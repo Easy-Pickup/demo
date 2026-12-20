@@ -685,13 +685,13 @@ class HTTP(unittest.TestCase):
             body=self.req(page)[1].decode()
             self.assertIn(label, body)
             self.assertNotIn('id="'+option+'"', body)
-            self.assertIn('位置會提供給地圖服務。', body)
+            self.assertNotIn('位置會提供給地圖服務。', body)
             self.assertNotIn('OpenStreetMap', body)
         self.assertIn(b'OpenStreetMap', self.req('/help')[1])
 
     def test_passenger_location_copy_and_help(self):
         body=self.req('/p')[1].decode()
-        self.assertIn('id="send-point" aria-describedby="rider-map-note">分享一次位置給司機</button>', body)
+        self.assertIn('id="send-point">分享一次位置給司機</button>', body)
         self.assertNotIn('分享目前在機場的位置', body)
         self.assertIn('分享一次位置', self.req('/help')[1].decode())
 

@@ -420,7 +420,6 @@ if (document.body.dataset.role === 'passenger') {
     $('clear-point').hidden=!shared;
     tell('send-point',shared?'更新位置':'分享一次位置給司機');
     $('send-point').setAttribute('aria-label',shared?'更新一次分享給司機的位置':'分享一次位置給司機');
-    shown('rider-sharing-state',shared?'已分享一次':'');
   }
   function setRiderShareBusy(value){
     riderShareBusy=value;$('send-point').disabled=value;$('clear-point').disabled=value;
@@ -909,7 +908,7 @@ if (document.body.dataset.role === 'passenger') {
     $('pause').disabled=!enabled||gpsStarting||gpsStopping;
     $('pause').hidden=!enabled||!(watching||current?.active);
     const label=!enabled?'':
-      watching?(document.hidden?'更新已暫停':driverGPSUpdated&&Date.now()-driverGPSUpdated<45000?'位置更新中':'等待位置更新'):
+      watching?(document.hidden?'更新已暫停':driverGPSUpdated&&Date.now()-driverGPSUpdated>=45000?'暫未收到新位置':''):
       current?.active?'本頁未更新':'';
     shown('driver-sharing-state',label);
   }

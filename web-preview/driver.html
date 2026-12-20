@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.43"><script type="module" src="/ui.js?v=0.13.43"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.44"><script type="module" src="/ui.js?v=0.13.44"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden><input type="text" name="username" value="driver" autocomplete="username" hidden><label for="secret">密碼</label><input id="secret" name="password" type="password" required autocomplete="current-password"><button id="sign-in" type="submit">登入</button></form>
@@ -39,7 +39,7 @@
 <div id="passenger-update" class="trip-update" hidden><span id="passenger-update-text" class="sr-only" role="status" aria-atomic="true"></span><button type="button" id="passenger-update-seen" class="quiet">知道了</button></div></section>
 <section id="route-preview" class="entry-section" aria-labelledby="route-label" hidden><strong id="route-label"></strong><p id="route-address"></p><a id="route-link" class="button" target="_blank" rel="noopener noreferrer" hidden>預覽路線</a></section>
 <div id="ride-contact" class="contact-actions ride-contact" role="group" aria-label="聯絡人" hidden><a id="call-rider" class="contact-icon" aria-label="打電話給聯絡人" title="打電話給聯絡人"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.6 3h2.8l1.5 5-2 1.7a14 14 0 0 0 5.4 5.4l1.7-2 5 1.5v2.8a3 3 0 0 1-3.3 3 17 17 0 0 1-14.1-14.1A3 3 0 0 1 6.6 3Z"/></svg></a><a id="text-rider" class="contact-icon" aria-label="傳簡訊給聯絡人" title="傳簡訊給聯絡人"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.5 18 3 21V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3Z"/><path d="M7 9h10M7 13h7"/></svg></a></div>
-<details id="driver-location"><summary>我的位置 <span id="driver-sharing-state" role="status" hidden></span></summary><div class="actions"><button id="start" aria-describedby="driver-map-note">開始分享給乘客</button><button id="pause" class="quiet" hidden>停止分享</button></div><p id="driver-map-note" class="location-note">乘客開啟地圖時，位置會提供給地圖服務。</p>
+<details id="driver-location"><summary>我的位置 <span id="driver-sharing-state" role="status" hidden></span></summary><div class="actions"><button id="start">開始分享給乘客</button><button id="pause" class="quiet" hidden>停止分享</button></div>
 </details><p id="gps" aria-live="polite"></p>
 <details class="entry-section"><summary>上下車地址</summary><form id="route-form">
 <label for="route-pickup">上車地址</label><input id="route-pickup" maxlength="120" autocomplete="off">
