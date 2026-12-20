@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.35"><script type="module" src="/ui.js?v=0.13.35"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.36"><script type="module" src="/ui.js?v=0.13.36"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden><input type="text" name="username" value="driver" autocomplete="username" hidden><label for="secret">密碼</label><input id="secret" name="password" type="password" required autocomplete="current-password"><button id="sign-in" type="submit">登入</button></form>
@@ -55,7 +55,13 @@
 </div></details>
 
 
-<details id="trip-note" class="entry-section" hidden><summary>原始派單</summary><p id="trip-note-view" class="dispatch-original"></p></details>
+<details id="trip-note" class="entry-section" hidden><summary>原始派單</summary>
+<p id="trip-note-view" class="dispatch-original" hidden></p>
+<form id="restore-dispatch" hidden>
+<label for="restore-dispatch-text">這個分頁沒有原文，可從 LINE 補貼。</label>
+<textarea id="restore-dispatch-text" rows="3" maxlength="6000" autocomplete="off" required></textarea>
+<button class="quiet" type="submit">保留在此分頁</button><p id="restore-dispatch-status" role="status" hidden></p>
+</form></details>
 <button id="end" type="button" class="quiet end-trip">結束行程</button>
 </section></section>
 <p id="feedback" role="status" aria-live="polite"></p>

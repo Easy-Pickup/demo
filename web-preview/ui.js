@@ -714,10 +714,20 @@ if (document.body.dataset.role === 'passenger') {
     try{if(note.trim())sessionStorage.setItem(noteKey(id),note);else sessionStorage.removeItem(noteKey(id));}catch{}
     return note;
   }
-  function paintDispatchNote(note) {
-    $('trip-note').open=false;$('trip-note').hidden=!note;
-    tell('trip-note-view',note||'');
+  function paintDispatchNote(note,visible=true,reset=true) {
+    if(reset){$('trip-note').open=false;$('restore-dispatch-text').value='';shown('restore-dispatch-status','');}
+    $('trip-note').hidden=!visible;
+    shown('trip-note-view',note||'');
+    $('restore-dispatch').hidden=!visible||Boolean(note);
   }
+  $('restore-dispatch').onsubmit=e=>{
+    e.preventDefault();
+    if(!current||$('restore-dispatch').hidden)return;
+    const note=$('restore-dispatch-text').value;
+    if(!note.trim()){shown('restore-dispatch-status','請先貼上原始派單。');return;}
+    paintDispatchNote(saveDispatchNote(current.id,note),true,false);
+    $('restore-dispatch-text').value='';
+  };
   let draftOriginal='';
   function dispatchStatus(message=''){
     $('dispatch-result').hidden=!message;tell('dispatch-result',message);
@@ -1308,7 +1318,7 @@ if (document.body.dataset.role === 'passenger') {
     try{
       if(local){if(action!=='end')return;departures.delete(current.id);persistDepartures();}else await command(action);current.active=false;
       shown('driver-sharing-state','');tell('gps',action==='end'?'已結束，乘客連結失效。':'已暫停');
-      if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('');dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';tell('feedback','已結束');}
+      if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('',false);dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';tell('feedback','已結束');}
       await refresh();
     }catch(e){shown('driver-sharing-state','');tell('gps','未確認停止，請連線重試。');}
   };
