@@ -1022,7 +1022,6 @@ if (document.body.dataset.role === 'passenger') {
     clearTimeout(flightTimer);$('allow-map').checked=false;if(!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
     shown('driver-sharing-state',r.active?'分享中，可重新開始':'');tell('gps','');
     paintRiderPresence(r,{opened_at:r.opened_at});paintLineReport(r,null,null,r.opened_at);
-    shown('ride-vehicle-status','');$('ride-vehicle').open=false;
     smsStatus();paintShare(r,token);
     if(!local&&!r.detailsReady)readDetails(r);
     if(!token&&!local&&!r.link_expired)recoverShare(r.id);
@@ -1032,35 +1031,33 @@ if (document.body.dataset.role === 'passenger') {
     const url=invite&&!r.link_expired&&renewingId!==r.id?passengerUrl(invite,location.origin,waitPage):'';
     const dispatchTime=rideTime(r);
     const vehicle=r.vehicle||{},needsVehicle=!vehicle.plate||!vehicle.phone;
-    const form=$('ride-vehicle');
-    form.hidden=isLocal(r)||r.link_expired;
-    if(!$('ride-plate').matches?.(':focus'))$('ride-plate').value=vehicle.plate||$('plate').value;
-    if(!$('ride-phone').matches?.(':focus'))$('ride-phone').value=vehicle.phone||$('phone').value;
-    if(!$('ride-vehicle-description').matches?.(':focus'))$('ride-vehicle-description').value=vehicle.description??savedDriverVehicle().description??'';
+    const profile=savedDriverVehicle();
+    const different=profile.plate&&profile.phone&&!needsVehicle&&(profile.plate!==vehicle.plate||
+      profile.phone!==vehicle.phone||Boolean(profile.description&&Object.hasOwn(vehicle,'description')&&profile.description!==vehicle.description));
+    $('apply-home-vehicle').hidden=!different||isLocal(r)||r.link_expired||renewingId!==null;
     $('message').value=smsDraft({...r,dispatchTime},url);
     const missingLink=!url&&!isLocal(r);
     $('sms').disabled=renewingId===r.id||r.link_expired||missingLink||needsVehicle;
     const hint=r.link_expired?'連結已到期，僅供預覽。':renewingId===r.id?'正在更新連結…':
-      needsVehicle?(isLocal(r)?'先啟用乘客連結，再補齊車牌與手機。':'請先補齊車牌和手機。'):missingLink?'尚未取得乘客連結。':'';
+      needsVehicle?'請到首頁「我的車牌與電話」補齊，再開這筆行程。':missingLink?'尚未取得乘客連結。':'';
     shown('share-hint',hint);
     const summary=$('share-details').querySelector?.('summary');
-    if(summary)summary.textContent='給乘客'+(needsVehicle&&!form.hidden?' · 缺車牌或手機':'');
+    if(summary)summary.textContent='給乘客'+(needsVehicle&&!r.link_expired?' · 缺車牌或手機':'');
     syncSmsLink(r.id);
     $('renew-sms').hidden=isLocal(r)||r.link_expired;
     $('renew-sms').disabled=renewingId!==null;
   }
-  $('ride-vehicle-form').onsubmit=async e=>{
-    e.preventDefault();
-    if(!current||isLocal(current)||current.link_expired)return;
-    const r=current,plate=$('ride-plate').value.trim().toUpperCase(),phone=normalizeRecipient($('ride-phone').value);
-    $('ride-vehicle-save').disabled=true;
+  $('apply-home-vehicle').onclick=async()=>{
+    const r=current, button=$('apply-home-vehicle'), profile=savedDriverVehicle();
+    if(!r||button.hidden||button.disabled||isLocal(r)||r.link_expired||renewingId!==null||!profile.plate||!profile.phone)return;
+    button.disabled=true;
     try{
-      const description=cleanVehicleDescription($('ride-vehicle-description').value);
-      if(description===null)throw Error('車型／顏色限 40 字，請用單行。');
-      const result=await command('vehicle',{plate,phone,description},r.id);
-      if(current===r){linkRevision++;r.vehicle=result.vehicle;paintShare(r,token);shown('ride-vehicle-status','已儲存');if(!token)recoverShare(r.id);}
-    }catch(err){if(current===r)shown('ride-vehicle-status',err.message);}
-    finally{$('ride-vehicle-save').disabled=false;}
+      const result=await command('vehicle',profile,r.id);
+      if(current!==r)return;
+      linkRevision++;r.vehicle=result.vehicle;paintShare(r,token);smsStatus('已套用首頁車輛。');
+      if(!token)recoverShare(r.id);
+    }catch(err){if(current===r)smsStatus(err.message||'未確認更新，請重試。');}
+    finally{button.disabled=false;}
   };
   function smsStatus(message=''){
     $('sms-status').hidden=!message;tell('sms-status',message);
@@ -1091,7 +1088,7 @@ if (document.body.dataset.role === 'passenger') {
       }
     }catch{
       if(current===r&&(!r.vehicle?.plate||!r.vehicle?.phone))
-        shown('share-hint','未能帶入首頁資料，請在該單確認。');
+        shown('share-hint','未能帶入首頁資料，請回清單再開這筆行程。');
     }finally{fillingVehicle.delete(r.id);}
   }
   async function recoverShare(id){
@@ -1109,11 +1106,11 @@ if (document.body.dataset.role === 'passenger') {
     }
   }
   $('renew-sms').onclick=async()=>{
-    if(!current||isLocal(current)||current.link_expired||renewingId!==null)return;
+    if(!current||isLocal(current)||current.link_expired||renewingId!==null||$('apply-home-vehicle').disabled)return;
     if(!confirm('舊連結會失效，位置分享會暫停，乘客需用新連結重新開啟。要更新嗎？'))return;
     const id=current.id;
     renewingId=id;linkRevision++;riderRevision++;clearTimeout(riderTimer);clearRiderNav();stopWatch();
-    $('arrival-share-details').open=true;
+    $('share-details').open=true;
     // Until the server confirms the replacement (or a subsequent read),
     // don't leave a potentially revoked link available for copying.
     token='';paintShare(current,token);
