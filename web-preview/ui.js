@@ -316,7 +316,6 @@ if (document.body.dataset.role === 'passenger') {
     $('map').hidden=true;
     $('map').setAttribute('aria-expanded','false');
     tell('map','看司機位置');
-    $('position-time').hidden=true;tell('position-time','');
     driverPanel();
     lastLocationNotice=null;trackUpdate(driverUpdates,'location',null);paintDriverUpdates();
     hideMap();
@@ -437,7 +436,6 @@ if (document.body.dataset.role === 'passenger') {
       if(!progressBusy&&(d.progress?.updated||null)!==savedProgress)paintProgress(d.progress);
       if(d.map_allowed && d.location?.ttl_ms>0 && osmUrl(d.location)){
         point=d.location;
-        tell('position-time','更新 '+viewTime(point.received));$('position-time').hidden=false;
         clearTimeout(expiryTimer);
         expiryTimer=setTimeout(clearLocation,Math.min(point.ttl_ms,45000));
         $('map').hidden=false;
