@@ -141,7 +141,6 @@ body[data-role=driver] main{padding-top:10px}
 .flight-note{font-size:.9rem;color:#53645f;margin:.25rem 0 .5rem}
 
 .driver-contact-row{display:flex;flex-wrap:wrap;align-items:center;column-gap:10px}
-#passenger-receipt{margin:0 0 0 auto;font-size:.86rem;color:#465750;text-align:right;white-space:nowrap}
 
 #driver-sharing-state{color:#42645d;font-size:.875rem;font-weight:normal}
 
@@ -171,10 +170,13 @@ button.contact-icon{position:relative;width:44px;padding:0}
 .driver-card-row{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,max-content);justify-content:center;align-items:center;column-gap:clamp(14px,6vw,30px)}
 .driver-card-main{min-width:0}
 .driver-card-side{justify-self:end;text-align:right;max-width:min(43vw,220px);overflow-wrap:anywhere}
-.driver-card-photo .car-thumb{display:block;width:clamp(78px,29vw,144px);height:62px;background:transparent;border-radius:0}
-.driver-card-row.has-car-details{grid-template-columns:minmax(96px,max-content) minmax(0,max-content) minmax(0,max-content);column-gap:clamp(8px,3vw,20px)}
-.driver-card-row.has-car-details .driver-card-side{max-width:min(25vw,165px);font-size:.9rem}
-.driver-card-row.has-car-details .driver-card-photo .car-thumb{width:clamp(64px,26vw,144px);max-width:100%}
+.driver-car-group{display:flex;align-items:center;justify-content:end;gap:clamp(4px,2vw,10px);min-width:0;max-width:min(51vw,236px)}
+.driver-card-photo{min-width:44px}
+.driver-card-photo .car-thumb{display:block;width:clamp(62px,26vw,132px);max-width:100%;height:62px;background:transparent;border-radius:0}
+.driver-car-group .driver-card-side{text-align:left;min-width:0}
+.rider-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.rider-receipt{font-size:.85rem;color:#465750;white-space:nowrap}
+#meeting-receipt{grid-column:1/-1;text-align:right}
 #driver-car-color,#driver-car-model{display:block}
 #driver-car-model{font-weight:600}
 #driver-plate-right{font-size:1.12rem}

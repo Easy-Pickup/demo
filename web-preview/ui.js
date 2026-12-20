@@ -500,7 +500,7 @@ if (document.body.dataset.role === 'passenger') {
     const {color,model}=photo?carColorAndModel(carModel):{color:'',model:carModel};
     const rightPlate=!photo&&!model?carPlate:'';
     const leftPlate=rightPlate?'':carPlate;
-    $('driver-card-row').classList.toggle('has-car-details',photo&&Boolean(color||model));
+    $('driver-car-group').hidden=!(photo||color||model||rightPlate);
     $('driver-card-photo').hidden=!photo;
     $('passenger-car-photo').hidden=!photo;
     shown('driver-car-color',color);
@@ -512,7 +512,7 @@ if (document.body.dataset.role === 'passenger') {
     $('driver-title').classList.toggle('sr-only',Boolean(rightPlate));
   }
   function driverPanel(){
-    $('driver-panel').hidden=$('driver-contact').hidden&&!hasVehicle&&$('map').hidden&&$('passenger-receipt').hidden;
+    $('driver-panel').hidden=$('driver-contact').hidden&&!hasVehicle&&$('map').hidden;
   }
   function showContact(phone) {
     passengerChat.setPhone(phone);
@@ -545,17 +545,13 @@ if (document.body.dataset.role === 'passenger') {
   };
   let flightTimer=null, seenMeeting=null, savedProgress=null, progressBusy=false, reportEpoch=0;
   function paintLatestReport(report){
-    let text='';
-    if(report){
-      const seen=Number.isFinite(Date.parse(report.seen_at));
-      const suffix=seen?' '+taipeiClock.format(new Date(report.seen_at)):'';
-      if(report.kind==='meeting')text=seen?'柱號已讀'+suffix:report.number+' 號柱已回報';
-      if(report.kind==='progress')text=seen?'進度已讀'+suffix:'已回報：'+(stageLabels[report.stage]||'進度');
-      if(report.kind==='location')text=report.location_state==='cleared'?'位置已撤回':
-        seen?'位置已讀'+suffix:report.location_state==='expired'?'位置分享已到期':'位置已分享';
-    }
-    shown('passenger-receipt',text);
-    driverPanel();
+    const seen=Number.isFinite(Date.parse(report?.seen_at));
+    const receipt=seen?'司機已讀 '+taipeiClock.format(new Date(report.seen_at)):'';
+    const progress=report?.kind==='progress'?receipt:'';
+    shown('arrival-receipt',isDeparture?'':progress);
+    shown('departure-receipt',isDeparture?progress:'');
+    shown('meeting-receipt',!isDeparture&&report?.kind==='meeting'?(receipt||'已回報'):'');
+    shown('location-receipt',report?.kind==='location'&&report.location_state==='shared'?receipt:'');
   }
   function recordLocalReport(result){
     if(Object.hasOwn(result,'latest_report')){reportEpoch++;paintLatestReport(result.latest_report);}
@@ -671,7 +667,7 @@ if (document.body.dataset.role === 'passenger') {
     } catch(e) {
       document.title='Easy Pickup｜接送行程';
       clearLocation();
-      shown('passenger-receipt','');paintDriverTitle();passengerPhoto();passengerChat.configure();showContact();driverPanel();
+      paintLatestReport();paintDriverTitle();passengerPhoto();passengerChat.configure();showContact();driverPanel();
       $('plane').hidden=true;$('rider').hidden=true;clearTimeout(flightTimer);
       if(e.status===409&&e.code==='not_open_yet'){
         $('claim').hidden=true;passengerNotice(e.message);
