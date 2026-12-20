@@ -110,8 +110,11 @@ function smsDraft(r,url) {
     const contact=[v.plate?'車牌：'+v.plate:'',v.phone?'手機：'+v.phone:''].filter(Boolean).join('｜');
     if(r.kind==='departure'){
       const when=[day,r.dispatchTime].filter(Boolean).join(' ');
-      return ['您好，我是'+(when?' '+when+' 的':'這趟')+'送機司機。',contact,vehicleLine,
-        url?'上車前可查看司機位置：':'',url,'如需調整上車時間或地點，請回覆這則訊息。'].filter(Boolean).join('\n');
+      const car=[v.plate?'車牌：'+v.plate:'',description].filter(Boolean).join('｜');
+      const instruction=when?'請您'+(day==='今天'?'':' ')+when+' 在約定的上車地點等候。':'請您在約定的時間與地點等候。';
+      return ['您好，我是您的送機司機。',car,v.phone?'手機：'+v.phone:'',instruction+
+        '如果上車時間或地點有變，請先回覆這則簡訊，謝謝！',
+        url?'也可點開以下連結，查看我的位置：':'',url].filter(Boolean).join('\n');
     }
     const minutes=approachMinutes(r.details?.approach_minutes);
     const meetup='拿到行李或快出關時，請先回我一聲。'+
@@ -1271,7 +1274,7 @@ if (document.body.dataset.role === 'passenger') {
     const field=$(id);
     if(!field.value||renewingId===current?.id)return;
     try{await navigator.clipboard.writeText(field.value);tell('feedback','已複製，尚未送出。');}
-    catch{$('share-details').open=true;const details=field.closest('details');if(details)details.open=true;field.focus();field.select();try{field.setSelectionRange(0,field.value.length);}catch{}tell('feedback','請長按選取的文字，再複製。');}
+    catch{const details=field.closest('details');if(details)details.open=true;field.focus();field.select();try{field.setSelectionRange(0,field.value.length);}catch{}tell('feedback','請長按選取的文字，再複製。');}
   }
   $('sms').onclick=()=>{if(!$('sms').disabled) return copyField('message');};
   $('copy-line-report').onclick=()=>copyField('line-report');

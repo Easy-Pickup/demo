@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.31"><script type="module" src="/ui.js?v=0.13.31"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.32"><script type="module" src="/ui.js?v=0.13.32"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden><input type="text" name="username" value="driver" autocomplete="username" hidden><label for="secret">密碼</label><input id="secret" name="password" type="password" required autocomplete="current-password"><button id="sign-in" type="submit">登入</button></form>
@@ -56,8 +56,8 @@
 </div></details>
 
 
-<details class="entry-section"><summary>LINE 回報</summary><label class="sr-only" for="line-report">LINE 回報內容</label><textarea id="line-report" readonly rows="3"></textarea><button id="copy-line-report" type="button" class="quiet">複製回報</button></details>
 <details id="trip-note" hidden><summary>原始派單</summary><p id="trip-note-view" class="dispatch-original"></p></details>
+<details id="line-report-panel" class="entry-section"><summary>LINE 回報</summary><label class="sr-only" for="line-report">LINE 回報內容</label><textarea id="line-report" readonly rows="3"></textarea><button id="copy-line-report" type="button" class="quiet">複製回報</button></details>
 <details class="entry-section"><summary>備註</summary><form id="dispatch-memo-form"><label class="sr-only" for="dispatch-memo">備註</label><input id="dispatch-memo" maxlength="300" autocomplete="off"><button class="quiet" type="submit">儲存</button></form></details>
 <button id="end" type="button" class="quiet end-trip">結束行程</button>
 </section></section>
