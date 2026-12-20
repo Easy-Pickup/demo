@@ -341,6 +341,22 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.req(api+'/link',KEY)[1]['passenger'],a['passenger'])
         self.assertEqual(self.req('/api/passenger/state',a['passenger'],cookie=cookie)[1]['vehicle'],saved)
 
+    def test_vehicle_description_is_optional_and_fill_preserves_the_trip(self):
+        ride=self.book()
+        cookie=self.claim(ride)
+        v={'plate':'TEST-01','phone':'0900000001','description':'白色 Toyota Altis'}
+        args=dict(v,description='壞資料\n另起一行')
+        self.assertEqual(self.driver(ride,'vehicle',args)[0],400)
+        self.assertEqual(self.driver(ride,'vehicle',dict(v,mode='fill'))[1]['vehicle'],v)
+        self.assertEqual(self.driver(ride,'vehicle',dict(v,description='紅色',mode='fill'))[1]['vehicle'],v)
+        now=self.req('/api/passenger/state',ride['passenger'],cookie=cookie)[1]
+        self.assertEqual(now['vehicle'],v)
+        self.driver(ride,'vehicle',dict(v,description=''))
+        self.assertEqual(self.driver(ride,'vehicle',dict(v,mode='fill'))[1]['vehicle']['description'],'')
+        payload={'day':TODAY,'flight':'BR810',**v}
+        self.assertEqual(self.req('/api/driver/rides',KEY,payload)[1]['vehicle'],v)
+        self.assertEqual(self.req('/api/driver/rides',KEY,dict(payload,description=42))[0],400)
+
     def test_same_invite_can_be_recovered_by_driver_without_unbinding(self):
         ride=self.book(); key=ride['passenger']; viewer=self.claim(ride)
         route='/api/driver/rides/'+ride['id']+'/link'

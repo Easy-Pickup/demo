@@ -89,19 +89,25 @@ function passengerUrl(invite, origin, waitPage) {
     return 'https://easy-pickup.github.io/demo/pickup-wait.html#'+invite;
   return new URL('/p#'+invite,origin).href;
 }
+function cleanVehicleDescription(value) {
+  const raw=String(value||'').trim();
+  return raw.length<=40&&!/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(raw)?raw:null;
+}
 function smsDraft(r,url) {
     const v=r.vehicle||{};
     const parts=new Intl.DateTimeFormat('en',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
     const today=['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
     const day=r.day===today?'今天':(r.day?r.day.replaceAll('-','/'):'');
+    const description=cleanVehicleDescription(v.description);
+    const vehicleLine=description?'車輛：'+description:'';
     const contact=[v.plate?'車牌：'+v.plate:'',v.phone?'手機：'+v.phone:''].filter(Boolean).join('｜');
     if(r.kind==='departure'){
       const when=[day,r.dispatchTime].filter(Boolean).join(' ');
-      return ['您好，我是'+(when?' '+when+' 的':'這趟')+'送機司機。',contact,
+      return ['您好，我是'+(when?' '+when+' 的':'這趟')+'送機司機。',contact,vehicleLine,
         url?'上車前可查看司機位置：':'',url,'如需調整上車時間或地點，請回覆這則訊息。'].filter(Boolean).join('\n');
     }
     return ['歡迎回國！我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
-      contact,url?'點開可看接機進度，也能回報目前進度或會面點。開啟連結不會分享位置。':'',url,'到會面點後，也可以直接回覆這則簡訊，告訴我您在幾號柱。'].filter(Boolean).join('\n');
+      contact,vehicleLine,url?'點開可看接機進度，也能回報目前進度或會面點。開啟連結不會分享位置。':'',url,'到會面點後，也可以直接回覆這則簡訊，告訴我您在幾號柱。'].filter(Boolean).join('\n');
 }
 function normalizeRecipient(value) {
   const raw=String(value||'').normalize('NFKC').trim();
@@ -399,8 +405,8 @@ if (document.body.dataset.role === 'passenger') {
         clearTimeout(flightTimer);updateFlight();
       }
       const v=d.vehicle||{};
-      $('vehicle').hidden=!v.plate;
-      tell('vehicle',v.plate?'車牌 '+v.plate:'');
+      const vehicleLabel=[v.plate?'車牌 '+v.plate:'',cleanVehicleDescription(v.description)].filter(Boolean).join('　');
+      shown('vehicle',vehicleLabel);
       showContact(v.phone);
       $('clear-point').hidden=!d.passenger_shared;
       if(!$('meeting-send').disabled)showMeeting(d.meeting);
@@ -443,7 +449,7 @@ if (document.body.dataset.role === 'passenger') {
   $('day').value=today;
   try {
     const saved=JSON.parse(localStorage.getItem('ep-driver-contact')||'null');
-    if(saved){$('plate').value=saved.plate||'';$('phone').value=saved.phone||'';}
+    if(saved){$('plate').value=saved.plate||'';$('phone').value=saved.phone||'';$('vehicle-description').value=cleanVehicleDescription(saved.description)||'';}
   } catch {}
   const dispatchTimes = new Map(), dispatchNotes = new Map(), recipients = new Map();
   const recipientKey=id=>'ep-recipient-'+id;
@@ -644,16 +650,18 @@ if (document.body.dataset.role === 'passenger') {
   function driverContact(){
     const plate=$('plate').value.trim().toUpperCase(), phone=$('phone').value.trim().replace(/[\s()-]/g,'');
     if((plate&&!/^[0-9A-Z-]{2,12}$/.test(plate))||(phone&&!/^\+?[0-9]{8,15}$/.test(phone)))throw Error('請核對我的車牌與電話。');
-    return {plate,phone};
+    const description=cleanVehicleDescription($('vehicle-description').value);
+    if(description===null)throw Error('車型／顏色限 40 字，請用單行。');
+    return description?{plate,phone,description}:{plate,phone};
   }
   $('driver-profile').onsubmit=e=>{
     e.preventDefault();
     const status=$('driver-profile-status');status.hidden=false;
     try{
       const v=driverContact();
-      if(v.plate||v.phone)localStorage.setItem('ep-driver-contact',JSON.stringify(v));
+      if(v.plate||v.phone||v.description)localStorage.setItem('ep-driver-contact',JSON.stringify(v));
       else localStorage.removeItem('ep-driver-contact');
-      $('plate').value=v.plate;$('phone').value=v.phone;tell('driver-profile-status','已儲存');
+      $('plate').value=v.plate;$('phone').value=v.phone;$('vehicle-description').value=v.description||'';tell('driver-profile-status','已儲存');
     }catch(err){tell('driver-profile-status',err.name==='Error'?err.message:'這個瀏覽器無法儲存');}
   };
   const noteKey=id=>'ep-dispatch-note-'+id;
@@ -968,11 +976,12 @@ if (document.body.dataset.role === 'passenger') {
     form.hidden=isLocal(r)||r.link_expired;
     if(!$('ride-plate').matches?.(':focus'))$('ride-plate').value=vehicle.plate||$('plate').value;
     if(!$('ride-phone').matches?.(':focus'))$('ride-phone').value=vehicle.phone||$('phone').value;
+    if(!$('ride-vehicle-description').matches?.(':focus'))$('ride-vehicle-description').value=vehicle.description??savedDriverVehicle().description??'';
     $('message').value=smsDraft({...r,dispatchTime},url);
     const missingLink=!url&&!isLocal(r);
     $('sms').disabled=renewingId===r.id||r.link_expired||missingLink||needsVehicle;
     const hint=r.link_expired?'連結已到期，僅供預覽。':renewingId===r.id?'正在更新連結…':
-      needsVehicle?(isLocal(r)?'先啟用乘客連結，再補齊車牌與手機。':'請先補齊「車牌與手機」。'):missingLink?'尚未取得乘客連結。':'';
+      needsVehicle?(isLocal(r)?'先啟用乘客連結，再補齊車牌與手機。':'請先補齊車牌和手機。'):missingLink?'尚未取得乘客連結。':'';
     shown('share-hint',hint);
     const summary=$('share-details').querySelector?.('summary');
     if(summary)summary.textContent='給乘客'+(needsVehicle&&!form.hidden?' · 缺車牌或手機':'');
@@ -986,7 +995,9 @@ if (document.body.dataset.role === 'passenger') {
     const r=current,plate=$('ride-plate').value.trim().toUpperCase(),phone=normalizeRecipient($('ride-phone').value);
     $('ride-vehicle-save').disabled=true;
     try{
-      const result=await command('vehicle',{plate,phone},r.id);
+      const description=cleanVehicleDescription($('ride-vehicle-description').value);
+      if(description===null)throw Error('車型／顏色限 40 字，請用單行。');
+      const result=await command('vehicle',{plate,phone,description},r.id);
       if(current===r){linkRevision++;r.vehicle=result.vehicle;paintShare(r,token);shown('ride-vehicle-status','已儲存');if(!token)recoverShare(r.id);}
     }catch(err){if(current===r)shown('ride-vehicle-status',err.message);}
     finally{$('ride-vehicle-save').disabled=false;}
@@ -1000,26 +1011,27 @@ if (document.body.dataset.role === 'passenger') {
       const saved=JSON.parse(localStorage.getItem('ep-driver-contact')||'null');
       const plate=String(saved?.plate||'').trim().toUpperCase();
       const phone=normalizeRecipient(saved?.phone);
-      return {plate:/^[A-Z0-9-]{2,12}$/.test(plate)?plate:'',phone};
+      return {plate:/^[A-Z0-9-]{2,12}$/.test(plate)?plate:'',phone,description:cleanVehicleDescription(saved?.description)||''};
     }catch{return {};}
   }
   async function fillMissingVehicle(r){
     const vehicle=r.vehicle||{};
-    if((vehicle.plate&&vehicle.phone)||isLocal(r)||r.link_expired||fillingVehicle.has(r.id))return;
+    if(isLocal(r)||r.link_expired||fillingVehicle.has(r.id))return;
     const profile=savedDriverVehicle();
     const plate=vehicle.plate||profile.plate,phone=vehicle.phone||profile.phone;
-    if(!plate||!phone)return;
+    const description=!Object.hasOwn(vehicle,'description')&&profile.description?profile.description:'';
+    if(!plate||!phone||(vehicle.plate&&vehicle.phone&&!description))return;
     fillingVehicle.add(r.id);
     const revision=linkRevision;
     try{
-      const result=await command('vehicle',{plate,phone,mode:'fill'},r.id);
+      const result=await command('vehicle',{plate,phone,mode:'fill',...(description?{description}:{})},r.id);
       if(current===r&&linkRevision===revision&&renewingId!==r.id){
         r.vehicle=result.vehicle;
         paintShare(r,token);
       }
     }catch{
       if(current===r&&(!r.vehicle?.plate||!r.vehicle?.phone))
-        shown('share-hint','未能帶入首頁資料，請在「車牌與手機」確認。');
+        shown('share-hint','未能帶入首頁資料，請在該單確認。');
     }finally{fillingVehicle.delete(r.id);}
   }
   async function recoverShare(id){

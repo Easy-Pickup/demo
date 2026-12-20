@@ -357,6 +357,12 @@ def dispatch_fields(data):
     return fields
 
 
+def vehicle_description(value):
+    if not isinstance(value,str) or len(value)>40 or re.search(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]',value):
+        return None
+    return value.strip()
+
+
 def record_receipt(ride, data, reader):
     requested = data.get('versions')
     if not isinstance(requested,dict) or not requested or len(requested)>3:
@@ -666,6 +672,10 @@ class Pickup:
             phone=phone.strip().replace(' ','').replace('-','')
             if plate and not re.fullmatch(r'[A-Z0-9-]{2,12}',plate) or phone and not re.fullmatch(r'\+?[0-9]{8,15}',phone):
                 return 400, {'error':'請核對車牌和聯絡電話'}, None
+            description=vehicle_description(data.get('description',''))
+            if description is None:return 400, {'error':'車型／顏色限 40 字，請用單行'},None
+            vehicle={'plate':plate,'phone':phone}
+            if description:vehicle['description']=description
             flight_day=data.get('flight_day','') if kind=='departure' else date
             if flight_day and flight_day not in (date,(day+dt.timedelta(days=1)).isoformat()):
                 return 400, {'error':'請核對起飛日'},None
@@ -687,7 +697,7 @@ class Pickup:
                 hashed = hashlib.sha256(passenger.encode()).digest()
                 expires = dt.datetime.combine(day+dt.timedelta(days=1),dt.time.min,tzinfo=TW)
                 ride=dict(day=date,flight=f,kind=kind,hash=hashed,expires=expires,latest=None,active=False,
-                          stream=None,viewer=None,invite_version=version,vehicle=dict(plate=plate,phone=phone),
+                          stream=None,viewer=None,invite_version=version,vehicle=vehicle,
                           dispatch_time=dispatch_time,flight_day=flight_day,details=details)
                 self.save_ride(ident,ride,create=True)
                 self.rides[ident]=ride
@@ -739,10 +749,16 @@ class Pickup:
                 mode=data.get('mode','edit')
                 if mode not in ('edit','fill') or not isinstance(plate,str) or not re.fullmatch(r'[A-Z0-9-]{2,12}',plate) or not isinstance(phone,str) or not re.fullmatch(r'\+?[0-9]{8,15}',phone):
                     return 400, {'error':'請核對車牌與手機'},None
+                saved=ride.get('vehicle',{})
                 vehicle={'plate':plate,'phone':phone}
+                if 'description' in saved:vehicle['description']=saved['description']
+                if 'description' in data:
+                    description=vehicle_description(data['description'])
+                    if description is None:return 400, {'error':'車型／顏色限 40 字，請用單行'},None
+                    if mode=='edit' or 'description' not in saved:vehicle['description']=description
                 if mode=='fill':
-                    saved=ride.get('vehicle',{})
-                    vehicle={k:saved.get(k) or v for k,v in vehicle.items()}
+                    for k in ('plate','phone'):
+                        if saved.get(k):vehicle[k]=saved[k]
                     if vehicle==saved:
                         return 200, {'vehicle':vehicle},None
                 candidate=dict(ride,vehicle=vehicle)

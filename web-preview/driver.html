@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.14"><script type="module" src="/ui.js?v=0.13.14"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy-Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.16"><script type="module" src="/ui.js?v=0.13.16"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden><input type="text" name="username" value="driver" autocomplete="username" hidden><label for="secret">密碼</label><input id="secret" name="password" type="password" required autocomplete="current-password"><button id="sign-in" type="submit">登入</button></form>
@@ -31,6 +31,7 @@
 <details id="driver-vehicle" class="card"><summary>我的車牌與電話</summary><form id="driver-profile">
 <label for="plate">我的車牌</label><input id="plate" maxlength="12" autocomplete="off">
 <label for="phone">我的電話</label><input id="phone" type="tel" maxlength="20" autocomplete="tel">
+<label for="vehicle-description">車型／顏色（選填）</label><input id="vehicle-description" maxlength="40" placeholder="例如：白色 Toyota Altis" autocomplete="off">
 <button type="submit" class="quiet">儲存</button><p id="driver-profile-status" role="status" hidden></p>
 </form></details></div>
 <section id="manage" class="card" hidden><button id="overview-tab" type="button" class="back quiet">‹ 行程</button><h2 id="trip"></h2><div id="driver-flight-meta" class="flight-meta" hidden><span id="driver-terminal" class="terminal-title" hidden></span><span id="driver-flight-right" class="flight-data-right" hidden><span id="driver-flight-status" class="flight-state-badge" hidden></span><span id="driver-flight-change" class="flight-change" hidden></span></span></div><p id="driver-flight-note" class="flight-note" role="status" hidden></p><p id="dispatch-time-display" hidden></p><details id="edit-pickup-time" class="entry-section" hidden><summary id="pickup-time-summary">上車時間</summary><form id="pickup-time-form"><label class="sr-only" for="pickup-time-edit">上車時間（24 小時制）</label><input id="pickup-time-edit" type="text" inputmode="numeric" placeholder="24 小時制，如 0600" maxlength="5" autocomplete="off" required><button id="pickup-time-save" type="submit" class="quiet">儲存</button><span id="pickup-time-status" role="status"></span></form></details><p id="link-expired" hidden>乘客連結已到期</p><details id="edit-flight-day" class="entry-section" hidden><summary>起飛日</summary><form id="flight-day-form"><label for="flight-day-value">起飛日</label><input id="flight-day-value" type="date" required><button type="submit" class="quiet">儲存</button></form></details><p id="rider-opened" role="status" hidden></p><details id="trip-note" hidden><summary>完整派單</summary><p id="trip-note-view" class="dispatch-original"></p></details><p id="dispatch-sync-status" role="status" hidden></p><button id="dispatch-sync" type="button" class="quiet" hidden>同步這支手機的舊單明細</button><section id="arrival-progress" class="flight-card" hidden><h3>乘客進度</h3><p id="progress-driver" class="progress-driver" role="status" hidden></p><p id="progress-driver-time" class="progress-driver-time" hidden></p><p id="meeting-driver" class="progress-driver" role="status" hidden></p><p id="passenger-point" aria-live="polite"></p><button id="rider-map" type="button" class="quiet" hidden>乘客位置</button><iframe id="rider-frame" title="乘客回傳位置地圖" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe><a id="rider-nav" class="button" target="_blank" rel="noopener noreferrer" hidden>預覽到乘客的路線</a>
@@ -43,9 +44,10 @@
 <label for="route-dropoff">下車地址</label><input id="route-dropoff" maxlength="120" autocomplete="off">
 <button type="submit" class="quiet">儲存</button></form></details>
 <details id="share-details"><summary>給乘客</summary><p id="share-hint" role="status" hidden></p>
-<details id="ride-vehicle" class="entry-section"><summary>車牌與手機</summary><form id="ride-vehicle-form">
+<details id="ride-vehicle" class="entry-section"><summary>車牌、手機與車型</summary><form id="ride-vehicle-form">
 <label for="ride-plate">車牌</label><input id="ride-plate" maxlength="12" required>
 <label for="ride-phone">司機手機</label><input id="ride-phone" type="tel" maxlength="20" required>
+<label for="ride-vehicle-description">車型／顏色（選填）</label><input id="ride-vehicle-description" maxlength="40" autocomplete="off">
 <button id="ride-vehicle-save" class="quiet">儲存</button><p id="ride-vehicle-status" role="status" hidden></p></form></details>
 <form id="recipient-form"><label for="recipient">收件號碼</label><div class="recipient-row"><input id="recipient" type="tel" maxlength="28" autocomplete="off"><button class="quiet" type="submit">儲存</button></div></form>
 <button id="enable-link" type="button" class="quiet" hidden>啟用乘客連結</button><div class="actions message-actions"><button id="sms" type="button" disabled>複製簡訊</button><a id="open-messages" class="button" aria-disabled="true">開啟訊息</a></div>
