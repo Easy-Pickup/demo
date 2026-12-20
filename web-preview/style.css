@@ -148,3 +148,5 @@ body[data-role=driver] main{padding-top:10px}
 #driver-sharing-state{color:#42645d;font-size:.875rem;font-weight:normal}
 
 #flight-day-value{min-width:0;max-width:100%;-webkit-min-logical-width:0}
+
+#feedback:empty{display:none}
