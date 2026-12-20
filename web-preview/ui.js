@@ -424,20 +424,30 @@ function nextDriverLocation(previous, latest){
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
   const passengerChat=makeRideChat('passenger','driver-contact','call','text-driver');
-  let passengerPhotoVersion='', passengerPhotoRequest=0;
+  let passengerPhotoVersion='', passengerPhotoRequest=0, passengerPhotoReady=false;
   async function passengerPhoto(version=''){
     if(version===passengerPhotoVersion)return;
     passengerPhotoVersion=version;
-    const request=++passengerPhotoRequest;
-    paintCarPhoto('passenger-car-photo','');
+    const request=++passengerPhotoRequest, img=$('passenger-car-photo');
+    passengerPhotoReady=false;img.removeAttribute('src');paintCarIdentity();
     if(!version)return;
     try{
       const photo=await api('/api/passenger/vehicle-photo',key);
-      if(request===passengerPhotoRequest&&version===photo.version)paintCarPhoto('passenger-car-photo',photo.jpeg);
-      else if(request===passengerPhotoRequest)passengerPhotoVersion='';
+      if(request!==passengerPhotoRequest)return;
+      if(version!==photo.version){passengerPhotoVersion='';return;}
+      const src=photoSource(photo.jpeg);
+      if(!src)return;
+      img.setAttribute('src',src);
+      if(typeof img.decode==='function'){
+        try{await img.decode();}catch{
+          if(request===passengerPhotoRequest)img.removeAttribute('src');
+          return;
+        }
+      }
+      if(request!==passengerPhotoRequest)return;
+      passengerPhotoReady=true;paintCarIdentity();
     }catch{if(request===passengerPhotoRequest)passengerPhotoVersion='';}
   }
-
   let mapEnabled=false, point=null, expiryTimer=null, isDeparture=false, lastLocationNotice=null;
   const driverUpdates=updateState();
   const paintDriverUpdates=()=>renderUpdate('driver-panel','driver',driverUpdates);
@@ -469,13 +479,25 @@ if (document.body.dataset.role === 'passenger') {
       paintDriverUpdates();
     }
   }
-  let hasVehicle=false;
+  let hasVehicle=false, carPlate='', carModel='';
   function paintDriverTitle(vehicle={}){
-    const parts=[vehicle.plate,cleanVehicleDescription(vehicle.description)].filter(Boolean);
-    hasVehicle=parts.length>0;
-    shown('driver-plate',vehicle.plate||'');
-    shown('driver-car-model',(cleanVehicleDescription(vehicle.description)||'').replace(/\s+/gu,' '));
-    $('driver-title-default').hidden=hasVehicle;
+    carPlate=vehicle.plate||'';
+    carModel=(cleanVehicleDescription(vehicle.description)||'').replace(/\s+/gu,' ');
+    hasVehicle=Boolean(carPlate||carModel);
+    paintCarIdentity();
+  }
+  function paintCarIdentity(){
+    const photo=passengerPhotoReady&&Boolean(carPlate);
+    const rightModel=!photo&&carModel;
+    const rightPlate=!photo&&!rightModel?carPlate:'';
+    const leftPlate=rightPlate?'':carPlate;
+    $('passenger-car-photo').hidden=!photo;
+    shown('driver-car-model',rightModel||'');
+    shown('driver-plate-right',rightPlate);
+    shown('driver-plate',leftPlate);
+    $('driver-card-side').hidden=!(photo||rightModel||rightPlate);
+    $('driver-title-default').hidden=Boolean(leftPlate);
+    $('driver-title').classList.toggle('sr-only',Boolean(rightPlate));
   }
   function driverPanel(){
     $('driver-panel').hidden=$('driver-contact').hidden&&!hasVehicle&&$('map').hidden&&$('passenger-receipt').hidden;
