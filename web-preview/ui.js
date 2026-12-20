@@ -929,7 +929,7 @@ if (document.body.dataset.role === 'passenger') {
   }
   setTimeout(pollList,20000);
   function paintDriverTerminal(raw,status='',change=null,kind='arrival',flightTime=null){
-    const summary=flightLine(raw,'',true);
+    const summary=flightLine(raw);
     const time=flightTimeParts(change,kind,flightTime,current?.flight_day||current?.day);
     tell('driver-terminal',summary);$('driver-terminal').hidden=!summary;
     tell('driver-flight-status',status);$('driver-flight-status').hidden=!status;

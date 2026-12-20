@@ -121,15 +121,17 @@ main{max-width:34rem;padding-top:18px}
 .trip-list button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px}
 .trip-list-status{font-size:.9rem;font-weight:800;color:#9c241b;text-align:right;white-space:nowrap}
 
-.trip-list-terminal{display:block;font-size:.85rem;margin-top:2px}
-.terminal-title{font-size:1.25rem;font-weight:800;color:#075850;margin:.3rem 0 .65rem}
+.trip-list-terminal{display:block;font-size:.85rem;margin-top:2px;color:#123e39}
 
 .flight-meta{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
 .trip-list-meta{grid-column:1/-1}
 .flight-change{display:inline-flex;gap:.4em;align-items:baseline;flex-wrap:wrap;justify-content:flex-end;margin-inline-start:auto;font-weight:700;font-size:.9rem;color:#8b3d12}
 .flight-time-old{color:#64748b;text-decoration:line-through}
-#driver-flight-meta{margin:4px 0 8px}
-#driver-flight-meta .terminal-title{margin:0}
+#driver-flight-meta{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:4px 12px;margin:4px 0 8px}
+#driver-flight-meta .trip-list-terminal{grid-column:1;margin:0;font-size:1.12rem}
+#driver-flight-meta .flight-data-right{display:contents}
+#driver-flight-meta .flight-state-badge{grid-column:2;justify-self:end;font-size:1.05rem}
+#driver-flight-meta .flight-change{grid-column:1/-1;justify-self:end;font-size:1.05rem}
 
 .flight-data-right{display:flex;align-items:baseline;justify-content:flex-end;flex-wrap:wrap;gap:4px 10px;margin-inline-start:auto;text-align:right}
 .flight-state-badge{font-size:.9rem;font-weight:800;color:#0c6257;white-space:nowrap}
