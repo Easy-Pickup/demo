@@ -504,6 +504,25 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.driver(a,'point',dict(base,stream=new['stream']))[0],200)
         self.assertEqual(self.driver(a,'point',dict(base,lat=999,stream=new['stream']))[0],400)
 
+    def test_public_pickup_ready_scopes_cors_to_published_waiting_page(self):
+        for origin, expected in [('https://easy-pickup.github.io','https://easy-pickup.github.io'),
+                                 ('https://example.invalid',None)]:
+            for endpoint, cors in [('/pickup-ready',expected),('/api/driver/rides',None)]:
+                conn=http.client.HTTPConnection('127.0.0.1',self.srv.server_port,timeout=3)
+                try:
+                    conn.request('GET',endpoint,headers={'Origin':origin})
+                    response=conn.getresponse()
+                    self.assertEqual(response.getheader('Access-Control-Allow-Origin'),cors)
+                    self.assertNotIn('Set-Cookie',response.headers)
+                    body=json.loads(response.read())
+                    if endpoint=='/pickup-ready':
+                        self.assertEqual(response.status,200)
+                        self.assertEqual(body,{'service':'easy-pickup','ready':True})
+                    else:
+                        self.assertEqual(response.status,401)
+                finally:
+                    conn.close()
+
     def test_public_shells_only_no_sensitive_fields_in_assets(self):
         for path in ('/','/p','/help','/ui.js','/style.css'):
             status,raw,_=self.req(path)

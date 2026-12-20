@@ -83,6 +83,12 @@ function osmUrl({lat,lon}) {
   });
   return url.href;
 }
+function passengerUrl(invite, origin, waitPage) {
+  if(!/^[A-Za-z0-9_-]{43}$/.test(invite))return '';
+  if(waitPage&&origin==='https://easy-pickup-preview.onrender.com')
+    return 'https://easy-pickup.github.io/demo/pickup-wait.html#'+invite;
+  return new URL('/p#'+invite,origin).href;
+}
 function smsDraft(r,url) {
     const v=r.vehicle||{};
     const parts=new Intl.DateTimeFormat('en',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
@@ -95,7 +101,7 @@ function smsDraft(r,url) {
         url?'上車前可查看司機位置：':'',url,'如需調整上車時間或地點，請回覆這則訊息。'].filter(Boolean).join('\n');
     }
     return url ? ['歡迎回國！我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
-      contact,'點開可看接機進度，也能回報目前進度或會面點。開啟連結不會分享位置。',url,'限同一瀏覽器開啟；接機結束後失效。'].filter(Boolean).join('\n') : '';
+      contact,'點開可看接機進度，也能回報目前進度或會面點。開啟連結不會分享位置。',url,'到會面點後，也可以直接回覆這則簡訊，告訴我您在幾號柱。'].filter(Boolean).join('\n') : '';
 }
 function normalizeRecipient(value) {
   const raw=String(value||'').normalize('NFKC').trim();
@@ -780,11 +786,17 @@ if (document.body.dataset.role === 'passenger') {
     if(watch!==null){tell('feedback','先暫停位置分享。');return;}
     show(r);
   }
-  let listRevision=0,listBusy=false;
+  let listRevision=0,listBusy=false,waitPage=false;
   const refresh=async()=>{
     const revision=++listRevision;
     const remote=await api('/api/driver/rides?summary=1',null);
-    if(revision===listRevision)$('storage-warning').hidden=remote.persistent!==false;
+    if(revision===listRevision){
+      $('storage-warning').hidden=remote.persistent!==false;
+      if(waitPage!==(remote.wait_page===true)){
+        waitPage=remote.wait_page===true;
+        if(current)paintShare(current,token);
+      }
+    }
     const rides=[...remote.rides,...[...departures.values()].map(r=>({...r,link_expired:r.day<today}))];
     const timeOf=r=>{
       try{return r.dispatch_time||dispatchTimes.get(r.id)||sessionStorage.getItem('ep-dispatch-time-'+r.id)||'';}catch{return dispatchTimes.get(r.id)||'';}
@@ -911,7 +923,7 @@ if (document.body.dataset.role === 'passenger') {
     if(!token&&!local&&!r.link_expired)recoverShare(r.id);
   }
   function paintShare(r,invite){
-    const url=invite?new URL('/p#'+invite,location.origin).href:'';
+    const url=invite?passengerUrl(invite,location.origin,waitPage):'';
     const dispatchTime=rideTime(r);
     $('message').value=r.link_expired?'':smsDraft({...r,dispatchTime},url);
     $('sms').disabled=renewingId===r.id||!$('message').value;

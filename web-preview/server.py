@@ -39,6 +39,7 @@ STATIC = {'/': ('driver.html', 'text/html'), '/p': ('passenger.html', 'text/html
 FLIGHT = re.compile(r'(?=[A-Z0-9]{2}[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[0-9]{1,4}[A-Z]?\Z')
 PASSENGER_STAGES = frozenset(('deplaned','passport','bags','customs','hall'))
 DEPARTURE_STAGES = frozenset({'getting_ready','at_pickup'})
+WAIT_ORIGIN = 'https://easy-pickup.github.io'
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z')
 STATUS = {200:'OK', 201:'Created', 400:'Bad Request', 401:'Unauthorized',
           404:'Not Found', 409:'Conflict', 413:'Payload Too Large'}
@@ -441,6 +442,8 @@ class Pickup:
         now = self.now()
         path = env['PATH_INFO']
         method = env['REQUEST_METHOD']
+        if path == '/pickup-ready' and method == 'GET':
+            return 200, {'service':'easy-pickup','ready':True}, None
         if path in STATIC and method == 'GET':
             file, mime = STATIC[path]
             return 200, (ROOT/file).read_bytes(), mime
@@ -600,7 +603,8 @@ class Pickup:
                     if info.get('state')=='available':
                         r['terminal']=info.get('terminal','')
                     r.update(driver_flight_labels(info,now,r['kind']))
-            return 200, {'persistent':self.store is not None,'rides':rows}, None
+            return 200, {'persistent':self.store is not None,'rides':rows,
+                         'wait_page':os.getenv('PICKUP_WAIT_PAGE')=='1'}, None
         if path == '/api/driver/rides' and method == 'POST':
             date = data.get('day')
             f = data.get('flight')
@@ -785,6 +789,10 @@ class Pickup:
             return [body]
         body = value if mime else json.dumps(value,ensure_ascii=False,allow_nan=False).encode()
         headers=HEADERS+[('Content-Type',(mime or 'application/json')+'; charset=utf-8'),('Content-Length',str(len(body)))]
+        if env.get('PATH_INFO')=='/pickup-ready' and env.get('REQUEST_METHOD')=='GET':
+            headers.append(('Vary','Origin'))
+            if env.get('HTTP_ORIGIN')==WAIT_ORIGIN:
+                headers.append(('Access-Control-Allow-Origin',WAIT_ORIGIN))
         if env.get('ep.set_cookie'):
             headers.append(('Set-Cookie',env['ep.set_cookie']))
         respond(f'{status} {STATUS[status]}',headers)

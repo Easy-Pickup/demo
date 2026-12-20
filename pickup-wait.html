@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://easy-pickup-preview.onrender.com; base-uri 'none'; form-action 'none'">
+<title>Easy-Pickup｜接送行程</title>
+<style>
+:root{font:17px/1.6 system-ui,sans-serif;color:#123e39;background:#eef7f5}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box}
+main{background:white;padding:24px;border:1px solid #d2e5e0;border-radius:18px;width:min(100%,410px);box-sizing:border-box}
+h1{font-size:1.4rem;margin:12px 0 4px} #english{color:#47635f;margin-top:0} p{margin:8px 0} header{font-weight:700;color:#075850}
+button{min-height:44px;background:#075850;color:#fff;border:0;border-radius:8px;padding:7px 15px;font:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid #a56810;outline-offset:2px}
+</style>
+<main>
+<header>Easy-Pickup</header>
+<h1 id="headline">正在開啟您的接機行程…</h1>
+<p id="english" lang="en">Opening your pickup details…</p>
+<p id="status" role="status" hidden></p>
+<p id="fallback" hidden>也可以直接回覆原簡訊。</p>
+<button id="retry" type="button" hidden>再試一次</button>
+<noscript><p>請開啟 JavaScript，或直接回覆原簡訊聯絡司機。</p></noscript>
+</main>
+<script src="./pickup-wait.js?v=2" defer></script>
+</html>
