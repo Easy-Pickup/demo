@@ -37,7 +37,7 @@ CSV_ATTRIBUTION = '桃園國際機場股份有限公司｜桃園國際機場即�
 STATIC = {'/': ('driver.html', 'text/html'), '/p': ('passenger.html', 'text/html'),
           '/help': ('help.html', 'text/html'), '/ui.js': ('ui.js', 'text/javascript'), '/style.css': ('style.css', 'text/css')}
 FLIGHT = re.compile(r'(?=[A-Z0-9]{2}[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[0-9]{1,4}[A-Z]?\Z')
-PASSENGER_STAGES = frozenset(('deplaned','passport','bags','customs','hall'))
+PASSENGER_STAGES = frozenset(('deplaned','passport','bags','customs','hall','shopping'))
 DEPARTURE_STAGES = frozenset({'getting_ready','at_pickup'})
 WAIT_ORIGIN = 'https://easy-pickup.github.io'
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z')
@@ -357,6 +357,27 @@ def dispatch_fields(data):
     return fields
 
 
+def record_receipt(ride, data, reader):
+    requested = data.get('versions')
+    if not isinstance(requested,dict) or not requested or len(requested)>3:
+        return None
+    kinds = {'location'} if reader=='passenger' else {'location','meeting','progress'}
+    if any(k not in kinds or not isinstance(v,str) or len(v)>40 for k,v in requested.items()):
+        return None
+    if reader=='passenger':
+        allowed={'location':ride.get('location_versions',[]) if ride.get('active') and ride.get('map_allowed') else []}
+    else:
+        point=ride.get('passenger_point')
+        allowed={k:[(ride.get(k) or {}).get('updated')] for k in ('meeting','progress')}
+        allowed['location']=[point['received'].isoformat()] if point else []
+    receipts = ride.setdefault(reader+'_seen',{})
+    accepted={}
+    for kind,version in requested.items():
+        if version in allowed.get(kind,[]) and version>=receipts.get(kind,''):
+            receipts[kind]=accepted[kind]=version
+    return accepted
+
+
 class Pickup:
     def __init__(self, admin, clock=None, flight_lookup=None, store=None, departure_lookup=None):
         self.admin = admin.encode()
@@ -450,7 +471,7 @@ class Pickup:
         unauthorized = {'error':'密碼不正確'}
         notfound = {'error':'連結目前無法使用'}
         key = env.get('HTTP_AUTHORIZATION','').removeprefix('Bearer ') if env.get('HTTP_AUTHORIZATION','').startswith('Bearer ') else ''
-        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST')):
+        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST'),('/api/passenger/opened','POST'),('/api/passenger/seen','POST')):
             if not TOKEN.fullmatch(key):
                 return 404, notfound, None
             hashed = hashlib.sha256(key.encode()).digest()
@@ -489,6 +510,18 @@ class Pickup:
                     return 200, {'claimed':True}, None
                 if not valid_ticket:
                     return 401, {'error':'請先按「查看行程」'},None
+                if path == '/api/passenger/opened':
+                    if not ride.get('opened_at'):
+                        candidate=dict(ride,opened_at=now.isoformat())
+                        self.save_ride(self.by_hash[hashed],candidate)
+                        ride.update(candidate)
+                    return 200, {'opened_at':ride['opened_at']}, None
+                if path == '/api/passenger/seen':
+                    status,data=self.body(env)
+                    if status!=200:return status, {'error':'已讀資料格式錯誤'},None
+                    accepted=record_receipt(ride,data,'passenger')
+                    if accepted is None:return 400, {'error':'已讀資料格式錯誤'},None
+                    return 200, {'accepted':accepted},None
                 if path == '/api/passenger/progress':
                     status,data=self.body(env)
                     if status!=200:return status, {'error':'進度資料格式錯誤'}, None
@@ -539,6 +572,8 @@ class Pickup:
                              'sharing':ride['active'], 'location':point,
                              'map_allowed':bool(point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
+                             'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}),
+                             'passenger_version':ride['passenger_point']['received'].isoformat() if ride.get('passenger_point') else '',
                              'passenger_shared':bool(ride.get('passenger_point')), 'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
 
         if not path.startswith('/api/driver/') or method not in ('GET','POST'):
@@ -585,6 +620,7 @@ class Pickup:
                 rows=[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'],
                            dispatch_time=r['dispatch_time'],link_expired=now>=r['expires'],
                            flight_day=r.get('flight_day',''),
+                           opened_at=r.get('opened_at','') if now<r['expires'] else '',
                            passenger_stage=(r.get('progress') or {}).get('stage',''),
                            meeting_number=(r.get('meeting') or {}).get('number') if r['kind']=='arrival' else None)
                       for i,r in self.rides.items()]
@@ -687,6 +723,25 @@ class Pickup:
                 self.save_ride(ident,candidate)
                 ride.update(candidate)
                 return 200, {'details':details,'dispatch_time':ride['dispatch_time']},None
+        vm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/(vehicle|seen)',path)
+        if vm and method=='POST':
+            ident,action=vm.groups()
+            with self.lock:
+                self.cleanup(now)
+                ride=self.rides.get(ident)
+                if not ride:return 404, notfound,None
+                if now>=ride['expires']:return 409, {'error':'乘客連結已到期'},None
+                if action=='seen':
+                    accepted=record_receipt(ride,data,'driver')
+                    if accepted is None:return 400, {'error':'已讀資料格式錯誤'},None
+                    return 200, {'accepted':accepted},None
+                plate,phone=data.get('plate'),data.get('phone')
+                if not isinstance(plate,str) or not re.fullmatch(r'[A-Z0-9-]{2,12}',plate) or not isinstance(phone,str) or not re.fullmatch(r'\+?[0-9]{8,15}',phone):
+                    return 400, {'error':'請核對車牌與手機'},None
+                candidate=dict(ride,vehicle={'plate':plate,'phone':phone})
+                self.save_ride(ident,candidate)
+                ride.update(candidate)
+                return 200, {'vehicle':ride['vehicle']},None
         lm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/link',path)
         if lm and method == 'GET':
             ident=lm.group(1)
@@ -706,7 +761,8 @@ class Pickup:
                     return 404, notfound, None
                 point=ride.get('passenger_point')
                 return 200, {'point':dict(point,received=point['received'].isoformat(),
-                                     ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
+                                     ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
+                             'opened_at':ride.get('opened_at',''), 'passenger_seen':ride.get('passenger_seen',{})}, None
         fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/(flight|flight-day)',path)
         if fm and (fm.group(2),method) in (('flight','GET'),('flight-day','POST')):
             with self.lock:
@@ -741,12 +797,12 @@ class Pickup:
                 version=secrets.token_urlsafe(16)
                 passenger=self.invite_token(ident,version)
                 new_hash=hashlib.sha256(passenger.encode()).digest()
-                candidate=dict(ride,invite_version=version,hash=new_hash,viewer=None)
+                candidate=dict(ride,invite_version=version,hash=new_hash,viewer=None,opened_at='')
                 self.save_ride(ident,candidate)
                 self.by_hash.pop(ride['hash'],None)
                 ride.update(candidate)
-                ride.pop('meeting',None)
-                ride.pop('progress',None)
+                for field in ('meeting','progress','driver_seen','passenger_seen','location_versions'):
+                    ride.pop(field,None)
                 ride.update(passenger_point=None,active=False,latest=None,stream=None)
                 self.by_hash[new_hash]=ident
                 return 200, {'passenger':passenger,'vehicle':ride.get('vehicle',{})}, None
@@ -765,6 +821,8 @@ class Pickup:
                     return 409, {'error':'請先暫停另一單的位置分享'},None
                 ride['active'],ride['latest'] = True,None
                 ride['map_allowed'] = data.get('map_allowed') is True
+                ride.pop('passenger_seen',None)
+                ride['location_versions'] = []
                 ride['stream'] = secrets.token_urlsafe(16)
                 return 200, {'sharing':True,'stream':ride['stream']},None
             if not ride['active'] or data.get('stream') != ride['stream']:
@@ -775,6 +833,7 @@ class Pickup:
                 return 400, {'error':'定位資料無效或精度不足'},None
             # Only the last location; no route history or personal data is persisted.
             ride['latest'] = dict(lat=round(lat,5),lon=round(lon,5),accuracy=round(acc),received=now)
+            ride['location_versions'] = (ride.get('location_versions',[])+[now.isoformat()])[-12:]
             return 200, {'sharing':True},None
 
     def __call__(self, env, respond):

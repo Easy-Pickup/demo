@@ -296,6 +296,50 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.req(path,a['passenger'],{'number':11},mine)[0],404)
         self.assertEqual(self.req(dr,KEY)[0],404)
 
+    def test_open_and_receipts_are_opt_in_ride_scoped(self):
+        a,b=self.book(),self.book('BR810')
+        ca,cb=self.claim(a),self.claim(b)
+        ka,kb=a['passenger'],b['passenger']
+        route='/api/driver/rides/'+a['id']+'/passenger-point'
+        self.req('/api/passenger/state',ka,cookie=ca)
+        self.assertFalse(self.req(route,KEY)[1]['opened_at'])
+        self.assertEqual(self.req('/api/passenger/opened',ka,{},cb)[0],401)
+        opened=self.req('/api/passenger/opened',ka,{},ca)[1]['opened_at']
+        self.clock+=dt.timedelta(seconds=1)
+        self.assertEqual(self.req('/api/passenger/opened',ka,{},ca)[1]['opened_at'],opened)
+        self.assertEqual(self.req(route,KEY)[1]['opened_at'],opened)
+        p=self.req('/api/passenger/progress',ka,{'stage':'shopping'},ca)[1]['progress']
+        m=self.req('/api/passenger/meeting',ka,{'number':8},ca)[1]['meeting']
+        versions={'progress':p['updated'],'meeting':m['updated']}
+        self.assertEqual(self.driver(b,'seen',{'versions':versions})[1]['accepted'],{})
+        self.assertEqual(self.driver(a,'seen',{'versions':versions})[1]['accepted'],versions)
+        self.assertEqual(self.req('/api/passenger/state',ka,cookie=ca)[1]['driver_seen'],versions)
+        self.assertEqual(self.req('/api/passenger/state',kb,cookie=cb)[1]['driver_seen'],{})
+        stream=self.driver(a,'start',{'map_allowed':True})[1]['stream']
+        self.driver(a,'point',{'lat':25,'lon':121,'accuracy':10,'stream':stream})
+        version=self.req('/api/passenger/state',ka,cookie=ca)[1]['location']['received']
+        self.clock+=dt.timedelta(seconds=15)
+        self.driver(a,'point',{'lat':25.002,'lon':121,'accuracy':10,'stream':stream})
+        body={'versions':{'location':version}}
+        self.assertEqual(self.req('/api/passenger/seen',ka,body,cb)[0],401)
+        self.assertEqual(self.req('/api/passenger/seen',ka,body,ca)[1]['accepted'],body['versions'])
+        self.assertEqual(self.req(route,KEY)[1]['passenger_seen'],body['versions'])
+        self.driver(a,'renew')
+        data=self.req(route,KEY)[1]
+        self.assertFalse(data['opened_at'])
+        self.assertEqual(data['passenger_seen'],{})
+
+    def test_update_missing_vehicle_keeps_the_link_and_bound_browser(self):
+        a=self.book()
+        cookie=self.claim(a)
+        api='/api/driver/rides/'+a['id']
+        self.assertEqual(self.req(api+'/vehicle',a['passenger'],{'plate':'DEMO-000','phone':'0900000001'})[0],401)
+        self.assertEqual(self.driver(a,'vehicle',{'plate':'','phone':'0900000001'})[0],400)
+        saved={'plate':'DEMO-000','phone':'0900000001'}
+        self.assertEqual(self.driver(a,'vehicle',saved)[1]['vehicle'],saved)
+        self.assertEqual(self.req(api+'/link',KEY)[1]['passenger'],a['passenger'])
+        self.assertEqual(self.req('/api/passenger/state',a['passenger'],cookie=cookie)[1]['vehicle'],saved)
+
     def test_same_invite_can_be_recovered_by_driver_without_unbinding(self):
         ride=self.book(); key=ride['passenger']; viewer=self.claim(ride)
         route='/api/driver/rides/'+ride['id']+'/link'
