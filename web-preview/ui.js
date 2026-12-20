@@ -114,10 +114,10 @@ function smsDraft(r,url) {
         url?'上車前可查看司機位置：':'',url,'如需調整上車時間或地點，請回覆這則訊息。'].filter(Boolean).join('\n');
     }
     const minutes=approachMinutes(r.details?.approach_minutes);
-    const meetup=minutes?'我前往會面點約需 '+minutes+' 分鐘。您快到時可以先回覆，到了再告訴我柱號。':
-      '到會面點後，也可以直接回覆這則簡訊，告訴我您在幾號柱。';
+    const meetup='拿到行李或快出關時，請先回我一聲。'+
+      (minutes?'我到會面點約需 '+minutes+' 分鐘。':'')+'到了再告訴我柱號就好。';
     return ['歡迎回國！我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
-      contact,vehicleLine,url?'點開可看接機進度，也能回報目前進度或會面點。開啟連結不會分享位置。':'',url,meetup].filter(Boolean).join('\n');
+      contact,vehicleLine,meetup,url?'也可點開以下連結查看接機進度或回報柱號。開啟連結不會分享位置。':'',url].filter(Boolean).join('\n');
 }
 function normalizeRecipient(value) {
   const raw=String(value||'').normalize('NFKC').trim();
