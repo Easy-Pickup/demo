@@ -585,13 +585,10 @@ if (document.body.dataset.role === 'passenger') {
     $('pickup-time-save').disabled=$('pickup-time-edit').disabled;
     $('approach-minutes').disabled=local||busy||!r.detailsReady;
     $('approach-save').disabled=$('approach-minutes').disabled;
-    for(const id of ['route-pickup','route-dropoff','recipient','dispatch-memo']){
-      $(id).disabled=local?id==='dispatch-memo':busy||!r.detailsReady;
-    }
+    for(const id of ['route-pickup','route-dropoff','recipient'])$(id).disabled=!local&&(busy||!r.detailsReady);
   }
   function paintDetails(r){
     paintRecipient(r.id);paintRoute(r);
-    $('dispatch-memo').value=r.details?.note||'';
     $('approach-form').hidden=r.kind!=='arrival'||isLocal(r)||r.link_expired;
     if(!$('approach-minutes').matches?.(':focus'))$('approach-minutes').value=r.details?.approach_minutes||'';
     paintDetailControls(r);
@@ -642,10 +639,6 @@ if (document.body.dataset.role === 'passenger') {
     shown('approach-check','');
     if(await writeDetails(r,{approach_minutes:minutes})&&current===r)
       $('approach-minutes').value=r.details.approach_minutes||'';
-  };
-  $('dispatch-memo-form').onsubmit=async e=>{
-    e.preventDefault();const r=current;if(!r)return;
-    if(await writeDetails(r,{note:$('dispatch-memo').value.trim()})&&current===r)$('dispatch-memo').value=r.details.note||'';
   };
   $('dispatch-sync').onclick=async()=>{
     const r=current;if(!r)return;const old=oldDetails(r);
@@ -746,7 +739,6 @@ if (document.body.dataset.role === 'passenger') {
       const option=document.createElement('option');option.value=number;return option;
     }));
     $('recipient-draft').value=numbers.length===1?numbers[0]:'';
-    $('dispatch-memo-draft').value='';
     $('book').hidden=false;
     dispatchStatus(numbers.length>1?'請選聯絡電話。':'');
     $('day').focus();
@@ -1233,7 +1225,7 @@ if (document.body.dataset.role === 'passenger') {
       if(departure&&(!time||!/^([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])\d{1,4}[A-Z]?$/.test(flight))){tell('feedback','請核對時間與航班。');return;}
       const details={
         pickup:$('pickup-draft').value.trim(),dropoff:$('dropoff-draft').value.trim(),
-        recipient,note:$('dispatch-memo-draft').value.trim()
+        recipient
       };
       const r=await api('/api/driver/rides',null,{day,flight,details,kind:departure?'departure':'arrival',dispatch_time:time,flight_day:departure?$('flight-day').value:day,...v});
       $('pickup-draft').value='';$('dropoff-draft').value='';
