@@ -1266,7 +1266,7 @@ if (document.body.dataset.role === 'passenger') {
         try{
           const {latitude,longitude,accuracy}=p.coords;
           await command('point',{lat:latitude,lon:longitude,accuracy,stream},id);
-          if(seq===session){shown('driver-sharing-state','分享中，可重新開始');tell('gps','位置已更新 '+viewTime(new Date().toISOString()));}
+          if(seq===session){shown('driver-sharing-state','分享中，可重新開始');tell('gps','');}
         }catch(err){if(seq===session)tell('gps',err.message);}
         finally{if(seq===session)pending=false;}
       };
