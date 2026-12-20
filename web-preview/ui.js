@@ -904,17 +904,15 @@ if (document.body.dataset.role === 'passenger') {
     try {
       const f=await api('/api/driver/rides/'+id+'/flight',null);
       if(current?.id!==id||revision!==flightRevision)return;
-      const marked=paintDriverTerminal(f.terminal,f.flight_label,f.flight_change,current.kind,f.flight_time);
-      $('arrival-flight').hidden=false;
-      paintFlight(f,'driver-flight','driver-flight-times',current.kind,marked);
-      if(f.state!=='available'){
-        tell('driver-flight',({refreshing:'正在查詢桃機',unavailable:'暫時讀不到桃機資料',not_found:'桃機沒有符合這個日期和方向的航班',ambiguous:'桃機有多筆符合，請核對看板'})[f.state]||'暫時讀不到桃機資料');
-      }else if(!terminalLabel(f.terminal)){
-        tell('driver-flight',[f.remark,'桃機未提供可辨識的航廈'].filter(Boolean).join('　'));
-      }
+      paintDriverTerminal(f.terminal,f.flight_label,f.flight_change,current.kind,f.flight_time);
+      const note=f.state!=='available'?
+        ({refreshing:'',unavailable:'暫時讀不到航班資訊',not_found:'查無符合航班',ambiguous:'有多筆符合，請核對官方看板'})[f.state]??'暫時讀不到航班資訊':
+        !terminalLabel(f.terminal)?'未提供航廈':'';
+      shown('driver-flight-note',note);
     } catch {
       if(current?.id!==id||revision!==flightRevision)return;
-      $('arrival-flight').hidden=false;paintDriverTerminal('','',null,current.kind);$('driver-flight-times').replaceChildren();tell('driver-flight','暫時讀不到桃機資料');
+      paintDriverTerminal('','',null,current.kind);
+      shown('driver-flight-note','暫時讀不到航班資訊');
     }
     flightTimer=setTimeout(()=>driverFlight(id),15000);
   };
@@ -927,7 +925,7 @@ if (document.body.dataset.role === 'passenger') {
       const f=await command('flight-day',{flight_day:$('flight-day-value').value},id);
       if(current?.id!==id)return;
       current.flight_day=f.flight_day;
-      clearTimeout(flightTimer);paintDriverTerminal('','',null,current.kind);$('arrival-flight').hidden=true;
+      clearTimeout(flightTimer);paintDriverTerminal('','',null,current.kind);shown('driver-flight-note','');
       driverFlight(id);tell('feedback','已更新起飛日');
     }catch(error){feedback(error);}
   };
@@ -935,14 +933,13 @@ if (document.body.dataset.role === 'passenger') {
     for(const panel of $('manage').querySelectorAll?.('details[open]')||[])panel.open=false;
     linkRevision++;current=r;token=passenger;setTab(r.id);r.detailsReady=Boolean(r.details);paintDetails(r);syncStatus();
     const departure=r.kind==='departure';
-    $('arrival-flight').hidden=true;
+    shown('driver-flight-note','');
     $('arrival-progress').hidden=true;drawRiderUpdates(riderUpdates(r.id));
     $('meeting-driver').hidden=true;
     const local=isLocal(r);
     $('edit-flight-day').hidden=!departure||local||r.link_expired;
     $('edit-flight-day').open=false;
     $('flight-day-value').value=r.flight_day||r.day;
-    $('driver-airport-board').href=departure?'https://www.taoyuan-airport.com/flight_depart':'https://www.taoyuan-airport.com/flight_arrival';
     $('link-expired').hidden=!r.link_expired;
     $('enable-link').hidden=!local||r.link_expired;
     $('start').disabled=local||r.link_expired;$('pause').disabled=local||r.link_expired;
@@ -953,13 +950,14 @@ if (document.body.dataset.role === 'passenger') {
     try{note=note||sessionStorage.getItem(noteKey(r.id));}catch{}
     paintDispatchNote(note);
     paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind,r.flight_time);
-    clearTimeout(flightTimer);$('driver-flight-times').replaceChildren();$('allow-map').checked=false;tell('driver-flight','');if(!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
+    clearTimeout(flightTimer);$('allow-map').checked=false;if(!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
     tell('gps',r.active?'分享中，可重新開始。':'');
     shown('rider-opened',r.opened_at?'乘客已開啟':'');shown('driver-location-seen','');paintLineReport(r,null,null,r.opened_at);
     shown('ride-vehicle-status','');$('ride-vehicle').open=false;
     smsStatus();paintShare(r,token);
     if(!local&&!r.detailsReady)readDetails(r);
     if(!token&&!local&&!r.link_expired)recoverShare(r.id);
+    else if(token)fillMissingVehicle(r);
   }
   function paintShare(r,invite){
     const url=invite&&!r.link_expired&&renewingId!==r.id?passengerUrl(invite,location.origin,waitPage):'';
@@ -995,12 +993,40 @@ if (document.body.dataset.role === 'passenger') {
   function smsStatus(message=''){
     $('sms-status').hidden=!message;tell('sms-status',message);
   }
+  const fillingVehicle=new Set();
+  function savedDriverVehicle(){
+    try{
+      const saved=JSON.parse(localStorage.getItem('ep-driver-contact')||'null');
+      const plate=String(saved?.plate||'').trim().toUpperCase();
+      const phone=normalizeRecipient(saved?.phone);
+      return {plate:/^[A-Z0-9-]{2,12}$/.test(plate)?plate:'',phone};
+    }catch{return {};}
+  }
+  async function fillMissingVehicle(r){
+    const vehicle=r.vehicle||{};
+    if((vehicle.plate&&vehicle.phone)||isLocal(r)||r.link_expired||fillingVehicle.has(r.id))return;
+    const profile=savedDriverVehicle();
+    const plate=vehicle.plate||profile.plate,phone=vehicle.phone||profile.phone;
+    if(!plate||!phone)return;
+    fillingVehicle.add(r.id);
+    const revision=linkRevision;
+    try{
+      const result=await command('vehicle',{plate,phone,mode:'fill'},r.id);
+      if(current===r&&linkRevision===revision&&renewingId!==r.id){
+        r.vehicle=result.vehicle;
+        paintShare(r,token);
+      }
+    }catch{
+      if(current===r&&(!r.vehicle?.plate||!r.vehicle?.phone))
+        shown('share-hint','未能帶入首頁資料，請在「車牌與手機」確認。');
+    }finally{fillingVehicle.delete(r.id);}
+  }
   async function recoverShare(id){
     const revision=++linkRevision;
     try{
       const r=await api('/api/driver/rides/'+id+'/link',null);
       if(current?.id!==id||revision!==linkRevision||renewingId===id)return false;
-      token=r.passenger;current.vehicle=r.vehicle;paintShare(current,token);return true;
+      token=r.passenger;current.vehicle=r.vehicle;paintShare(current,token);await fillMissingVehicle(current);return true;
     }catch(err){
       if(current?.id===id&&revision===linkRevision){
         if(err.status===409){stopWatch();show({...current,link_expired:true});}

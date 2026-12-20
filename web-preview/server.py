@@ -736,9 +736,16 @@ class Pickup:
                     if accepted is None:return 400, {'error':'已讀資料格式錯誤'},None
                     return 200, {'accepted':accepted},None
                 plate,phone=data.get('plate'),data.get('phone')
-                if not isinstance(plate,str) or not re.fullmatch(r'[A-Z0-9-]{2,12}',plate) or not isinstance(phone,str) or not re.fullmatch(r'\+?[0-9]{8,15}',phone):
+                mode=data.get('mode','edit')
+                if mode not in ('edit','fill') or not isinstance(plate,str) or not re.fullmatch(r'[A-Z0-9-]{2,12}',plate) or not isinstance(phone,str) or not re.fullmatch(r'\+?[0-9]{8,15}',phone):
                     return 400, {'error':'請核對車牌與手機'},None
-                candidate=dict(ride,vehicle={'plate':plate,'phone':phone})
+                vehicle={'plate':plate,'phone':phone}
+                if mode=='fill':
+                    saved=ride.get('vehicle',{})
+                    vehicle={k:saved.get(k) or v for k,v in vehicle.items()}
+                    if vehicle==saved:
+                        return 200, {'vehicle':vehicle},None
+                candidate=dict(ride,vehicle=vehicle)
                 self.save_ride(ident,candidate)
                 ride.update(candidate)
                 return 200, {'vehicle':ride['vehicle']},None

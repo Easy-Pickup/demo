@@ -337,6 +337,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(self.driver(a,'vehicle',{'plate':'','phone':'0900000001'})[0],400)
         saved={'plate':'DEMO-000','phone':'0900000001'}
         self.assertEqual(self.driver(a,'vehicle',saved)[1]['vehicle'],saved)
+        self.assertEqual(self.driver(a,'vehicle',{'mode':'fill','plate':'OTHER-123','phone':'0900000002'})[1]['vehicle'],saved)
         self.assertEqual(self.req(api+'/link',KEY)[1]['passenger'],a['passenger'])
         self.assertEqual(self.req('/api/passenger/state',a['passenger'],cookie=cookie)[1]['vehicle'],saved)
 

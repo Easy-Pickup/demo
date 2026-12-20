@@ -133,3 +133,5 @@ main{max-width:34rem;padding-top:18px}
 .flight-change{color:#32554f}
 .flight-time-old{color:#64748b}
 .flight-change:has(.flight-time-old){color:#8b3d12}
+
+.flight-note{font-size:.9rem;color:#53645f;margin:.25rem 0 .5rem}
