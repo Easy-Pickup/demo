@@ -953,7 +953,7 @@ if (document.body.dataset.role === 'passenger') {
     const note=$('restore-dispatch-text').value;
     if(!note.trim()){driverStatus.set('restore-dispatch-status','請先貼上原始派單。');return;}
     paintDispatchNote(saveDispatchNote(current.id,note),true,false);
-    $('restore-dispatch-text').value='';
+    $('restore-dispatch-text').value='';driverStatus.set('restore-dispatch-status','已儲存原文');
   };
   let draftOriginal='';
   function dispatchStatus(message=''){
@@ -1007,7 +1007,8 @@ if (document.body.dataset.role === 'passenger') {
   function paintRiderMap() {
     const active=riderUrl&&!document.hidden&&!document.prerendering&&!$('manage').hidden;
     const frame=$('rider-frame');
-    frame.hidden=!active;$('rider-map-last').hidden=!active||Date.now()<riderMapUntil;
+    frame.hidden=!active;
+    frame.title=active&&Date.now()>=riderMapUntil?'乘客最後分享的位置':'乘客回傳位置地圖';
     if(!active)frame.removeAttribute('src');
     else if(frame.getAttribute('src')!==riderUrl)frame.src=riderUrl;
   }
@@ -1352,7 +1353,6 @@ if (document.body.dataset.role === 'passenger') {
     const local=isLocal(r);
     $('edit-flight-day').hidden=!departure||local||r.link_expired;
     $('flight-day-value').value=r.flight_day||r.day;
-    $('link-expired').hidden=!r.link_expired;
     $('enable-link').hidden=!local||r.link_expired;
     clearTimeout(riderTimer);riderRevision++;resetRiderMap();paintRiderProgress(null);tell('meeting-driver','');tell('passenger-point','');if(!local&&!r.link_expired)riderPoint(r.id);
     tell('trip',[r.flight,departure?'送機':'接機',r.day.slice(5).replace('-','/')].join('　'));
@@ -1382,11 +1382,9 @@ if (document.body.dataset.role === 'passenger') {
     $('message').value=smsDraft({...r,dispatchTime},url);
     const missingLink=!url&&!isLocal(r);
     $('sms').disabled=renewingId===r.id||r.link_expired||missingLink||needsVehicle;
-    const hint=r.link_expired?'連結已到期，僅供預覽。':renewingId===r.id?'正在更新連結…':
-      needsVehicle?'請到首頁「我的車輛」補齊，再開這筆行程。':missingLink?'尚未取得乘客連結。':'';
+    const hint=r.link_expired?'乘客連結已到期':renewingId===r.id?'':
+      needsVehicle?'請到「我的車輛」補齊車牌與電話。':missingLink?'尚未取得乘客連結':'';
     shareHint=hint;driverStatus.paint();
-    const summary=$('share-details').querySelector?.('summary');
-    if(summary)summary.textContent='給乘客'+(needsVehicle&&!r.link_expired?' · 缺車牌或手機':'');
     syncSmsLink(r.id);
     $('renew-sms').hidden=isLocal(r)||r.link_expired;
     $('renew-sms').disabled=renewingId!==null;

@@ -201,4 +201,4 @@ button.contact-icon{position:relative;width:44px;padding:0}
 .home-photo .car-thumb{background:transparent;border-radius:0}
 #driver-profile-save:disabled,.home-photo button:disabled{opacity:.55;cursor:default}
 
-.map-last-point{color:#465750;font-size:.85rem;margin:6px 0 0}
+.map-last-point{color:#465750;font-size:.78rem;text-align:right;margin:5px 0 0}
