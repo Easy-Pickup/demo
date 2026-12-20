@@ -67,7 +67,6 @@ h1{margin:5px 0 0;font-size:clamp(1.55rem,6vw,2.1rem)}
 .help-card p{margin:0 0 12px}
 @media (max-width:370px){main{padding:14px 10px 30px}.card{padding:12px 11px}}
 
-#trip-note{padding:10px 12px;margin:8px 0 12px;border:1px solid #dfebea;border-radius:10px}
 .dispatch-original{white-space:pre-wrap;overflow-wrap:anywhere;margin:.4rem 0}
 #dispatch-review{margin-bottom:12px}
 
