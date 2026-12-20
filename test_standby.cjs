@@ -3,7 +3,7 @@ const text=fs.readFileSync('web-preview/ui.js','utf8');
 const html=fs.readFileSync('web-preview/driver.html','utf8');
 const css=fs.readFileSync('web-preview/style.css','utf8');
 const help=fs.readFileSync('web-preview/help.html','utf8');
-assert.match(css,/\.standby-controls #standby-toggle\{margin-inline-start:auto\}/);
+assert.match(css,/\.standby-right\{[^}]*justify-content:flex-end/);
 assert.doesNotMatch(html,/standby-status/);
 assert.match(help,/每次待命最多 2 小時/);
 assert.ok(html.includes('id="standby-toggle"'));

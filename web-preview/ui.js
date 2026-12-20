@@ -1543,12 +1543,12 @@ if (document.body.dataset.role === 'passenger') {
     current=null;token='';
     $('console').hidden=true;$('login').hidden=false;
     shareHint='';driverStatus.clear();paintDriverSharing();
-    driverStatus.set('feedback',message);
+    shown('login-feedback',message);
   }
   onDriverUnauthorized=()=>showLogin($('console').hidden?'':'登入已過期');
   async function resumeDriver(){
     const rides=await refresh();
-    $('login').hidden=true;$('console').hidden=false;driverStatus.set('feedback','');
+    $('login').hidden=true;shown('login-feedback','');$('console').hidden=false;driverStatus.set('feedback','');
     resumeStandby();
     let selected='';
     try{selected=sessionStorage.getItem('ep-open-ride');}catch{}
