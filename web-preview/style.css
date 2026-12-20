@@ -53,7 +53,11 @@ h1{margin:5px 0 0;font-size:clamp(1.55rem,6vw,2.1rem)}
 .contact-actions{display:flex;flex-wrap:wrap;gap:8px}
 .contact-icon{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:#24534c;background:#e5efed;border-radius:12px;text-decoration:none}
 .contact-icon svg{width:21px;height:21px}
-.ride-contact{margin:8px 0 12px}
+.route-actions{display:flex;align-items:center;gap:10px;margin:8px 0 12px}
+.route-actions:empty,.route-actions:has(> #ride-contact[hidden] + #route-link[hidden]){display:none}
+.route-actions .ride-contact{flex:1 1 0;min-width:96px}
+.route-actions #route-link{flex:2 1 0;min-width:0;margin-inline-start:auto}
+.route-actions #ride-contact[hidden]+#route-link{flex:0 1 66.666%}
 #position,#pointnote,#progress-readback,#meeting-readback,#rider-feedback{font-size:.9rem;margin:.35rem 0 .6rem}
 [role=status]:empty{display:none}
 #pointnote{color:#3a5655}

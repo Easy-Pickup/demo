@@ -546,12 +546,16 @@ if (document.body.dataset.role === 'passenger') {
   let flightTimer=null, seenMeeting=null, savedProgress=null, progressBusy=false, reportEpoch=0;
   function paintLatestReport(report){
     const seen=Number.isFinite(Date.parse(report?.seen_at));
-    const receipt=seen?'司機已讀 '+taipeiClock.format(new Date(report.seen_at)):'';
-    const progress=report?.kind==='progress'?receipt:'';
-    shown('arrival-receipt',isDeparture?'':progress);
-    shown('departure-receipt',isDeparture?progress:'');
-    shown('meeting-receipt',!isDeparture&&report?.kind==='meeting'?(receipt||'已回報'):'');
-    shown('location-receipt',report?.kind==='location'&&report.location_state==='shared'?receipt:'');
+    let text='';
+    if(seen){
+      const label=report.kind==='progress'?'司機已讀':
+        report.kind==='meeting'?'柱號已讀':
+        report.kind==='location'&&report.location_state==='shared'?'位置已讀':'';
+      if(label)text=label+' '+taipeiClock.format(new Date(report.seen_at));
+    }
+    shown('arrival-receipt',isDeparture?'':text);
+    shown('departure-receipt',isDeparture?text:'');
+    shown('meeting-receipt',!isDeparture&&report?.kind==='meeting'&&!seen?'已回報':'');
   }
   function recordLocalReport(result){
     if(Object.hasOwn(result,'latest_report')){reportEpoch++;paintLatestReport(result.latest_report);}
