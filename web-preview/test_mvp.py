@@ -875,7 +875,7 @@ class HTTP(unittest.TestCase):
             self.assertIn(f'href="/help#{section}" target="_blank" rel="noopener noreferrer">使用說明</a>'.encode(), self.req(path)[1])
 
     def test_short_map_labels_and_help(self):
-        for page, option, label in (('/', 'allow-map', '開始分享給乘客'), ('/p', 'rider-allow-map', '分享一次位置給司機')):
+        for page, option, label in (('/', 'allow-map', '開始分享'), ('/p', 'rider-allow-map', '分享一次位置給司機')):
             body=self.req(page)[1].decode()
             self.assertIn(label, body)
             self.assertNotIn('id="'+option+'"', body)

@@ -909,16 +909,6 @@ if (document.body.dataset.role === 'passenger') {
     if(description===null)throw Error('車型／顏色限 40 字，請用單行。');
     return description?{plate,phone,description}:{plate,phone};
   }
-  $('driver-profile').onsubmit=e=>{
-    e.preventDefault();
-    const status=$('driver-profile-status');status.hidden=false;
-    try{
-      const v=driverContact();
-      if(v.plate||v.phone||v.description)localStorage.setItem('ep-driver-contact',JSON.stringify(v));
-      else localStorage.removeItem('ep-driver-contact');
-      $('plate').value=v.plate;$('phone').value=v.phone;$('vehicle-description').value=v.description||'';tell('driver-profile-status','已儲存');
-    }catch(err){tell('driver-profile-status',err.name==='Error'?err.message:'這個瀏覽器無法儲存');}
-  };
   const noteKey=id=>'ep-dispatch-note-'+id;
   function saveDispatchNote(id,value) {
     const note=value.slice(0,6000);
@@ -1093,25 +1083,33 @@ if (document.body.dataset.role === 'passenger') {
   }
   let current=null, token='', watch=null, linkRevision=0, renewingId=null, session=0, pending=false, last=0, stream='', flightTimer=null;
   const command=(c,p={},id=current?.id)=>api('/api/driver/rides/'+id+'/'+c,null,p);
-  let homePhoto=null, homePhotoChoice=0, homePhotoLoading=false;
+  const vehicleProfileKey='ep-driver-contact';
+  let homePhoto=null, hasSavedPhotoField=false, draftPhoto, homePhotoChoice=0, homePhotoLoading=false;
   try{
-    const saved=JSON.parse(localStorage.getItem(carPhotoKey)||'null');
+    const profile=JSON.parse(localStorage.getItem(vehicleProfileKey)||'null');
+    hasSavedPhotoField=Boolean(profile&&Object.hasOwn(profile,'photo'));
+    const saved=hasSavedPhotoField?profile.photo:
+      JSON.parse(localStorage.getItem(carPhotoKey)||'null');
     if(saved&&/^[A-Z0-9-]{2,12}$/.test(saved.plate)&&photoSource(saved.jpeg))homePhoto=saved;
   }catch{}
   const homePlate=()=>$('plate').value.trim().toUpperCase();
   const photoForPlate=plate=>homePhoto&&homePhoto.plate===plate?homePhoto.jpeg:'';
   function paintHomePhoto(){
-    paintCarPhoto('home-photo',photoForPlate(homePlate()));
-    $('remove-home-photo').hidden=!homePhoto;
-    $('vehicle-photo-input').disabled=homePhotoLoading;
-    if(current)paintTripPhoto(current);
+    const candidate=draftPhoto===undefined?homePhoto:draftPhoto;
+    const visible=candidate&&candidate.plate===homePlate()?candidate.jpeg:'';
+    paintCarPhoto('home-photo',visible);
+    tell('choose-home-photo',visible?'更換':'選擇車照');
+    $('remove-home-photo').hidden=!visible;
+    for(const id of ['choose-home-photo','remove-home-photo','vehicle-photo-input','driver-profile-save'])
+      $(id).disabled=homePhotoLoading;
   }
   $('plate').oninput=()=>{
-    if(homePhoto&&homePhoto.plate!==homePlate())
-      shown('home-photo-status','車牌不同，原車照不會帶到新行程。');
-    else shown('home-photo-status','');
-    paintHomePhoto();
+    homePhotoChoice++;homePhotoLoading=false;
+    if(draftPhoto&&draftPhoto.plate!==homePlate())draftPhoto=undefined;
+    if(draftPhoto===null&&homePhoto?.plate!==homePlate())draftPhoto=undefined;
+    shown('home-photo-status','');paintHomePhoto();
   };
+  $('choose-home-photo').onclick=()=>$('vehicle-photo-input').click();
   $('vehicle-photo-input').onchange=async()=>{
     const picker=$('vehicle-photo-input'), file=picker.files?.[0];
     if(!file)return;
@@ -1119,25 +1117,35 @@ if (document.body.dataset.role === 'passenger') {
     const plate=homePlate();
     if(!/^[A-Z0-9-]{2,12}$/.test(plate)){shown('home-photo-status','請先填寫車牌。');return;}
     const choice=++homePhotoChoice;
-    homePhotoLoading=true;shown('home-photo-status','處理照片中…');paintHomePhoto();
+    homePhotoLoading=true;shown('driver-profile-status','');shown('home-photo-status','處理照片中…');paintHomePhoto();
     try{
       const jpeg=await resizeCarPhoto(file);
-      if(choice!==homePhotoChoice)return;
-      if(plate!==homePlate()){shown('home-photo-status','車牌有變更，請重新選取車照。');return;}
-      const selected={plate,jpeg};
-      localStorage.setItem(carPhotoKey,JSON.stringify(selected));
-      homePhoto=selected;
-      shown('home-photo-status','已儲存於此瀏覽器。');
-    }catch(e){if(choice===homePhotoChoice)shown('home-photo-status',e.message||'無法儲存車照。');}
+      if(choice!==homePhotoChoice||plate!==homePlate())return;
+      draftPhoto={plate,jpeg};
+      shown('home-photo-status','');
+    }catch(e){if(choice===homePhotoChoice)shown('home-photo-status',e.message||'無法處理車照。');}
     finally{if(choice===homePhotoChoice){homePhotoLoading=false;paintHomePhoto();}}
   };
   $('remove-home-photo').onclick=()=>{
-    homePhotoChoice++;homePhotoLoading=false;
+    draftPhoto=homePhoto?.plate===homePlate()?null:undefined;
+    shown('home-photo-status','');shown('driver-profile-status','');paintHomePhoto();
+    $('choose-home-photo').focus();
+  };
+  $('driver-profile').onsubmit=e=>{
+    e.preventDefault();
+    if(homePhotoLoading)return;
     try{
-      localStorage.removeItem(carPhotoKey);homePhoto=null;
-      shown('home-photo-status','');
-    }catch{shown('home-photo-status','無法移除，請再試一次。');}
-    paintHomePhoto();
+      const v=driverContact();
+      const next=draftPhoto===undefined?homePhoto:draftPhoto;
+      // One write commits the contact fields and photo together. Keep reading legacy photos until the next save.
+      const record=next||draftPhoto===null||hasSavedPhotoField?{...v,photo:next}:v;
+      localStorage.setItem(vehicleProfileKey,JSON.stringify(record));
+      if(next||draftPhoto===null){try{localStorage.removeItem(carPhotoKey);}catch{}}
+      hasSavedPhotoField=Object.hasOwn(record,'photo');homePhoto=next;draftPhoto=undefined;
+      $('plate').value=v.plate;$('phone').value=v.phone;$('vehicle-description').value=v.description||'';
+      shown('home-photo-status','');shown('driver-profile-status','已儲存');paintHomePhoto();
+      if(current)paintTripPhoto(current);
+    }catch(err){shown('driver-profile-status',err.name==='Error'?err.message:'這個瀏覽器無法儲存');}
   };
   async function paintTripPhoto(r){
     if(current!==r||$('manage').hidden||isLocal(r)||r.link_expired||renewingId===r.id||
@@ -1154,26 +1162,28 @@ if (document.body.dataset.role === 'passenger') {
   }
   paintHomePhoto();
 
-  let gpsTimer=null, gpsFreshTimer=null, driverGPSUpdated=0, gpsStarting=false, gpsStopping=false;
+  let pushDriverPosition=null, gpsTimer=null, gpsFreshTimer=null, driverGPSUpdated=0, gpsStarting=false, gpsStopping=false;
   function paintDriverSharing(){
-    const enabled=current&&!isLocal(current)&&!current.link_expired;
+    const enabled=Boolean(current&&!isLocal(current)&&!current.link_expired);
     const watching=watch!==null;
-    $('start').disabled=!enabled||gpsStarting||gpsStopping;
-    $('start').hidden=watching||gpsStopping;
-    tell('start',gpsStarting?'開啟分享中…':'開始分享給乘客');
-    $('pause').disabled=!enabled||gpsStarting||gpsStopping;
-    tell('pause',gpsStopping?'停止分享中…':'停止分享');
-    $('pause').hidden=!enabled||!(watching||current?.active);
-    const label=!enabled?'':
-      watching?(document.hidden?'更新已暫停':!driverGPSUpdated?'等待定位':Date.now()-driverGPSUpdated>=45000?'暫未收到新位置':''):
-      current?.active?'本頁未更新':'';
+    const sharing=enabled&&(gpsStarting||gpsStopping||watching||current.active===true);
+    $('start').disabled=!enabled||sharing;
+    $('start').hidden=sharing;
+    $('pause').disabled=!sharing||gpsStarting||gpsStopping;
+    $('pause').hidden=!sharing;
+    const live=watching&&!document.hidden&&driverGPSUpdated>0&&Date.now()-driverGPSUpdated<45000;
+    const label=!sharing?'':
+      gpsStopping?'停止中…':gpsStarting?'正在開啟…':
+      !watching||document.hidden?'更新已暫停':
+      live?'LIVE':driverGPSUpdated?'暫未收到新位置':'等待定位';
+    $('driver-sharing-state').classList.toggle('sharing-live',label==='LIVE');
     shown('driver-sharing-state',label);
   }
   const stopWatch=()=>{
     session++;clearTimeout(gpsTimer);gpsTimer=null;clearTimeout(gpsFreshTimer);gpsFreshTimer=null;
     driverGPSUpdated=0;gpsStarting=false;
     if(watch!==null)navigator.geolocation.clearWatch(watch);
-    watch=null;stream='';
+    watch=null;stream='';pushDriverPosition=null;
   };
   const feedback=e=>tell('feedback',e.message||'操作失敗');
   function setTab(id){
@@ -1188,7 +1198,7 @@ if (document.body.dataset.role === 'passenger') {
   function openRide(r){
     if(gpsStarting||gpsStopping)return;
     if(current?.id===r.id&&Boolean(current.link_expired)!==Boolean(r.link_expired)){stopWatch();show(r);return;}
-    if(current?.id===r.id){setTab(r.id);readDetails(current);if(!isLocal(r)&&!r.link_expired&&renewingId!==r.id)recoverShare(r.id);return;}
+    if(current?.id===r.id){if(watch===null){current.active=r.active;paintDriverSharing();}setTab(r.id);readDetails(current);if(!isLocal(r)&&!r.link_expired&&renewingId!==r.id)recoverShare(r.id);return;}
     if(watch!==null){tell('feedback','先暫停位置分享。');return;}
     show(r);
   }
@@ -1244,7 +1254,7 @@ if (document.body.dataset.role === 'passenger') {
       b.onclick=()=>openRide(r);return b;
     });
     const list=$('trip-tabs');
-    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.link_expired,timeOf(r),r.passenger_stage,r.meeting_number,r.opened_at,r.flight_label,r.terminal,r.flight_day,r.flight_change,r.flight_time]));
+    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.link_expired,r.active,timeOf(r),r.passenger_stage,r.meeting_number,r.opened_at,r.flight_label,r.terminal,r.flight_day,r.flight_change,r.flight_time]));
     if(list.dataset.signature!==signature){list.replaceChildren(...buttons);list.dataset.signature=signature;}
     return rides;
   };
@@ -1596,8 +1606,12 @@ if (document.body.dataset.role === 'passenger') {
     catch{const details=field.closest('details');if(details)details.open=true;field.focus();field.select();try{field.setSelectionRange(0,field.value.length);}catch{}tell('feedback','請長按選取的文字，再複製。');}
   }
   $('sms').onclick=()=>{if(!$('sms').disabled) return copyField('message');};
+  function requestDriverPosition(push, timeout=10000){
+    navigator.geolocation.getCurrentPosition?.(push,()=>{},
+      {enableHighAccuracy:true,maximumAge:10000,timeout});
+  }
   $('start').onclick=async()=>{
-    if(!current||isLocal(current)||current.link_expired||renewingId===current.id||gpsStarting||gpsStopping||watch!==null||document.hidden)return;
+    if(!current||isLocal(current)||current.link_expired||renewingId===current.id||gpsStarting||gpsStopping||current.active||watch!==null||document.hidden)return;
     if(!window.isSecureContext||!navigator.geolocation){tell('gps','此頁無法定位，請看使用說明。');return;}
     const id=current.id, seq=session;
     gpsStarting=true;paintDriverSharing();
@@ -1616,16 +1630,29 @@ if (document.body.dataset.role === 'passenger') {
             driverGPSUpdated=Date.now();clearTimeout(gpsFreshTimer);
             gpsFreshTimer=setTimeout(paintDriverSharing,45000);paintDriverSharing();tell('gps','');
           }
-        }catch(err){if(seq===session)tell('gps',err.message);}
+        }catch(err){
+          if(seq===session){
+            if(err.status===409){
+              stopWatch();paintDriverSharing();
+              try{
+                const row=(await refresh()).find(r=>r.id===id);
+                if(current?.id===id&&seq+1===session&&!gpsStopping&&!gpsStarting){
+                  current.active=Boolean(row?.active);paintDriverSharing();
+                }
+              }catch{}
+            }
+            if(current?.id===id)tell('gps',err.message);
+          }
+        }
         finally{if(seq===session)pending=false;}
       };
       const resample=()=>{
         if(seq!==session||watch===null)return;
         if(!document.hidden&&Date.now()-last>=20000)
-          navigator.geolocation.getCurrentPosition(pushPosition,()=>{},
-            {enableHighAccuracy:true,maximumAge:10000,timeout:10000});
+          requestDriverPosition(pushPosition);
         gpsTimer=setTimeout(resample,20000);
       };
+      pushDriverPosition=pushPosition;
       watch=navigator.geolocation.watchPosition(pushPosition,async error=>{
         if(seq!==session)return;
         if(error?.code!==1){tell('gps','暫時取不到新定位，會繼續嘗試。');return;}
@@ -1641,6 +1668,7 @@ if (document.body.dataset.role === 'passenger') {
   document.addEventListener?.('visibilitychange',()=>{
     if(watch===null)return;
     driverGPSUpdated=0;clearTimeout(gpsFreshTimer);paintDriverSharing();
+    if(!document.hidden&&pushDriverPosition){last=0;requestDriverPosition(pushDriverPosition);}
   });
   for(const action of ['pause','end']) $(''+action).onclick=async()=>{
     if(!current||renewingId===current.id||gpsStarting||gpsStopping)return;
