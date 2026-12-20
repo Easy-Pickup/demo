@@ -100,8 +100,8 @@ function smsDraft(r,url) {
       return ['您好，我是'+(when?' '+when+' 的':'這趟')+'送機司機。',contact,
         url?'上車前可查看司機位置：':'',url,'如需調整上車時間或地點，請回覆這則訊息。'].filter(Boolean).join('\n');
     }
-    return url ? ['歡迎回國！我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
-      contact,'點開可看接機進度，也能回報目前進度或會面點。開啟連結不會分享位置。',url,'到會面點後，也可以直接回覆這則簡訊，告訴我您在幾號柱。'].filter(Boolean).join('\n') : '';
+    return ['歡迎回國！我是'+(day?day+' ':'')+r.flight+' 班機的接機司機。',
+      contact,url?'點開可看接機進度，也能回報目前進度或會面點。開啟連結不會分享位置。':'',url,'到會面點後，也可以直接回覆這則簡訊，告訴我您在幾號柱。'].filter(Boolean).join('\n');
 }
 function normalizeRecipient(value) {
   const raw=String(value||'').normalize('NFKC').trim();
@@ -457,19 +457,16 @@ if (document.body.dataset.role === 'passenger') {
   function paintRecipient(id) {
     const number=id?recipientOf(id):'';
     $('recipient').value=number;
-    const link=$('open-messages');
-    const ready=number&&Boolean($('message').value);
-    link.setAttribute('aria-disabled',String(!ready));
-    if(ready)link.href='sms:'+number;else link.removeAttribute('href');
+    syncSmsLink(id);
   }
-  $('recipient').oninput=()=>{
-    if(!current)return;
+  function syncSmsLink(id=current?.id){
     const link=$('open-messages');
-    const saved=recipientOf(current.id);
-    const valid=!!$('message').value&&!!saved&&normalizeRecipient($('recipient').value)===saved;
+    const saved=id?recipientOf(id):'';
+    const valid=id===current?.id&&!$('sms').disabled&&!!saved&&normalizeRecipient($('recipient').value)===saved;
     link.setAttribute('aria-disabled',String(!valid));
     if(valid)link.href='sms:'+saved;else link.removeAttribute('href');
-  };
+  }
+  $('recipient').oninput=()=>syncSmsLink();
   $('recipient-form').onsubmit=async e=>{
     e.preventDefault();
     if(!current)return;
@@ -935,6 +932,7 @@ if (document.body.dataset.role === 'passenger') {
     }catch(error){feedback(error);}
   };
   function show(r, passenger='') {
+    for(const panel of $('manage').querySelectorAll?.('details[open]')||[])panel.open=false;
     linkRevision++;current=r;token=passenger;setTab(r.id);r.detailsReady=Boolean(r.details);paintDetails(r);syncStatus();
     const departure=r.kind==='departure';
     $('arrival-flight').hidden=true;
@@ -942,7 +940,7 @@ if (document.body.dataset.role === 'passenger') {
     $('meeting-driver').hidden=true;
     const local=isLocal(r);
     $('edit-flight-day').hidden=!departure||local||r.link_expired;
-    $('edit-flight-day').open=departure&&!r.flight_day&&!local&&!r.link_expired;
+    $('edit-flight-day').open=false;
     $('flight-day-value').value=r.flight_day||r.day;
     $('driver-airport-board').href=departure?'https://www.taoyuan-airport.com/flight_depart':'https://www.taoyuan-airport.com/flight_arrival';
     $('link-expired').hidden=!r.link_expired;
@@ -964,19 +962,22 @@ if (document.body.dataset.role === 'passenger') {
     if(!token&&!local&&!r.link_expired)recoverShare(r.id);
   }
   function paintShare(r,invite){
-    const url=invite?passengerUrl(invite,location.origin,waitPage):'';
+    const url=invite&&!r.link_expired&&renewingId!==r.id?passengerUrl(invite,location.origin,waitPage):'';
     const dispatchTime=rideTime(r);
     const vehicle=r.vehicle||{},needsVehicle=!vehicle.plate||!vehicle.phone;
     const form=$('ride-vehicle');
     form.hidden=isLocal(r)||r.link_expired;
     if(!$('ride-plate').matches?.(':focus'))$('ride-plate').value=vehicle.plate||$('plate').value;
     if(!$('ride-phone').matches?.(':focus'))$('ride-phone').value=vehicle.phone||$('phone').value;
-    if(needsVehicle&&!form.hidden){form.open=true;shown('ride-vehicle-status','補齊後即可複製簡訊。');}
-    $('message').value=r.link_expired||needsVehicle&&!isLocal(r)?'':smsDraft({...r,dispatchTime},url);
-    $('open-messages').setAttribute('aria-disabled',String(!($('message').value&&recipientOf(r.id))));
-    if($('message').value&&recipientOf(r.id))$('open-messages').href='sms:'+recipientOf(r.id);
-    else $('open-messages').removeAttribute('href');
-    $('sms').disabled=renewingId===r.id||!$('message').value;
+    $('message').value=smsDraft({...r,dispatchTime},url);
+    const missingLink=!url&&!isLocal(r);
+    $('sms').disabled=renewingId===r.id||r.link_expired||missingLink||needsVehicle;
+    const hint=r.link_expired?'連結已到期，僅供預覽。':renewingId===r.id?'正在更新連結…':
+      needsVehicle?(isLocal(r)?'先啟用乘客連結，再補齊車牌與手機。':'請先補齊「車牌與手機」。'):missingLink?'尚未取得乘客連結。':'';
+    shown('share-hint',hint);
+    const summary=$('share-details').querySelector?.('summary');
+    if(summary)summary.textContent='給乘客'+(needsVehicle&&!form.hidden?' · 缺車牌或手機':'');
+    syncSmsLink(r.id);
     $('renew-sms').hidden=isLocal(r)||r.link_expired;
     $('renew-sms').disabled=renewingId!==null;
   }
@@ -1017,8 +1018,6 @@ if (document.body.dataset.role === 'passenger') {
     // Until the server confirms the replacement (or a subsequent read),
     // don't leave a potentially revoked link available for copying.
     token='';paintShare(current,token);
-    $('message').value='';$('sms').disabled=true;
-    $('open-messages').setAttribute('aria-disabled','true');$('open-messages').removeAttribute('href');
     smsStatus('更新中…');
     try{
       const fresh=await command('renew',{},id);
@@ -1036,7 +1035,7 @@ if (document.body.dataset.role === 'passenger') {
         if(token)paintShare(current,token);
         else {
           // Recover after an uncertain response without rotating a second time.
-          paintShare(current,'');$('message').value='';$('sms').disabled=true;
+          paintShare(current,'');
           smsStatus(await recoverShare(id)?'已讀取目前的連結。':'無法確認連結，請稍後再試。');
         }
       }else if(current)paintShare(current,token);
@@ -1179,7 +1178,7 @@ if (document.body.dataset.role === 'passenger') {
     try{await navigator.clipboard.writeText(field.value);tell('feedback','已複製，尚未送出。');}
     catch{$('share-details').open=true;const details=field.closest('details');if(details)details.open=true;field.focus();field.select();try{field.setSelectionRange(0,field.value.length);}catch{}tell('feedback','請長按選取的文字，再複製。');}
   }
-  $('sms').onclick=()=>copyField('message');
+  $('sms').onclick=()=>{if(!$('sms').disabled) return copyField('message');};
   $('copy-line-report').onclick=()=>copyField('line-report');
   $('start').onclick=async()=>{
     if(!current||isLocal(current)||current.link_expired||renewingId===current.id)return;
