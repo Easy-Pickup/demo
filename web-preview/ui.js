@@ -777,21 +777,21 @@ if (document.body.dataset.role === 'passenger') {
     try{
       const {point,meeting,progress,opened_at,passenger_seen}=await api('/api/driver/rides/'+id+'/passenger-point',null);
       if(current?.id!==id||revision!==riderRevision)return;
-      paintRiderProgress(progress);paintRiderNav(point);
+      const pillar=current.kind==='arrival'&&meeting?.number?meeting.number+' 號柱':'';
+      paintRiderProgress(pillar?null:progress);paintRiderNav(point);
       shown('rider-opened',opened_at?'乘客已開啟':'');
       shown('driver-location-seen',passenger_seen?.location?'位置已讀 '+viewTime(passenger_seen.location):'');
       paintLineReport(current,progress,meeting,opened_at);
-      const pillar=current.kind!=='departure'&&meeting?meeting.number+' 號柱':'';
       if($('meeting-driver').textContent!==pillar)tell('meeting-driver',pillar);
       $('meeting-driver').hidden=!pillar;
       tell('passenger-point',point&&!point.map_allowed?point.lat+', '+point.lon:'');
       riderUrl=point?.map_allowed?osmUrl(point):null;
       if(!riderUrl)riderOpen=false;
       paintRiderMap();
-      $('arrival-progress').hidden=!(progress||meeting||point);
+      $('arrival-progress').hidden=!(progress||pillar||point);
       const state=riderUpdates(id);
-      trackUpdate(state,'progress',progress?.updated,'乘客進度有更新');
-      trackUpdate(state,'meeting',meeting?.updated,'會面點有更新');
+      trackUpdate(state,'progress',pillar?null:progress?.updated,'乘客進度有更新');
+      trackUpdate(state,'meeting',pillar?meeting.updated:null,'會面點有更新');
       trackUpdate(state,'location',point?.received,'乘客分享了位置');
       drawRiderUpdates(state);
     }catch{
