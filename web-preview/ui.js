@@ -378,13 +378,13 @@ if (document.body.dataset.role === 'passenger') {
   };
   function passengerNotice(message=''){
     tell('position',message);$('position').hidden=!message;
+    $('passenger-trip').hidden=!message&&$('claim').hidden;
   }
   async function update() {
     if (!key) { passengerNotice('請開啟司機傳來的連結。'); return; }
     try {
       const d = await api('/api/passenger/state',key);
       $('claim').hidden=true;passengerNotice();
-      tell('trip',d.day+'　'+d.flight);$('trip').hidden=false;
       const departure=d.kind==='departure';isDeparture=departure;
       $('arrival-report').hidden=departure;
       $('departure-report').hidden=!departure;
@@ -415,7 +415,7 @@ if (document.body.dataset.role === 'passenger') {
       }else clearLocation();
     } catch(e) {
       clearLocation();
-      $('trip').hidden=true;$('vehicle').hidden=true;showContact();driverPanel();
+      $('vehicle').hidden=true;showContact();driverPanel();
       $('plane').hidden=true;$('rider').hidden=true;clearTimeout(flightTimer);
       if(e.status===409&&e.code==='not_open_yet'){
         $('claim').hidden=true;passengerNotice(e.message);
@@ -423,8 +423,9 @@ if (document.body.dataset.role === 'passenger') {
         setTimeout(update,Number.isFinite(wait)&&wait>0?Math.max(5000,Math.min(wait,86400000)):60000);
         return;
       }
+      $('claim').hidden=e.status!==401;
       passengerNotice(e.status===401?'':e.status===404?'連結目前無法使用，請聯絡司機。':'更新失敗，請稍後再試。');
-      if(e.status===404||e.status===401){$('claim').hidden=e.status!==401;return;}
+      if(e.status===404||e.status===401)return;
     }
     setTimeout(update,10000);
   }
