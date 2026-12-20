@@ -268,7 +268,10 @@ class HTTP(unittest.TestCase):
         _,a,_=self.req('/api/driver/rides',KEY,{'flight':'KE2021','day':TODAY,'plate':'ZZ-1234','phone':'0900000000'})
         b=self.book(); c=self.claim(a); wrong=self.claim(b)
         uri='/api/passenger/state'
-        self.assertEqual(self.req(uri,a['passenger'],cookie=wrong)[0],401)
+        denied=self.req(uri,a['passenger'],cookie=wrong)
+        self.assertEqual(denied[0],401)
+        self.assertEqual(denied[1]['code'],'browser_bound')
+        self.assertNotIn('vehicle',denied[1])
         self.assertEqual(self.req(uri,b['passenger'],cookie=wrong)[1]['vehicle']['plate'],'')
         out=self.req(uri,a['passenger'],cookie=c)[1]
         self.assertEqual(out['vehicle'],{'plate':'ZZ-1234','phone':'0900000000'})

@@ -126,9 +126,9 @@ function smsDraft(r,url) {
     }
     const minutes=approachMinutes(r.details?.approach_minutes);
     const meetup='拿到行李或快出關時，請先和我說一聲。'+
-      (minutes?'我到會面點約需 '+minutes+' 分鐘。':'')+'到了再告訴我柱號就好。';
+      (minutes?'我到會面點約需 '+minutes+' 分鐘。':'')+'到接機區後，再告訴我您在幾號柱旁。';
     return [greeting,
-      contact,vehicleLine,meetup,url?'也可點開以下連結查看接機進度或回報柱號。開啟連結不會分享位置。':'',url].filter(Boolean).join('\n');
+      contact,vehicleLine,meetup,url?'也可點開以下連結查看接機進度或回報會面位置。開啟連結不會分享位置。':'',url].filter(Boolean).join('\n');
 }
 function normalizeRecipient(value) {
   const raw=String(value||'').normalize('NFKC').trim();
@@ -440,6 +440,7 @@ if (document.body.dataset.role === 'passenger') {
       const d = await api('/api/passenger/state',key);
       $('claim').hidden=true;passengerNotice();
       const departure=d.kind==='departure';isDeparture=departure;
+      document.title=departure?'Easy Pickup｜送機進度':'Easy Pickup｜接機進度';
       $('arrival-report').hidden=departure;
       $('departure-report').hidden=!departure;
       const first=$('rider').hidden;
@@ -463,6 +464,7 @@ if (document.body.dataset.role === 'passenger') {
       }else clearLocation();
       reportOpened();
     } catch(e) {
+      document.title='Easy Pickup｜接送行程';
       clearLocation();
       shown('passenger-receipt','');paintDriverTitle();showContact();driverPanel();
       $('plane').hidden=true;$('rider').hidden=true;clearTimeout(flightTimer);
@@ -472,8 +474,10 @@ if (document.body.dataset.role === 'passenger') {
         setTimeout(update,Number.isFinite(wait)&&wait>0?Math.max(5000,Math.min(wait,86400000)):60000);
         return;
       }
-      $('claim').hidden=e.status!==401;
-      passengerNotice(e.status===401?'':e.status===404?'連結目前無法使用，請聯絡司機。':'更新失敗，請稍後再試。');
+      const boundElsewhere=e.status===401&&e.code==='browser_bound';
+      $('claim').hidden=e.status!==401||boundElsewhere;
+      passengerNotice(boundElsewhere?'請用原本的瀏覽器開啟，或回覆司機的簡訊。':
+        e.status===401?'':e.status===404?'連結目前無法使用，請聯絡司機。':'更新失敗，請稍後再試。');
       if(e.status===404||e.status===401)return;
     }
     setTimeout(update,10000);

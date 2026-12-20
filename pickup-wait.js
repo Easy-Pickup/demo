@@ -23,7 +23,7 @@
     if (waiting) return;
     waiting = true;
     fallback.hidden = retry.hidden = true;
-    headline.textContent = '正在開啟您的接機行程…';
+    headline.textContent = '正在開啟您的行程…';
     english.hidden = false;
     status.hidden = true;
     status.textContent = '';

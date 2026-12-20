@@ -544,6 +544,8 @@ class Pickup:
                                                 + ('; Secure' if secure else ''))
                     return 200, {'claimed':True}, None
                 if not valid_ticket:
+                    if path == '/api/passenger/state' and ride['viewer']:
+                        return 401, {'code':'browser_bound','error':'請用原本的瀏覽器開啟，或聯絡司機。'},None
                     return 401, {'error':'請先按「查看行程」'},None
                 if path == '/api/passenger/opened':
                     status,data=self.body(env)
