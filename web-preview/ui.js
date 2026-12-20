@@ -980,7 +980,51 @@ if (document.body.dataset.role === 'passenger') {
       }else if(current)paintShare(current,token);
     }
   };
+  const standbyInterval=10*60*1000, standbyLimit=2*60*60*1000;
+  let standbyUntil=0, standbyTimer=null, standbyProbe=null;
+  function stopStandby(){
+    clearTimeout(standbyTimer);standbyTimer=null;
+    standbyUntil=0;standbyProbe?.abort();standbyProbe=null;
+    $('standby-toggle').setAttribute('aria-pressed','false');
+    tell('standby-toggle','接機待命');
+    $('standby-status').hidden=true;
+  }
+  function checkStandby(){
+    clearTimeout(standbyTimer);standbyTimer=null;
+    if(!standbyUntil)return;
+    const remaining=standbyUntil-Date.now();
+    if(remaining<=0||$('console').hidden){stopStandby();return;}
+    if(!document.hidden&&!standbyProbe){
+      const ctl=new AbortController();
+      standbyProbe=ctl;
+      const deadline=setTimeout(()=>ctl.abort(),12000);
+      fetch('/pickup-ready',{cache:'no-store',credentials:'omit',redirect:'error',signal:ctl.signal})
+        .catch(()=>{}).finally(()=>{
+          clearTimeout(deadline);
+          if(standbyProbe===ctl)standbyProbe=null;
+        });
+    }
+    standbyTimer=setTimeout(checkStandby,Math.min(standbyInterval,remaining));
+  }
+  $('standby-toggle').onclick=()=>{
+    if(standbyUntil){stopStandby();return;}
+    if($('console').hidden)return;
+    standbyUntil=Date.now()+standbyLimit;
+    $('standby-toggle').setAttribute('aria-pressed','true');
+    tell('standby-toggle','停止待命');
+    tell('standby-status','待命中 · 最多 2 小時');
+    $('standby-status').hidden=false;
+    checkStandby();
+  };
+  document.addEventListener?.('visibilitychange',()=>{
+    if(!standbyUntil)return;
+    if(document.hidden){
+      clearTimeout(standbyTimer);standbyTimer=null;
+      standbyProbe?.abort();standbyProbe=null;
+    }else checkStandby();
+  });
   function showLogin(message=''){
+    stopStandby();
     stopWatch();clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();
     current=null;token='';
     $('console').hidden=true;$('login').hidden=false;
@@ -1108,7 +1152,7 @@ if (document.body.dataset.role === 'passenger') {
     try{
       if(local){if(action!=='end')return;departures.delete(current.id);persistDepartures();}else await command(action);current.active=false;
       tell('gps',action==='end'?'已結束，乘客連結失效。':'已暫停');
-      if(action==='end'){tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('');dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';tell('feedback','已結束');}
+      if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('');dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';tell('feedback','已結束');}
       await refresh();
     }catch(e){tell('gps','未確認停止，請連線重試。');}
   };

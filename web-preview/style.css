@@ -102,6 +102,10 @@ main{max-width:34rem;padding-top:18px}
 .button[aria-disabled=true]{background:#e6eceb;color:#52706b;cursor:default}
 
 .driver-list-actions{display:flex;gap:6px}
+.standby-controls{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.standby-controls button{width:auto;min-height:44px}
+.standby-controls button[aria-pressed=true]{background:#075850;color:white}
+.standby-controls span{font-size:.875rem}
 
 .trip-has-update{outline:3px solid #b42318;outline-offset:-3px}
 .trip-update{display:flex;align-items:center;justify-content:flex-end;margin:12px 0 0}
