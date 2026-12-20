@@ -407,9 +407,15 @@ function parseDispatch(input,today) {
   return {rows};
 }
 function updateState(){return {seen:new Map(),pending:new Map()};}
-function trackUpdate(state,type,version,label){
+function trackUpdate(state,type,version,label,acknowledged){
   if(!version){state.pending.delete(type);return;}
-  if(state.seen.get(type)===version)return;
+  if(acknowledged&&acknowledged>=version){
+    if(!state.seen.has(type)||state.seen.get(type)<=version){
+      state.seen.set(type,version);state.pending.delete(type);
+    }
+    return;
+  }
+  if(state.seen.has(type)&&state.seen.get(type)>=version)return;
   state.seen.set(type,version);state.pending.set(type,label);
 }
 function updateVersions(state){return Object.fromEntries([...state.pending.keys()].map(k=>[k,state.seen.get(k)]));}
@@ -423,12 +429,6 @@ function renderUpdate(card,prefix,state){
   box.classList.toggle('trip-has-update',Boolean(message));
   wrapper.hidden=!message;
   if(text.textContent!==message)text.textContent=message;
-}
-function nextDriverLocation(previous, latest){
-  if(!previous)return true;
-  const dt=Date.parse(latest.received)-Date.parse(previous.received);
-  const lat=latest.lat-previous.lat,lon=(latest.lon-previous.lon)*Math.cos(latest.lat*Math.PI/180);
-  return dt>=60000&&Math.hypot(lat,lon)*111000>=80;
 }
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
@@ -457,7 +457,7 @@ if (document.body.dataset.role === 'passenger') {
       passengerPhotoReady=true;paintCarIdentity();
     }catch{if(request===passengerPhotoRequest)passengerPhotoVersion='';}
   }
-  let mapEnabled=false, point=null, expiryTimer=null, isDeparture=false, lastLocationNotice=null;
+  let point=null, driverMapUntil=0, expiryTimer=null, isDeparture=false;
   const driverUpdates=updateState();
   const paintDriverUpdates=()=>renderUpdate('driver-panel','driver',driverUpdates);
   $('driver-update-seen').onclick=async()=>{
@@ -473,21 +473,15 @@ if (document.body.dataset.role === 'passenger') {
     if(document.hidden||document.prerendering||$('rider').hidden)return;
     if(presenceBusy){presenceQueued=true;return;}
     presenceBusy=true;
-    try{await api('/api/passenger/opened',key,{map_viewing:mapEnabled&&!$('mapframe').hidden});}
+    try{await api('/api/passenger/opened',key,{map_viewing:!$('mapframe').hidden});}
     catch{}finally{
       presenceBusy=false;
       if(presenceQueued){presenceQueued=false;reportOpened();}
     }
   }
-  document.addEventListener?.('visibilitychange',reportOpened);
-  document.addEventListener?.('prerenderingchange',reportOpened);
-  function noticeDriverLocation(loc){
-    if(nextDriverLocation(lastLocationNotice,loc)){
-      lastLocationNotice=loc;
-      trackUpdate(driverUpdates,'location',loc.received,'司機位置有更新');
-      paintDriverUpdates();
-    }
-  }
+  function refreshVisibleMap(){paintMap();reportOpened();}
+  document.addEventListener?.('visibilitychange',refreshVisibleMap);
+  document.addEventListener?.('prerenderingchange',refreshVisibleMap);
   let hasVehicle=false, carPlate='', carModel='';
   function paintDriverTitle(vehicle={}){
     carPlate=vehicle.plate||'';
@@ -512,37 +506,25 @@ if (document.body.dataset.role === 'passenger') {
     $('driver-title').classList.toggle('sr-only',Boolean(rightPlate));
   }
   function driverPanel(){
-    $('driver-panel').hidden=$('driver-contact').hidden&&!hasVehicle&&$('map').hidden;
+    $('driver-panel').hidden=$('driver-contact').hidden&&!hasVehicle&&$('mapframe').hidden;
   }
   function showContact(phone) {
     passengerChat.setPhone(phone);
   }
-  function hideMap() {
-    $('mapframe').hidden=true;
-    $('mapframe').removeAttribute('src');
-  }
   function clearLocation() {
     clearTimeout(expiryTimer);
-    point=null;mapEnabled=false;
-    $('map').hidden=true;
-    $('map').setAttribute('aria-expanded','false');
-    tell('map','看司機位置');
-    driverPanel();
-    lastLocationNotice=null;trackUpdate(driverUpdates,'location',null);paintDriverUpdates();
-    hideMap();
+    point=null;driverMapUntil=0;
+    trackUpdate(driverUpdates,'location',null);paintDriverUpdates();
+    paintMap();
   }
   function paintMap() {
-    if(!mapEnabled||!point){hideMap();return;}
-    const url=osmUrl(point);
-    if(!url){hideMap();return;}
-    if($('mapframe').getAttribute('src')!==url)$('mapframe').src=url;
-    $('mapframe').hidden=false;
+    const url=!document.hidden&&!document.prerendering&&point&&Date.now()<driverMapUntil?osmUrl(point):null;
+    const frame=$('mapframe');
+    frame.hidden=!url;
+    if(!url)frame.removeAttribute('src');
+    else if(frame.getAttribute('src')!==url)frame.src=url;
+    driverPanel();
   }
-  $('map').onclick=()=>{
-    if(!point&&!mapEnabled)return;
-    mapEnabled=!mapEnabled;
-    tell('map',mapEnabled?'收起地圖':'看司機位置');$('map').setAttribute('aria-expanded',String(mapEnabled));paintMap();reportOpened();
-  };
   let flightTimer=null, seenMeeting=null, savedProgress=null, progressBusy=false, reportEpoch=0;
   function paintLatestReport(report){
     const seen=Number.isFinite(Date.parse(report?.seen_at));
@@ -663,9 +645,11 @@ if (document.body.dataset.role === 'passenger') {
       if(d.map_allowed && d.location?.ttl_ms>0 && osmUrl(d.location)){
         point=d.location;
         clearTimeout(expiryTimer);
-        expiryTimer=setTimeout(clearLocation,Math.min(point.ttl_ms,45000));
-        $('map').hidden=false;
-        driverPanel();noticeDriverLocation(point);paintMap();
+        const ttl=Math.min(point.ttl_ms,45000);
+        driverMapUntil=Date.now()+ttl;
+        expiryTimer=setTimeout(()=>{clearLocation();reportOpened();},ttl);
+        trackUpdate(driverUpdates,'location',point.notice_version||point.received,'司機位置有更新',d.passenger_seen?.location);
+        paintDriverUpdates();paintMap();
       }else clearLocation();
       reportOpened();
     } catch(e) {
@@ -995,32 +979,38 @@ if (document.body.dataset.role === 'passenger') {
     }));
     options.hidden=!parsed.rows.length;
   };
-  let riderTimer=null, riderRevision=0, riderOpen=false, riderUrl=null;
+  let riderTimer=null, riderRevision=0, riderUrl=null, riderMapUntil=0, riderMapTimer=null;
   function paintRiderMap() {
-    const active=riderOpen && riderUrl;
-    $('rider-map').hidden=!riderUrl;
-    tell('rider-map',riderOpen?'收起地圖':'乘客位置');
-    $('rider-frame').hidden=!active;
-    if(!active)$('rider-frame').removeAttribute('src');
-    else if($('rider-frame').getAttribute('src')!==riderUrl)$('rider-frame').src=riderUrl;
+    const active=riderUrl&&!document.hidden&&!document.prerendering&&!$('manage').hidden&&Date.now()<riderMapUntil;
+    const frame=$('rider-frame');
+    frame.hidden=!active;
+    if(!active)frame.removeAttribute('src');
+    else if(frame.getAttribute('src')!==riderUrl)frame.src=riderUrl;
   }
-  let riderNavUntil=0,riderNavTimer=null;
   function clearRiderNav(){
-    clearTimeout(riderNavTimer);riderNavUntil=0;
     const nav=$('rider-nav');nav.hidden=true;nav.removeAttribute('href');
   }
-  function paintRiderNav(point){
-    clearRiderNav();
-    if(!point?.map_allowed||!point.navigation_allowed||!osmUrl(point)||!(point.ttl_ms>0))return;
+  function resetRiderMap(){
+    clearTimeout(riderMapTimer);riderMapTimer=null;riderMapUntil=0;riderUrl=null;
+    paintRiderMap();clearRiderNav();
+  }
+  function paintRiderLocation(point){
+    const url=point?.map_allowed&&point.ttl_ms>0?osmUrl(point):null;
+    if(!url){resetRiderMap();return;}
     const age=Math.min(120000,point.ttl_ms);
-    riderNavUntil=Date.now()+age;
-    const nav=$('rider-nav');nav.href=directionsUrl(point.lat+','+point.lon);nav.hidden=false;
-    riderNavTimer=setTimeout(clearRiderNav,age);
+    riderUrl=url;riderMapUntil=Date.now()+age;
+    clearTimeout(riderMapTimer);riderMapTimer=setTimeout(resetRiderMap,age);
+    paintRiderMap();
+    clearRiderNav();
+    if(point.navigation_allowed){
+      const nav=$('rider-nav');nav.href=directionsUrl(point.lat+','+point.lon);nav.hidden=false;
+    }
   }
   $('rider-nav').onclick=e=>{
-    if(Date.now()>=riderNavUntil){e.preventDefault();clearRiderNav();}
+    if(Date.now()>=riderMapUntil){e.preventDefault();resetRiderMap();}
   };
-  function resetRiderMap(){riderOpen=false;riderUrl=null;paintRiderMap();clearRiderNav();}
+  document.addEventListener?.('visibilitychange',paintRiderMap);
+  document.addEventListener?.('prerenderingchange',paintRiderMap);
   function paintRiderProgress(progress){
     const stage=progress?stageLabels[progress.stage]:'';
     const text=stage||'';
@@ -1029,7 +1019,6 @@ if (document.body.dataset.role === 'passenger') {
     $('progress-driver-time').hidden=!text||!progress.updated;
     tell('progress-driver-time',text&&progress.updated?viewTime(progress.updated):'');
   }
-  $('rider-map').onclick=()=>{if(riderUrl){riderOpen=!riderOpen;paintRiderMap();}};
   const tripUpdates=new Map();
   function riderUpdates(id){
     if(!tripUpdates.has(id))tripUpdates.set(id,updateState());
@@ -1041,8 +1030,8 @@ if (document.body.dataset.role === 'passenger') {
     const id=current.id,state=riderUpdates(id),versions=updateVersions(state);
     if(!Object.keys(versions).length)return;
     try{
-      await command('seen',{versions},id);
-      applyReceipt(state,versions);
+      const result=await command('seen',{versions},id);
+      applyReceipt(state,result.accepted||{});
       if(current?.id===id)drawRiderUpdates(state);
     }catch{if(current?.id===id)tell('feedback','已讀未送出，請再試一次。');}
   };
@@ -1061,21 +1050,18 @@ if (document.body.dataset.role === 'passenger') {
       const {point,meeting,progress}=status;
       if(current?.id!==id||revision!==riderRevision)return;
       const pillar=current.kind==='arrival'&&meeting?.number?meeting.number+' 號柱':'';
-      paintRiderProgress(pillar?null:progress);paintRiderNav(point);
+      paintRiderProgress(pillar?null:progress);paintRiderLocation(point);
       paintRiderPresence(current,status);
       if(status.chat_open===false)driverChat.configure();
       else if(!$('manage').hidden)driverChat.poll(status.chat_unread);
       if($('meeting-driver').textContent!==pillar)tell('meeting-driver',pillar);
       $('meeting-driver').hidden=!pillar;
       tell('passenger-point',point&&!point.map_allowed?point.lat+', '+point.lon:'');
-      riderUrl=point?.map_allowed?osmUrl(point):null;
-      if(!riderUrl)riderOpen=false;
-      paintRiderMap();
       $('arrival-progress').hidden=!(progress||pillar||point);
       const state=riderUpdates(id);
-      trackUpdate(state,'progress',pillar?null:progress?.updated,'乘客進度有更新');
-      trackUpdate(state,'meeting',pillar?meeting.updated:null,'會面點有更新');
-      trackUpdate(state,'location',point?.received,'乘客分享了位置');
+      trackUpdate(state,'progress',pillar?null:progress?.updated,'乘客進度有更新',status.driver_seen?.progress);
+      trackUpdate(state,'meeting',pillar?meeting.updated:null,'會面點有更新',status.driver_seen?.meeting);
+      trackUpdate(state,'location',point?.received,'乘客分享了位置',status.driver_seen?.location);
       drawRiderUpdates(state);
     }catch(e){
       if(current?.id!==id||revision!==riderRevision)return;
@@ -1176,7 +1162,7 @@ if (document.body.dataset.role === 'passenger') {
   function setTab(id){
     driverChat.configure(id&&current?.id===id&&!isLocal(current)&&!current.link_expired&&current.day===today?'/api/driver/rides/'+id+'/chat':'');
     $('overview').hidden=id!==null;
-    $('manage').hidden=id===null;
+    $('manage').hidden=id===null;paintRiderMap();
     $('overview-tab').hidden=id===null;
     $('rider-presence').hidden=id===null;
     try{if(id===null)sessionStorage.removeItem('ep-open-ride');else sessionStorage.setItem('ep-open-ride',id);}catch{}
@@ -1412,7 +1398,7 @@ if (document.body.dataset.role === 'passenger') {
     if(!current||isLocal(current)||current.link_expired||renewingId!==null||gpsStarting||gpsStopping||$('apply-home-vehicle').disabled)return;
     if(!confirm('舊連結會失效，位置分享會暫停，乘客需用新連結重新開啟。要更新嗎？'))return;
     const id=current.id;
-    renewingId=id;driverChat.configure();linkRevision++;riderRevision++;clearTimeout(riderTimer);clearRiderNav();stopWatch();
+    renewingId=id;driverChat.configure();linkRevision++;riderRevision++;clearTimeout(riderTimer);resetRiderMap();stopWatch();
     $('share-details').open=true;
     // Until the server confirms the replacement (or a subsequent read),
     // don't leave a potentially revoked link available for copying.

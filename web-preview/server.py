@@ -374,7 +374,9 @@ def record_receipt(ride, data, reader, now):
     if any(k not in kinds or not isinstance(v,str) or len(v)>40 for k,v in requested.items()):
         return None
     if reader=='passenger':
-        allowed={'location':ride.get('location_versions',[]) if ride.get('active') and ride.get('map_allowed') else []}
+        anchor=ride.get('location_notice')
+        allowed={'location':ride.get('location_versions',[])+([anchor['at'].isoformat()] if anchor else [])
+                 if ride.get('active') and ride.get('map_allowed') and ride.get('latest') else []}
     else:
         point=ride.get('passenger_point')
         allowed={k:[(ride.get(k) or {}).get('updated')] for k in ('meeting','progress')}
@@ -715,12 +717,13 @@ class Pickup:
                 point = None if not loc or not ride['active'] else {
                     'lat':loc['lat'], 'lon':loc['lon'], 'accuracy':loc['accuracy'],
                     'received':loc['received'].isoformat(),
+                    'notice_version':ride['location_notice']['at'].isoformat() if ride.get('location_notice') else loc['received'].isoformat(),
                     'ttl_ms':max(0, int((45-(now-loc['received']).total_seconds())*1000))}
                 return 200, {'day':ride['day'], 'flight':ride['flight'], 'kind':ride['kind'],
                              'sharing':ride['active'], 'location':point, 'chat_unread':chat_unread(ride,'passenger'),
                              'map_allowed':bool(point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
-                             'photo_version':visible_photo_version(ride),
+                             'photo_version':visible_photo_version(ride), 'passenger_seen':ride.get('passenger_seen',{}),
                              'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}), 'driver_last_seen':ride.get('driver_last_seen'), 'latest_report':passenger_report(ride),
                              'passenger_version':ride['passenger_point']['received'].isoformat() if ride.get('passenger_point') else '',
                              'passenger_shared':bool(ride.get('passenger_point')), 'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
@@ -981,7 +984,7 @@ class Pickup:
                 return 200, {'page_online':online,'map_viewing':map_viewing,'chat_open':ride['day']==now.date().isoformat() and now<ride['expires'],
                              'chat_unread':chat_unread(ride,'driver'),'point':dict(point,received=point['received'].isoformat(),
                                      ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
-                             'opened_at':ride.get('opened_at',''), 'passenger_seen':ride.get('passenger_seen',{})}, None
+                             'opened_at':ride.get('opened_at',''), 'passenger_seen':ride.get('passenger_seen',{}), 'driver_seen':ride.get('driver_seen',{})}, None
         fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/(flight|flight-day)',path)
         if fm and (fm.group(2),method) in (('flight','GET'),('flight-day','POST')):
             with self.lock:
@@ -1020,7 +1023,7 @@ class Pickup:
                 self.save_ride(ident,candidate)
                 self.by_hash.pop(ride['hash'],None)
                 ride.update(candidate)
-                for field in ('meeting','progress','driver_seen','driver_last_seen','driver_seen_time','passenger_seen','passenger_presence','passenger_position_event','location_versions','chat'):
+                for field in ('meeting','progress','driver_seen','driver_last_seen','driver_seen_time','passenger_seen','passenger_presence','passenger_position_event','location_versions','location_notice','chat'):
                     ride.pop(field,None)
                 ride.update(passenger_point=None,active=False,latest=None,stream=None)
                 self.by_hash[new_hash]=ident
@@ -1040,7 +1043,6 @@ class Pickup:
                     return 409, {'error':'請先暫停另一單的位置分享'},None
                 ride['active'],ride['latest'] = True,None
                 ride['map_allowed'] = data.get('map_allowed') is True
-                ride.pop('passenger_seen',None)
                 ride['location_versions'] = []
                 ride['stream'] = secrets.token_urlsafe(16)
                 return 200, {'sharing':True,'stream':ride['stream']},None
@@ -1052,6 +1054,13 @@ class Pickup:
                 return 400, {'error':'定位資料無效或精度不足'},None
             # Only the last location; no route history or personal data is persisted.
             ride['latest'] = dict(lat=round(lat,5),lon=round(lon,5),accuracy=round(acc),received=now)
+            if ride.get('map_allowed'):
+                anchor=ride.get('location_notice')
+                if anchor is None or (
+                    (now-anchor['at']).total_seconds()>=60 and
+                    math.hypot(lat-anchor['lat'], (lon-anchor['lon'])*math.cos(math.radians(lat)))*111000>=80
+                ):
+                    ride['location_notice']={'at':now,'lat':round(lat,5),'lon':round(lon,5)}
             ride['location_versions'] = (ride.get('location_versions',[])+[now.isoformat()])[-12:]
             return 200, {'sharing':True},None
 

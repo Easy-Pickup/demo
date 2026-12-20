@@ -146,6 +146,38 @@ class HTTP(unittest.TestCase):
             self.clock+=dt.timedelta(days=1)
             self.assertEqual(self.req(route,key,cookie=cookie)[0],404)
 
+    def test_location_notice_receipt_survives_refresh_and_gps_heartbeats(self):
+        ride=self.book(); key=ride['passenger']; cookie=self.claim(ride)
+        state='/api/passenger/state'
+        def location():
+            return self.req(state,key,cookie=cookie)[1]['location']
+        stream=self.driver(ride,'start',{'map_allowed':True})[1]['stream']
+        sample={'lat':25,'lon':121,'accuracy':12,'stream':stream}
+        self.assertEqual(self.driver(ride,'point',sample)[0],200)
+        first=location()['notice_version']
+        for tick in range(1,16):
+            self.clock+=dt.timedelta(seconds=8)
+            self.assertEqual(self.driver(ride,'point',sample)[0],200)
+        self.assertEqual(location()['notice_version'],first)
+        self.assertNotEqual(location()['received'],first)
+        ack={'versions':{'location':first}}
+        self.assertEqual(self.req('/api/passenger/seen',key,ack,cookie)[1]['accepted'],ack['versions'])
+        self.assertEqual(self.req(state,key,cookie=cookie)[1]['passenger_seen']['location'],first)
+        self.driver(ride,'pause')
+        sample['stream']=self.driver(ride,'start',{'map_allowed':True})[1]['stream']
+        self.clock+=dt.timedelta(seconds=8)
+        self.assertEqual(self.driver(ride,'point',sample)[0],200)
+        self.assertEqual(location()['notice_version'],first)
+        self.clock+=dt.timedelta(seconds=8)
+        self.assertEqual(self.driver(ride,'point',dict(sample,lat=25.002))[0],200)
+        self.assertNotEqual(location()['notice_version'],first)
+        self.assertEqual(self.req(state,key,cookie=cookie)[1]['passenger_seen']['location'],first)
+        self.req('/api/passenger/meeting',key,{'number':6},cookie)
+        route='/api/driver/rides/'+ride['id']+'/passenger-point'
+        version=self.req(route,KEY)[1]['meeting']['updated']
+        self.driver(ride,'seen',{'versions':{'meeting':version}})
+        self.assertEqual(self.req(route,KEY)[1]['driver_seen']['meeting'],version)
+
     def test_trip_chat_access_receipts_rotation_and_close(self):
         ride=self.book()
         other=self.book('BR765')
