@@ -1,4 +1,4 @@
-"""Driver order records only. Do not store GPS, passenger messages, or driver sessions."""
+"""Driver order records and vehicle profile. Do not store GPS, passenger messages, or driver sessions."""
 import json
 import secrets
 import sqlite3
@@ -28,6 +28,7 @@ class RideStore:
         with self.db() as db:
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_record (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_completion (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS ep_driver_profile (id TEXT PRIMARY KEY, revision BIGINT NOT NULL, body TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_setting (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
             db.execute(f"INSERT INTO ep_trip_setting VALUES ('invite', {self.mark}) ON CONFLICT (id) DO NOTHING",
                        (secrets.token_hex(32),))
@@ -63,6 +64,21 @@ class RideStore:
                 updated=db.execute(f'UPDATE ep_trip_record SET body = {m} WHERE id = {m}', (body,ident))
                 if updated.rowcount!=1:
                     raise RuntimeError('Ride is no longer stored')
+
+    def load_profile(self):
+        with self.db() as db:
+            row=db.execute("SELECT revision, body FROM ep_driver_profile WHERE id = 'driver'").fetchone()
+            return (row[0],json.loads(row[1])) if row else (0,None)
+
+    def save_profile(self, revision, profile):
+        body=json.dumps(profile,ensure_ascii=False)
+        m=self.mark
+        with self.db() as db:
+            if revision==0:
+                result=db.execute(f"INSERT INTO ep_driver_profile VALUES ('driver', 1, {m}) ON CONFLICT (id) DO NOTHING",(body,))
+            else:
+                result=db.execute(f"UPDATE ep_driver_profile SET revision = revision + 1, body = {m} WHERE id = 'driver' AND revision = {m}",(body,revision))
+            return result.rowcount==1
 
     def load_completed(self):
         with self.db() as db:

@@ -62,6 +62,50 @@ class HTTP(unittest.TestCase):
         self.assertIn('HttpOnly',cookie)
         return cookie.split(';')[0]
 
+    def test_driver_profile_cross_device_private_persistent_and_snapshots(self):
+        import base64,tempfile
+        from pathlib import Path
+        from PIL import Image
+        from ride_store import RideStore
+        route='/api/driver/profile'
+        def login():
+            return self.req('/api/driver/session',data={'password':KEY})[2].split(';')[0]
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'rides.sqlite'
+            def restart():
+                self.srv.set_app(Pickup(KEY,lambda:self.clock,lambda f,d:{'state':'unavailable'},store=RideStore(path=path)))
+            restart()
+            a,b=login(),login()
+            st,ride,_=self.req('/api/driver/rides',data={'flight':'JX714','day':TODAY,'plate':'OLD-001'},cookie=a)
+            self.assertEqual(st,201)
+            passenger=self.claim(ride)
+            self.assertEqual(self.req(route,cookie=a)[1],{'persistent':True,'revision':0,'profile':None})
+            self.assertEqual(self.req(route,ride['passenger'],cookie=passenger)[0],401)
+            fp=io.BytesIO()
+            Image.new('RGB',(20,20),'black').save(fp,format='JPEG')
+            photo={'plate':'NEW-001','jpeg':base64.b64encode(fp.getvalue()).decode()}
+            data=dict(revision=0,plate='NEW-001',phone='0900000001',description='黑色 Toyota',line='https://lin.ee/TestContact',photo=photo)
+            status,p,_=self.req(route,data=data,cookie=a)
+            self.assertEqual(status,200)
+            self.assertEqual(p['revision'],1)
+            self.assertEqual(self.req(route,cookie=b)[1],p)
+            self.assertEqual(self.req(route,data=dict(data,plate='NEW-999',photo=None),cookie=b)[0],409)
+            self.assertEqual(self.req(route,data=dict(data,revision=1,plate='NEW-999'),cookie=b)[0],400)
+            self.assertEqual(self.req('/api/passenger/state',ride['passenger'],cookie=passenger)[1]['vehicle']['plate'],'OLD-001')
+            restart()
+            self.assertEqual(self.req(route,cookie=a)[0],401)
+            c=login()
+            self.assertEqual(self.req(route,cookie=c)[1],p)
+            self.assertEqual(self.req(route,data=dict(data,revision=1,photo=None),cookie=c)[0],200)
+            self.assertIsNone(self.req(route,cookie=c)[1]['profile']['photo'])
+            self.assertEqual(self.driver(ride,'end')[0],200)
+            self.assertEqual(self.req('/api/passenger/state',ride['passenger'],cookie=passenger)[1]['line'],'https://lin.ee/TestContact')
+
+    def test_unconfigured_profile_cannot_report_synced(self):
+        route='/api/driver/profile'
+        self.assertEqual(self.req(route,KEY)[1],{'persistent':False,'revision':0,'profile':None})
+        self.assertEqual(self.req(route,KEY,{'revision':0})[0],409)
+
     def test_completion_is_private_minimal_persistent_and_expires(self):
         import tempfile
         from pathlib import Path

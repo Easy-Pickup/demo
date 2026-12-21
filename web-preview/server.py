@@ -802,10 +802,37 @@ class Pickup:
             return 401, {'error':'請登入司機頁'}, None
 
         photo_route = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/vehicle-photo',path)
+        profile_route=path=='/api/driver/profile'
         if method == 'POST':
-            status, data = self.body(env,PHOTO_BODY_LIMIT if path=='/api/driver/rides' or photo_route else 4096)
+            status, data = self.body(env,PHOTO_BODY_LIMIT if path=='/api/driver/rides' or photo_route or profile_route else 4096)
             if status != 200:
                 return status, {'error':'資料格式不符'}, None
+        if profile_route:
+            if method=='GET':
+                revision,profile=self.store.load_profile() if self.store else (0,None)
+                return 200, {'persistent':self.store is not None,'revision':revision,'profile':profile},None
+            if self.store is None:
+                return 409, {'error':'未啟用資料庫，無法同步車輛'},None
+            revision=data.get('revision')
+            plate=data.get('plate')
+            phone=data.get('phone')
+            description=vehicle_description(data.get('description',''))
+            line=followup_line(data.get('line',''))
+            photo=data.get('photo')
+            if (type(revision) is not int or not 0 <= revision < 2**53-1 or not isinstance(plate,str)
+                or (plate and not re.fullmatch(r'[A-Z0-9-]{2,12}',plate))
+                or not isinstance(phone,str) or (phone and not re.fullmatch(r'\+?[0-9]{8,15}',phone))
+                or description is None or line is None):
+                return 400, {'error':'請核對車輛、電話或 LINE 連結'},None
+            if photo is not None:
+                if not isinstance(photo,dict) or not plate or photo.get('plate')!=plate:
+                    return 400, {'error':'車照與車牌不符，請重新選取'},None
+                try:photo={'plate':plate,'jpeg':clean_vehicle_photo(photo.get('jpeg'))}
+                except ValueError:return 400, {'error':'車照無法使用，請重新選取'},None
+            profile=dict(plate=plate,phone=phone,description=description,line=line,photo=photo)
+            if not self.store.save_profile(revision,profile):
+                return 409, {'error':'另一台裝置已更新，請先重新整理再編輯'},None
+            return 200, {'persistent':True,'revision':revision+1,'profile':profile},None
         if photo_route:
             photo=None
             if method=='POST' and data.get('jpeg') is not None:
@@ -1070,7 +1097,8 @@ class Pickup:
                 self.by_hash[new_hash]=ident
                 return 200, {'passenger':passenger,'vehicle':ride.get('vehicle',{})}, None
             if command == 'end':
-                line=followup_line(data.get('line',''))
+                _,profile=self.store.load_profile() if self.store else (0,None)
+                line=followup_line(profile['line'] if profile is not None else data.get('line',''))
                 if line is None:
                     return 400, {'error':'請使用 LINE 分享連結'},None
                 until=min(ride['expires'],now+dt.timedelta(hours=24))
