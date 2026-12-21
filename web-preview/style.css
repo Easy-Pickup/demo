@@ -196,6 +196,10 @@ button.contact-icon{position:relative;width:44px;padding:0}
 .car-thumb{width:72px;height:52px;object-fit:contain;flex:none;border-radius:8px;background:#eef3f1}
 .photo-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}
 .photo-controls button{width:auto}
+.vehicle-fields{min-inline-size:0;border:0;padding:0;margin:0}
+.vehicle-fields+.vehicle-fields{border-top:1px solid #dfebea;padding-top:8px;margin-top:8px}
+.vehicle-fields legend{font-size:.85rem;color:#476460;padding:0 6px 0 0}
+.vehicle-fields label:first-of-type{margin-top:5px}
 .home-photo{margin:10px 0 12px}
 .home-photo-label{display:block;font-weight:650}
 .home-photo .photo-controls{margin:5px 0 0}

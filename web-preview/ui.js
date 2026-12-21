@@ -1160,7 +1160,7 @@ if (document.body.dataset.role === 'passenger') {
     const candidate=draftPhoto===undefined?homePhoto:draftPhoto;
     const visible=candidate&&candidate.plate===homePlate()?candidate.jpeg:'';
     paintCarPhoto('home-photo',visible);
-    tell('choose-home-photo',visible?'更換':'選擇車照');
+    tell('choose-home-photo',visible?'更換':'選擇照片');
     $('remove-home-photo').hidden=!visible;
     for(const id of ['choose-home-photo','remove-home-photo','vehicle-photo-input','driver-profile-save'])
       $(id).disabled=homePhotoLoading||profileSaving;
