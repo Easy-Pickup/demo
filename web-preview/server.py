@@ -545,7 +545,10 @@ class Pickup:
         self.driver_sessions = {}
         self.store = store
         self.invite_key = store.invite_key if store else secrets.token_bytes(32)
+        self.passenger_line=None
         if store:
+            _,profile=store.load_profile()
+            if profile is not None:self.passenger_line=followup_line(profile.get('line','')) or ''
             for ident, receipt in store.load_completed():
                 self.completed[bytes.fromhex(receipt['invite_hash'])]=(ident,dt.datetime.fromisoformat(receipt['until']),
                                                                        bytes.fromhex(receipt['viewer']),followup_line(receipt.get('line')) or '')
@@ -646,7 +649,7 @@ class Pickup:
                 if path=='/api/passenger/state' and hashed in self.completed:
                     _,until,viewer,line=self.completed[hashed]
                     if passenger_ticket_valid(env,hashed,viewer):
-                        return 410, {'code':'trip_completed','line':line,'remaining_ms':int((until-now).total_seconds()*1000)},None
+                        return 410, {'code':'trip_completed','line':line if self.passenger_line in (None,line) else '','remaining_ms':int((until-now).total_seconds()*1000)},None
                 ride = self.rides.get(self.by_hash.get(hashed))
                 if not ride or ride['day'] < now.date().isoformat():
                     return 404, notfound, None
@@ -762,6 +765,7 @@ class Pickup:
                              'last_location':point if not fresh else None,'chat_unread':chat_unread(ride,'passenger'),
                              'map_allowed':bool(point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
+                             'line':(self.passenger_line if self.passenger_line is not None else ride.get('line','')) if path=='/api/passenger/state' else '',
                              'photo_version':visible_photo_version(ride), 'passenger_seen':ride.get('passenger_seen',{}),
                              'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}), 'driver_last_seen':ride.get('driver_last_seen'), 'latest_report':passenger_report(ride),
                              'passenger_version':passenger_location['received'].isoformat() if passenger_location else '',
@@ -830,8 +834,10 @@ class Pickup:
                 try:photo={'plate':plate,'jpeg':clean_vehicle_photo(photo.get('jpeg'))}
                 except ValueError:return 400, {'error':'車照無法使用，請重新選取'},None
             profile=dict(plate=plate,phone=phone,description=description,line=line,photo=photo)
-            if not self.store.save_profile(revision,profile):
-                return 409, {'error':'另一台裝置已更新，請先重新整理再編輯'},None
+            with self.lock:
+                if not self.store.save_profile(revision,profile):
+                    return 409, {'error':'另一台裝置已更新，請先重新整理再編輯'},None
+                self.passenger_line=line
             return 200, {'persistent':True,'revision':revision+1,'profile':profile},None
         if photo_route:
             photo=None
@@ -918,6 +924,8 @@ class Pickup:
             if description is None:return 400, {'error':'車型／顏色限 40 字，請用單行'},None
             vehicle={'plate':plate,'phone':phone}
             if description:vehicle['description']=description
+            line=followup_line(data.get('line',''))
+            if line is None:return 400, {'error':'請使用 LINE 分享連結'},None
             snapshot=None
             if 'photo_jpeg' in data:
                 try:
@@ -948,7 +956,8 @@ class Pickup:
                 expires = dt.datetime.combine(day+dt.timedelta(days=1),dt.time.min,tzinfo=TW)
                 ride=dict(day=date,flight=f,kind=kind,hash=hashed,expires=expires,latest=None,active=False,
                           stream=None,viewer=None,invite_version=version,vehicle=vehicle,
-                          dispatch_time=dispatch_time,flight_day=flight_day,details=details,vehicle_photo=snapshot)
+                          dispatch_time=dispatch_time,flight_day=flight_day,details=details,vehicle_photo=snapshot,
+                          line=line if self.passenger_line is None else '')
                 self.save_ride(ident,ride,create=True)
                 self.rides[ident]=ride
                 self.by_hash[hashed] = ident
@@ -1097,8 +1106,7 @@ class Pickup:
                 self.by_hash[new_hash]=ident
                 return 200, {'passenger':passenger,'vehicle':ride.get('vehicle',{})}, None
             if command == 'end':
-                _,profile=self.store.load_profile() if self.store else (0,None)
-                line=followup_line(profile['line'] if profile is not None else data.get('line',''))
+                line=followup_line(self.passenger_line if self.passenger_line is not None else data.get('line',ride.get('line','')))
                 if line is None:
                     return 400, {'error':'請使用 LINE 分享連結'},None
                 until=min(ride['expires'],now+dt.timedelta(hours=24))

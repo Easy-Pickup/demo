@@ -47,6 +47,7 @@ class RideStore:
     def save(self, ident, ride, *, create=False):
         record={key:ride[key] for key in ('day','flight','kind','vehicle','invite_version','dispatch_time')}
         record['opened_at']=ride.get('opened_at','')
+        if ride.get('line'):record['line']=ride['line']
         if ride.get('vehicle_photo_opt_out'):
             record['vehicle_photo_opt_out']=True
         if ride.get('vehicle_photo'):

@@ -208,11 +208,12 @@ function makeActionStatus(render){
 function makeRideChat(side, group, callId, toggleId, postStatus){
   const box=$('ride-chat'), toggle=$(toggleId), log=$('chat-log'), input=$('chat-input');
   const send=$('chat-send'), sms=$('chat-sms'), call=$(callId);
+  const line=side==='passenger'?$('active-line'):null;
   let path='', key=null, epoch=0, revision='', running=null, ack=0, stamp='', nonce='', nonceText='', nonceRevision='';
   const visible=()=>!document.hidden&&!document.prerendering&&!box.hidden;
   const available=()=>Boolean(path);
   function contact(){
-    $(group).hidden=call.hidden&&toggle.hidden;
+    $(group).hidden=call.hidden&&toggle.hidden&&(!line||line.hidden);
   }
   function setPhone(value){
     const phone=normalizeRecipient(value);
@@ -309,7 +310,13 @@ function makeRideChat(side, group, callId, toggleId, postStatus){
   };
   input.oninput=controls;
   document.addEventListener?.('visibilitychange',()=>{if(visible())request();});
-  return {configure,setPhone,poll};
+  function setLine(value){
+    if(!line)return;
+    const url=cleanFollowupLine(value);
+    if(url)line.href=url;else line.removeAttribute('href');
+    line.hidden=!url;contact();
+  }
+  return {configure,setPhone,setLine,poll};
 }
 
 function dispatchPhones(raw) {
@@ -539,8 +546,8 @@ if (document.body.dataset.role === 'passenger') {
   function driverPanel(){
     $('driver-panel').hidden=$('driver-contact').hidden&&!hasVehicle&&$('mapframe').hidden;
   }
-  function showContact(phone) {
-    passengerChat.setPhone(phone);
+  function showContact(phone,line) {
+    passengerChat.setPhone(phone);passengerChat.setLine(line);
   }
   function clearLocation() {
     clearTimeout(expiryTimer);
@@ -677,7 +684,7 @@ if (document.body.dataset.role === 'passenger') {
       const v=d.vehicle||{};
       paintDriverTitle(v);passengerPhoto(d.photo_version);
       passengerChat.configure('/api/passenger/chat',key);
-      showContact(v.phone);passengerChat.poll(d.chat_unread);
+      showContact(v.phone,d.line);passengerChat.poll(d.chat_unread);
       if(!riderShareBusy&&requestedEpoch===reportEpoch)paintRiderSharing(d.passenger_shared);
       if(!$('meeting-send').disabled)showMeeting(d.meeting);
       if(!progressBusy&&(d.progress?.updated||null)!==savedProgress)paintProgress(d.progress);
@@ -1660,8 +1667,8 @@ if (document.body.dataset.role === 'passenger') {
         pickup:$('pickup-draft').value.trim(),dropoff:$('dropoff-draft').value.trim(),
         recipient
       };
-      const photo=photoForPlate(v.plate);
-      const r=await api('/api/driver/rides',null,{day,flight,details,kind:departure?'departure':'arrival',dispatch_time:time,flight_day:departure?$('flight-day').value:day,...v,...(photo?{photo_jpeg:photo}:{})});
+      const photo=photoForPlate(v.plate), line=savedFollowupLine();
+      const r=await api('/api/driver/rides',null,{line,day,flight,details,kind:departure?'departure':'arrival',dispatch_time:time,flight_day:departure?$('flight-day').value:day,...v,...(photo?{photo_jpeg:photo}:{})});
       $('pickup-draft').value='';$('dropoff-draft').value='';
       if(time){
         dispatchTimes.set(r.id,time);

@@ -101,6 +101,45 @@ class HTTP(unittest.TestCase):
             self.assertEqual(self.driver(ride,'end')[1]['receipt'],'line_shared')
             self.assertEqual(self.req('/api/passenger/state',ride['passenger'],cookie=passenger)[1]['line'],'https://lin.ee/TestContact')
 
+    def test_active_line_is_bound_optional_and_uses_saved_profile(self):
+        import tempfile
+        from pathlib import Path
+        from ride_store import RideStore
+        state='/api/passenger/state'
+        profile='/api/driver/profile'
+        with tempfile.TemporaryDirectory() as temp:
+            store=RideStore(path=Path(temp)/'rides.sqlite')
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=store))
+            ride=self.book()
+            invite=ride['passenger']
+            self.assertEqual(self.req(state,invite)[0],401)
+            view=self.claim(ride)
+            self.assertEqual(self.req(state,invite,cookie=view)[1]['line'],'')
+            line='https://lin.ee/TestContact'
+            payload=dict(revision=0,plate='',phone='',line=line)
+            self.assertEqual(self.req(profile,KEY,payload)[0],200)
+            self.assertEqual(self.req(state,invite,cookie=view)[1]['line'],line)
+            for status_route,token,cookie in [(state,invite,None),(state,'X'*43,view),(profile,invite,view)]:
+                status,body,_=self.req(status_route,token,cookie=cookie)
+                self.assertIn(status,(401,404))
+                self.assertNotIn('line',body)
+            future=self.book(date='2026-12-20')
+            self.assertNotIn('line',self.req(state,future['passenger'])[1])
+            self.assertEqual(self.driver(ride,'end')[1]['receipt'],'line_shared')
+            self.assertEqual(self.req(state,invite,cookie=view)[1]['line'],line)
+            self.assertEqual(self.req(profile,KEY,dict(payload,revision=1,line=''))[0],200)
+            self.assertEqual(self.req(state,invite,cookie=view)[1]['line'],'')
+
+    def test_active_line_legacy_new_itinerary_without_database(self):
+        state='/api/passenger/state'
+        line='https://line.me/ti/p/TestContact'
+        status,ride,_=self.req('/api/driver/rides',KEY,{'day':TODAY,'flight':'JX714','line':line})
+        self.assertEqual(status,201)
+        self.assertNotIn('line',ride)
+        view=self.claim(ride)
+        self.assertEqual(self.req(state,ride['passenger'],cookie=view)[1]['line'],line)
+        self.assertEqual(self.req(state,ride['passenger'])[0],401)
+
     def test_unconfigured_profile_cannot_report_synced(self):
         route='/api/driver/profile'
         self.assertEqual(self.req(route,KEY)[1],{'persistent':False,'revision':0,'profile':None})
