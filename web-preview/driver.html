@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.63"><script type="module" src="/ui.js?v=0.13.63"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.64"><script type="module" src="/ui.js?v=0.13.64"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden><input type="text" name="username" value="driver" autocomplete="username" hidden><label for="secret">密碼</label><input id="secret" name="password" type="password" required autocomplete="current-password"><button id="sign-in" type="submit">登入</button><p id="login-feedback" role="status" hidden></p></form>
@@ -33,12 +33,12 @@
 <details id="dispatch-review" class="entry-section" hidden><summary>原始派單</summary><p id="dispatch-note" class="dispatch-original"></p></details>
 </details>
 <details id="driver-vehicle" class="card"><summary>我的車輛</summary><form id="driver-profile">
-<label for="plate">我的車牌</label><input id="plate" maxlength="12" autocomplete="off">
+<label for="plate">車牌號</label><input id="plate" maxlength="12" autocomplete="off">
 <label for="vehicle-description">車型／顏色（選填）</label><input id="vehicle-description" maxlength="40" placeholder="例如：白色 Toyota Altis" autocomplete="off">
 <div class="home-photo"><span class="home-photo-label" id="vehicle-photo-label">車照（選填）</span><input id="vehicle-photo-input" type="file" aria-labelledby="vehicle-photo-label" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" hidden>
 <div class="photo-controls"><img id="home-photo" class="car-thumb" alt="車照預覽" hidden><button id="choose-home-photo" type="button" class="quiet">選擇車照</button><button id="remove-home-photo" type="button" class="quiet" hidden>移除</button></div></div>
 <label for="phone">聯絡電話</label><input id="phone" type="tel" maxlength="20" autocomplete="tel">
-<label for="driver-line">搭乘後的 LINE 連結（選填）</label><input id="driver-line" type="url" maxlength="200" inputmode="url" placeholder="貼上 LINE 分享連結" autocomplete="off">
+<label for="driver-line">LINE 連結</label><input id="driver-line" type="text" maxlength="600" inputmode="url" placeholder="選填" autocomplete="off">
 <button id="driver-profile-save" type="submit" class="quiet">儲存</button>
 </form></details></div>
 <section id="manage" class="card" hidden><h2 id="trip"></h2><div id="driver-flight-meta" class="flight-meta" hidden><span id="driver-terminal" class="trip-list-terminal" hidden></span><span id="driver-flight-right" class="flight-data-right" hidden><span id="driver-flight-status" class="flight-state-badge" hidden></span><span id="driver-flight-change" class="flight-change" hidden></span></span></div><p id="driver-flight-note" class="flight-note" role="status" hidden></p><details id="edit-pickup-time" class="entry-section" hidden><summary id="pickup-time-summary">上車時間</summary><form id="pickup-time-form"><label class="sr-only" for="pickup-time-edit">上車時間（24 小時制）</label><input id="pickup-time-edit" type="text" inputmode="numeric" placeholder="24 小時制，如 0600" maxlength="5" autocomplete="off" required><button id="pickup-time-save" type="submit" class="quiet">儲存</button></form><div id="edit-flight-day" hidden><form id="flight-day-form"><label for="flight-day-value">起飛日</label><div class="recipient-row"><input id="flight-day-value" type="date" required><button type="submit" class="quiet">儲存</button></div></form></div></details><button id="dispatch-sync" type="button" class="quiet" hidden>同步這支手機的舊單明細</button><section id="arrival-progress" class="flight-card" aria-label="乘客回報與位置" hidden><p id="progress-driver" class="progress-driver" role="status" hidden></p><p id="progress-driver-time" class="progress-driver-time" hidden></p><p id="meeting-driver" class="progress-driver" role="status" hidden></p><p id="passenger-point" aria-live="polite"></p><iframe id="rider-frame" title="乘客回傳位置地圖" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe><a id="rider-nav" class="button" target="_blank" rel="noopener noreferrer" hidden>預覽到乘客的路線</a>

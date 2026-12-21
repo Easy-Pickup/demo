@@ -98,7 +98,7 @@ class HTTP(unittest.TestCase):
             self.assertEqual(self.req(route,cookie=c)[1],p)
             self.assertEqual(self.req(route,data=dict(data,revision=1,photo=None),cookie=c)[0],200)
             self.assertIsNone(self.req(route,cookie=c)[1]['profile']['photo'])
-            self.assertEqual(self.driver(ride,'end')[0],200)
+            self.assertEqual(self.driver(ride,'end')[1]['receipt'],'line_shared')
             self.assertEqual(self.req('/api/passenger/state',ride['passenger'],cookie=passenger)[1]['line'],'https://lin.ee/TestContact')
 
     def test_unconfigured_profile_cannot_report_synced(self):
@@ -143,7 +143,7 @@ class HTTP(unittest.TestCase):
     def test_completion_without_line_and_unclaimed_or_rotated_invites(self):
         route='/api/passenger/state'
         unclaimed=self.book()
-        self.assertEqual(self.driver(unclaimed,'end',{'line':'https://lin.ee/TestContact'})[0],200)
+        self.assertEqual(self.driver(unclaimed,'end',{'line':'https://lin.ee/TestContact'})[1]['receipt'],'no_viewer')
         self.assertEqual(self.req(route,unclaimed['passenger'])[0],404)
         ride=self.book()
         old=self.claim(ride)

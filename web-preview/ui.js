@@ -18,6 +18,11 @@ async function api(path, key, data) {
   return payload;
 }
 const cleanFollowupLine=value=>typeof value==='string'&&value.length<=200&&/^https:\/\/(?:lin\.ee\/[A-Za-z0-9_-]+|line\.me\/(?:ti\/p\/|R\/ti\/p\/)(?:~|@|%40)?[A-Za-z0-9._-]+)$/.test(value)&&!/[\s]/.test(value)?value:'';
+function pastedLineLink(value){
+  if(cleanFollowupLine(value))return value;
+  const links=value.match(/https?:\/\/[^\s<>「」『』。，、，；！？]+/g)||[];
+  return links.length===1?cleanFollowupLine(links[0]):'';
+}
 const taipeiYmd=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
 const viewTime = v => v ? taipei.format(new Date(v)) : '尚無資料';
 
@@ -1207,7 +1212,7 @@ if (document.body.dataset.role === 'passenger') {
     if(homePhotoLoading||profileSaving)return;
     if(profileRevision===null){driverStatus.set('driver-profile-status','請先重新整理，確認最新車輛設定');return;}
     try{
-      const rawLine=$('driver-line').value.trim(), line=cleanFollowupLine(rawLine);
+      const rawLine=$('driver-line').value.trim(), line=pastedLineLink(rawLine);
       if(rawLine&&!line)throw new Error('請貼上 LINE 分享連結');
       const v={...driverContact(),...(line?{line}:{})};
       const candidate=draftPhoto===undefined?homePhoto:draftPhoto;
@@ -1227,6 +1232,7 @@ if (document.body.dataset.role === 'passenger') {
       const record=next||draftPhoto===null||hasSavedPhotoField?{...v,photo:next}:v;
       localStorage.setItem(vehicleProfileKey,JSON.stringify(record));
       if(next||draftPhoto===null){try{localStorage.removeItem(carPhotoKey);}catch{}}
+      $('driver-line').value=line;
       hasSavedPhotoField=Object.hasOwn(record,'photo');homePhoto=next;draftPhoto=undefined;
       $('plate').value=v.plate;$('phone').value=v.phone;$('vehicle-description').value=v.description||'';
       driverStatus.set('home-photo-status','');driverStatus.set('driver-profile-status','只儲存在這台裝置');paintHomePhoto();
@@ -1799,9 +1805,14 @@ if (document.body.dataset.role === 'passenger') {
     if(action==='end'&&!confirm(local?'結束這筆送機？':'結束後停止位置與對話分享。要結束嗎？'))return;
     gpsStopping=true;stopWatch();paintDriverSharing();
     try{
-      if(local){if(action!=='end')return;departures.delete(current.id);persistDepartures();}else await command(action,action==='end'?{line:savedFollowupLine()}:{});current.active=false;
+      let result;
+      if(local){if(action!=='end')return;departures.delete(current.id);persistDepartures();}
+      else result=await command(action,action==='end'?{line:savedFollowupLine()}:{});
+      current.active=false;
       paintDriverSharing();driverStatus.set('gps','');
       if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('',false);dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';driverStatus.set('feedback','');}
+      if(result?.receipt==='line_shared')driverStatus.set('feedback','感謝頁已附 LINE');
+      if(result?.receipt==='no_viewer')driverStatus.set('feedback','乘客端未保留 LINE');
       await refresh();
     }catch(e){driverStatus.set('gps',e.status===400?e.message:'未確認停止，請連線重試。');}
     finally{gpsStopping=false;paintDriverSharing();}

@@ -1102,14 +1102,16 @@ class Pickup:
                 if line is None:
                     return 400, {'error':'請使用 LINE 分享連結'},None
                 until=min(ride['expires'],now+dt.timedelta(hours=24))
-                if ride['viewer'] and now < until:
+                show_thanks=bool(ride['viewer'] and now < until)
+                if show_thanks:
                     if self.store is not None:self.store.complete(ident,ride['hash'],until,ride['viewer'],line)
                     self.completed[ride['hash']]=(ident,until,ride['viewer'],line)
                 elif self.store is not None:
                     self.store.delete(ident)
                 self.by_hash.pop(ride['hash'],None)
                 del self.rides[ident]
-                return 200, {'sharing':False},None
+                receipt='line_shared' if show_thanks and line else 'no_viewer' if line and not show_thanks else ''
+                return 200, {'sharing':False,'receipt':receipt},None
             if command == 'pause':
                 ride.update(active=False,latest=None,last_location=None,stream=None)
                 return 200, {'sharing':False},None
