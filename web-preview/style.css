@@ -55,7 +55,11 @@ h1{margin:5px 0 0;font-size:clamp(1.55rem,6vw,2.1rem)}
 .contact-line{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-width:56px;min-height:56px;padding:8px;text-decoration:none;white-space:nowrap;font-size:.875rem;font-weight:700}
 .contact-actions{align-items:center}
 .line-brand{display:block;height:40px;width:auto}
-.receipt-line{margin-inline-start:-8px}
+.trip-completed{text-align:center;padding:22px 16px 20px;margin-inline:auto;max-width:24rem}
+.trip-completed .completion-status{margin:0 0 3px;color:#476460;font-size:.875rem}
+.trip-completed h1{font-size:clamp(1.35rem,5.5vw,1.6rem);line-height:1.3;margin:0}
+.trip-completed .receipt-line{margin-top:8px}
+.trip-completed:not([hidden])~.page-footer{margin-top:12px}
 .route-actions{display:flex;align-items:center;gap:10px;margin:8px 0 12px}
 .route-actions:empty,.route-actions:has(> #ride-contact[hidden] + #route-link[hidden]){display:none}
 .route-actions .ride-contact{flex:1 1 0;min-width:96px}

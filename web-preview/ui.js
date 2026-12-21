@@ -662,7 +662,7 @@ if (document.body.dataset.role === 'passenger') {
     if(!completionDeadline||Date.now()<completionDeadline)return;
     completionDeadline=0;
     $('trip-completed').hidden=true;$('followup-line').hidden=true;
-    $('followup-line').removeAttribute('href');passengerNotice(invalidTrip);
+    $('followup-line').removeAttribute('href');tell('completion-announcement','');passengerNotice(invalidTrip);
   }
   document.addEventListener?.('visibilitychange',hideExpiredCompletion);
   async function update() {
@@ -713,7 +713,7 @@ if (document.body.dataset.role === 'passenger') {
         const line=$('followup-line');
         if(e.followupLine)line.href=e.followupLine;else line.removeAttribute('href');
         line.hidden=!e.followupLine;
-        $('trip-completed').hidden=false;$('completed-heading').focus();
+        $('trip-completed').hidden=false;tell('completion-announcement','行程已結束，謝謝您搭乘。');
         if(Number.isFinite(e.remainingMs)){
           const ttl=Math.max(0,Math.min(e.remainingMs,86400000));
           completionDeadline=Date.now()+ttl;
