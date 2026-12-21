@@ -713,7 +713,7 @@ if (document.body.dataset.role === 'passenger') {
         const line=$('followup-line');
         if(e.followupLine)line.href=e.followupLine;else line.removeAttribute('href');
         line.hidden=!e.followupLine;
-        $('trip-completed').hidden=false;tell('completion-announcement','行程已結束，謝謝您搭乘。');
+        $('trip-completed').hidden=false;tell('completion-announcement','行程已結束，謝謝您的搭乘。');
         if(Number.isFinite(e.remainingMs)){
           const ttl=Math.max(0,Math.min(e.remainingMs,86400000));
           completionDeadline=Date.now()+ttl;
