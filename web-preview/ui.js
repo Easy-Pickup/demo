@@ -775,13 +775,15 @@ if (document.body.dataset.role === 'passenger') {
   const dispatchTimes = new Map(), dispatchNotes = new Map(), recipients = new Map();
   let shareHint='', logoutRequested=false;
   function logoutBlockReason(){
-    if(gpsStarting||gpsStopping||watch!==null)return '請先關閉位置分享';
+    if(gpsStarting||gpsStopping||watch!==null)return '請先停止分享';
     return standbyUntil>Date.now()?'請先停止待命':'';
   }
   const driverStatus=makeActionStatus(message=>{
     const blocker=logoutRequested?logoutBlockReason():'';
     if(!blocker)logoutRequested=false;
     const text=blocker||message||shareHint;
+    const units=[...text].reduce((width,char)=>width+(/[\x20-\x7e]/.test(char)?.65:1),0);
+    $('driver-toolbar').dataset.feedbackSize=units<=6?'short':units<=9?'medium':'long';
     $('feedback').classList.toggle('action-blocked',Boolean(blocker));
     if($('feedback').textContent!==text)tell('feedback',text);
   });
@@ -971,7 +973,7 @@ if (document.body.dataset.role === 'passenger') {
     if(current===r){
       paintPickupTime(r);
       $('edit-pickup-time').open=false;
-      syncStatus();driverStatus.set('feedback','已更新上車時間');
+      syncStatus();driverStatus.set('feedback','上車時間已更新');
     }
     refresh().catch(()=>{});
   };
@@ -1330,10 +1332,10 @@ if (document.body.dataset.role === 'passenger') {
     const live=watching&&!document.hidden&&driverGPSUpdated>0&&Date.now()-driverGPSUpdated<45000;
     const label=!sharing||$('manage').hidden?'':
       gpsStopping?'停止中…':autoResuming?'恢復定位中…':gpsStarting?'正在開啟…':
-      elsewhere?'另一台裝置分享中':
+      elsewhere?'另一台分享中':
       !watching||document.hidden?'更新已暫停':
-      live?'LIVE':driverGPSUpdated?'暫未收到新位置':'等待定位';
-    $('driver-sharing-state').classList.toggle('sharing-live',label==='LIVE'||label==='另一台裝置分享中');
+      live?'LIVE':driverGPSUpdated?'等新位置':'等待定位';
+    $('driver-sharing-state').classList.toggle('sharing-live',label==='LIVE'||label==='另一台分享中');
     if($('driver-sharing-state').textContent!==label)tell('driver-sharing-state',label);
     driverStatus.paint();
   }
@@ -1597,7 +1599,7 @@ if (document.body.dataset.role === 'passenger') {
       paintDriverSharing();driverStatus.set('gps','');
       smsStatus('已更新。請複製簡訊，把新連結傳給乘客。');
     }catch{
-      if(current?.id===id){current.active=false;paintDriverSharing();driverStatus.set('gps','位置更新已停止。');smsStatus('未確認更新，正在重新讀取連結。');}
+      if(current?.id===id){current.active=false;paintDriverSharing();driverStatus.set('gps','已停止更新');smsStatus('未確認更新，正在重新讀取連結。');}
     }finally{
       renewingId=null;
       if(current?.id===id){
@@ -1718,7 +1720,7 @@ if (document.body.dataset.role === 'passenger') {
     if($('book').hidden)return;
     if(watch!==null){driverStatus.set('feedback','先暫停位置分享。');return;}
     try{
-      if(profileSaving){driverStatus.set('feedback','車輛設定儲存中');return;}
+      if(profileSaving){driverStatus.set('feedback','車輛儲存中');return;}
       const v=syncedProfile?savedDriverVehicle():driverContact();
       const rawTime=$('ride-time').value.trim(), time=clock24(rawTime), note=draftOriginal, rawRecipient=$('recipient-draft').value.trim();
       if(rawTime&&!time){driverStatus.set('time-check','請輸入 24 小時制時間，例如 06:00。');$('ride-time').focus();return;}
@@ -1770,7 +1772,7 @@ if (document.body.dataset.role === 'passenger') {
   async function copyField(id){
     const field=$(id);
     if(!field.value||renewingId===current?.id)return;
-    try{await navigator.clipboard.writeText(field.value);driverStatus.set('feedback','已複製，尚未送出。');}
+    try{await navigator.clipboard.writeText(field.value);driverStatus.set('feedback','已複製，未送出');}
     catch{const details=field.closest('details');if(details)details.open=true;field.focus();field.select();try{field.setSelectionRange(0,field.value.length);}catch{}driverStatus.set('feedback','請長按選取的文字，再複製。');}
   }
   $('sms').onclick=()=>{if(!$('sms').disabled) return copyField('message');};
@@ -1788,7 +1790,7 @@ if (document.body.dataset.role === 'passenger') {
     function failedResume(){
       if(seq!==session||current?.id!==id||!autoUntilFirst)return;
       autoUntilFirst=false;stopWatch();paintDriverSharing();
-      driverStatus.set('gps','請手動繼續更新位置');
+      driverStatus.set('gps','請手動繼續定位');
     }
     let firstPoint=null, firstError=null, locate=null, reportError=null;
     // Begin the first fresh GPS request during the click, even before the server responds.
