@@ -107,7 +107,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(st,200)
         for name in (b'followup-line',b'active-line'):
             self.assertIn(b'id="'+name+b'"',html)
-        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.79"'),2)
+        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.80"'),2)
         self.assertIn('<h1 id="completed-heading">謝謝您的搭乘</h1>'.encode(),html)
         self.assertNotIn(b'id="completed-heading" tabindex=',html)
         self.assertEqual(html.count('aria-label="加 LINE"'.encode()),2)
@@ -1073,6 +1073,28 @@ class HTTP(unittest.TestCase):
             self.assertIsNone(data['point'])
         self.assertIsNone(self.req('/api/passenger/state',arr['passenger'],cookie=ac)[1]['progress'])
         self.assertIsNone(self.req('/api/passenger/state',dep['passenger'],cookie=dc)[1]['location'])
+
+    def test_location_resume_requires_original_session_and_tab_and_preserves_last_fix(self):
+        def login():
+            return self.req('/api/driver/session',data={'password':KEY})[2].split(';')[0]
+        driver,nav=login(),login()
+        ride=self.book()
+        viewer=self.claim(ride)
+        state='/api/passenger/state'
+        route='/api/driver/rides/'+ride['id']
+        tab='12345678-1234-1234-1234-123456789abc'
+        start=self.req(route+'/start',data={'map_allowed':True,'tab':tab},cookie=driver)[1]
+        point=dict(lat=25,lon=121,accuracy=5,stream=start['stream'])
+        self.assertEqual(self.req(route+'/point',data=point,cookie=driver)[0],200)
+        before=self.req(state,ride['passenger'],cookie=viewer)[1]['location']
+        self.assertEqual(self.req(route+'/resume-location',data={'tab':tab},cookie=nav)[0],409)
+        self.assertEqual(self.req(route+'/resume-location',data={'tab':'other'},cookie=driver)[0],409)
+        self.assertEqual(self.req(route+'/resume-location',data={'tab':tab},cookie=driver)[1],start)
+        self.assertEqual(self.req(state,ride['passenger'],cookie=viewer)[1]['location'],before)
+        self.clock+=dt.timedelta(seconds=2)
+        self.assertEqual(self.req(route+'/point',data={**point,'lat':25.01},cookie=driver)[0],200)
+        self.assertEqual(self.req(route+'/pause',data={},cookie=driver)[0],200)
+        self.assertEqual(self.req(route+'/resume-location',data={'tab':tab},cookie=driver)[0],409)
 
     def test_navigation_device_sees_fresh_remote_sharing_without_taking_over(self):
         def login():

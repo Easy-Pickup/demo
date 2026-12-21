@@ -1087,7 +1087,7 @@ class Pickup:
                 snapshot=dict(ride)
             f=self.ride_flight(snapshot)
             return 200, dict(f,**driver_flight_labels(f,now,snapshot['kind'])),None
-        m = re.fullmatch(r'/api/driver/rides/([\w-]{16})/(start|point|pause|end|renew)',path)
+        m = re.fullmatch(r'/api/driver/rides/([\w-]{16})/(start|resume-location|point|pause|end|renew)',path)
         if not m or method != 'POST':
             return 404, notfound, None
         ident, command = m.groups()
@@ -1130,6 +1130,13 @@ class Pickup:
                 return 200, {'sharing':False},None
             if ride['day'] != now.date().isoformat():
                 return 409, {'error':'到行程當天才能分享位置'},None
+            if command=='resume-location':
+                tab=data.get('tab')
+                if not (signed_in and isinstance(tab,str) and tab and ride.get('location_tab')==tab
+                        and ride.get('location_driver')==ticket and ride['active'] and ride.get('stream')):
+                    return 409, {'error':'請手動繼續更新位置'},None
+                # Resume the existing stream without removing its last published location.
+                return 200, {'sharing':True,'stream':ride['stream']},None
             if command == 'start':
                 owner=ride.get('location_driver')
                 if signed_in and owner and owner!=ticket and ride['active'] and ride['latest'] is not None:
@@ -1142,6 +1149,8 @@ class Pickup:
                 ride['location_versions'] = []
                 ride['stream'] = secrets.token_urlsafe(16)
                 ride['location_driver']=ticket if signed_in else None
+                tab=data.get('tab')
+                ride['location_tab']=tab if signed_in and isinstance(tab,str) and re.fullmatch(r'[0-9a-f-]{36}',tab) else None
                 return 200, {'sharing':True,'stream':ride['stream']},None
             if not ride['active'] or data.get('stream') != ride['stream']:
                 return 409, {'error':'此單未開啟位置分享'},None

@@ -1275,7 +1275,24 @@ if (document.body.dataset.role === 'passenger') {
   }
   paintHomePhoto();
 
-  let pushDriverPosition=null, gpsTimer=null, gpsFreshTimer=null, driverGPSUpdated=0, gpsStarting=false, gpsStopping=false;
+  let pushDriverPosition=null, gpsTimer=null, gpsFreshTimer=null, resumeFixTimer=null, driverGPSUpdated=0, gpsStarting=false, gpsStopping=false, autoResuming=false;
+  const locationResumeKey='ep-location-resume-v1';
+  let tabIdentity='';
+  function rememberLocationResume(id){
+    try{if(tabIdentity)sessionStorage.setItem(locationResumeKey,JSON.stringify({tab:tabIdentity,id,at:Date.now()}));}catch{}
+  }
+  function forgetLocationResume(){
+    try{sessionStorage.removeItem(locationResumeKey);}catch{}
+  }
+  function resumeLocationAfterReload(ride){
+    let saved;
+    try{saved=JSON.parse(sessionStorage.getItem(locationResumeKey)||'null');}catch{}
+    forgetLocationResume();
+    const reload=globalThis.performance?.getEntriesByType?.('navigation')?.[0]?.type==='reload';
+    const age=Date.now()-saved?.at;
+    if(!reload||!ride?.active||saved?.id!==ride.id||!saved.tab||!Number.isFinite(age)||age<0||age>120000||document.hidden||document.prerendering)return;
+    return startDriverPosition(saved.tab);
+  }
   const remoteSharing=()=>Boolean(current&&current.remoteUntil>Date.now());
   function setRemoteSharing(ride,remaining){
     clearTimeout(remoteSharingTimer);
@@ -1297,7 +1314,7 @@ if (document.body.dataset.role === 'passenger') {
     $('pause').hidden=!sharing||elsewhere;
     const live=watching&&!document.hidden&&driverGPSUpdated>0&&Date.now()-driverGPSUpdated<45000;
     const label=!sharing||$('manage').hidden?'':
-      gpsStopping?'停止中…':gpsStarting?'正在開啟…':
+      gpsStopping?'停止中…':autoResuming?'恢復定位中…':gpsStarting?'正在開啟…':
       elsewhere?'另一台裝置分享中':
       !watching||document.hidden?'更新已暫停':
       live?'LIVE':driverGPSUpdated?'暫未收到新位置':'等待定位';
@@ -1306,7 +1323,7 @@ if (document.body.dataset.role === 'passenger') {
     driverStatus.paint();
   }
   const stopWatch=()=>{
-    session++;clearTimeout(gpsTimer);gpsTimer=null;clearTimeout(gpsFreshTimer);gpsFreshTimer=null;
+    session++;forgetLocationResume();clearTimeout(resumeFixTimer);resumeFixTimer=null;autoResuming=false;clearTimeout(gpsTimer);gpsTimer=null;clearTimeout(gpsFreshTimer);gpsFreshTimer=null;
     driverGPSUpdated=0;gpsStarting=false;
     if(watch!==null)navigator.geolocation.clearWatch(watch);
     watch=null;stream='';pushDriverPosition=null;
@@ -1654,6 +1671,7 @@ if (document.body.dataset.role === 'passenger') {
     try{selected=sessionStorage.getItem('ep-open-ride');}catch{}
     const ride=rides.find(x=>x.id===selected);
     if(ride)show(ride);else setTab(null);
+    return resumeLocationAfterReload(ride);
   }
   $('login').onsubmit=async(e)=>{
     e.preventDefault();
@@ -1670,7 +1688,7 @@ if (document.body.dataset.role === 'passenger') {
       logoutRequested=true;driverStatus.paint();return;
     }
     logoutRequested=false;driverStatus.paint();
-    $('sign-out').disabled=true;
+    $('sign-out').disabled=true;forgetLocationResume();
     try{
       // This sign-out only closes the local session. Never pause the trip from here.
       await api('/api/driver/logout',null,{});
@@ -1745,10 +1763,18 @@ if (document.body.dataset.role === 'passenger') {
     navigator.geolocation.getCurrentPosition?.(push,error,
       {enableHighAccuracy:true,maximumAge:fresh?0:10000,timeout:15000});
   }
-  $('start').onclick=async()=>{
+  $('start').onclick=()=>startDriverPosition();
+  async function startDriverPosition(resumeTab=''){
     if(!current||isLocal(current)||current.link_expired||renewingId===current.id||gpsStarting||gpsStopping||watch!==null||remoteSharing()||document.hidden)return;
     if(!window.isSecureContext||!navigator.geolocation){driverStatus.set('gps','此頁無法定位，請看使用說明。');return;}
     const id=current.id, seq=++session;
+    try{tabIdentity=resumeTab||globalThis.crypto?.randomUUID?.()||'';}catch{tabIdentity=resumeTab||'';}
+    let autoUntilFirst=Boolean(resumeTab);
+    function failedResume(){
+      if(seq!==session||current?.id!==id||!autoUntilFirst)return;
+      autoUntilFirst=false;stopWatch();paintDriverSharing();
+      driverStatus.set('gps','請手動繼續更新位置');
+    }
     let firstPoint=null, firstError=null, locate=null, reportError=null;
     // Begin the first fresh GPS request during the click, even before the server responds.
     function firstFix(p){
@@ -1761,10 +1787,15 @@ if (document.body.dataset.role === 'passenger') {
       if(reportError)return reportError(e);
       firstError=e;
     }
-    gpsStarting=true;driverStatus.set('gps');paintDriverSharing();
+    gpsStarting=true;autoResuming=autoUntilFirst;driverStatus.set('gps');paintDriverSharing();
     try{
-      requestDriverPosition(firstFix,firstFailure,true);
-      const result=await command('start',{map_allowed:true},id);
+      if(autoUntilFirst){
+        let permission;
+        try{permission=await navigator.permissions?.query?.({name:'geolocation'});}catch{}
+        if(seq!==session||current?.id!==id)return;
+        if((permission&&permission.state!=='granted')||document.hidden||document.prerendering){failedResume();return;}
+      }else requestDriverPosition(firstFix,firstFailure,true);
+      const result=await (autoUntilFirst?command('resume-location',{tab:tabIdentity},id):command('start',{map_allowed:true,...(tabIdentity?{tab:tabIdentity}:{})},id));
       if(seq!==session||current?.id!==id)return;
       stream=result.stream;current.active=true;last=0;pending=false;
       const pushPosition=async(p)=>{
@@ -1774,11 +1805,13 @@ if (document.body.dataset.role === 'passenger') {
           const {latitude,longitude,accuracy}=p.coords;
           await command('point',{lat:latitude,lon:longitude,accuracy,stream},id);
           if(seq===session&&!document.hidden){
+            autoUntilFirst=false;autoResuming=false;clearTimeout(resumeFixTimer);resumeFixTimer=null;rememberLocationResume(id);
             last=Date.now();driverGPSUpdated=last;clearTimeout(gpsFreshTimer);
             gpsFreshTimer=setTimeout(paintDriverSharing,45000);paintDriverSharing();driverStatus.set('gps');
           }
         }catch(err){
           if(seq===session){
+            if(autoUntilFirst){failedResume();return;}
             if(err.status===409){
               stopWatch();paintDriverSharing();
               try{
@@ -1796,6 +1829,7 @@ if (document.body.dataset.role === 'passenger') {
       };
       const locationError=async error=>{
         if(seq!==session||document.hidden)return;
+        if(autoUntilFirst){failedResume();return;}
         if(error?.code!==1){
           if(!driverGPSUpdated||Date.now()-driverGPSUpdated>=45000)
             driverStatus.set('gps','暫時取不到定位，會繼續嘗試。');
@@ -1814,20 +1848,26 @@ if (document.body.dataset.role === 'passenger') {
         gpsTimer=setTimeout(resample,20000);
       };
       pushDriverPosition=pushPosition;locate=pushPosition;reportError=locationError;
+      if(document.hidden&&autoUntilFirst){failedResume();return;}
       watch=navigator.geolocation.watchPosition(pushPosition,locationError,
-        {enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+        {enableHighAccuracy:true,maximumAge:autoUntilFirst?0:10000,timeout:20000});
+      if(autoUntilFirst){
+        resumeFixTimer=setTimeout(failedResume,16000);
+        requestDriverPosition(pushPosition,locationError,true);
+      }
       if(firstPoint)pushPosition(firstPoint);
       else if(firstError)locationError(firstError);
       gpsTimer=setTimeout(resample,20000);
     }catch(e){
       if(seq===session){
+        if(autoUntilFirst){failedResume();return;}
         // Ignore a late callback for a failed start attempt; a retry has its own stream.
         session++;gpsStarting=false;paintDriverSharing();
         driverStatus.set('gps',e.message||'未能開啟位置分享，請重試。');
       }
     }
     finally{if(seq===session){gpsStarting=false;paintDriverSharing();}}
-  };
+  }
   document.addEventListener?.('visibilitychange',()=>{
     if(watch===null)return;
     driverGPSUpdated=0;clearTimeout(gpsFreshTimer);paintDriverSharing();
