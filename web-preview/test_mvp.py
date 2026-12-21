@@ -107,7 +107,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(st,200)
         for name in (b'followup-line',b'active-line'):
             self.assertIn(b'id="'+name+b'"',html)
-        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.76"'),2)
+        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.77"'),2)
         self.assertIn('<h1 id="completed-heading">謝謝您的搭乘</h1>'.encode(),html)
         self.assertNotIn(b'id="completed-heading" tabindex=',html)
         self.assertEqual(html.count('aria-label="加 LINE"'.encode()),2)
@@ -1073,6 +1073,33 @@ class HTTP(unittest.TestCase):
             self.assertIsNone(data['point'])
         self.assertIsNone(self.req('/api/passenger/state',arr['passenger'],cookie=ac)[1]['progress'])
         self.assertIsNone(self.req('/api/passenger/state',dep['passenger'],cookie=dc)[1]['location'])
+
+    def test_navigation_device_sees_fresh_remote_sharing_without_taking_over(self):
+        def login():
+            return self.req('/api/driver/session',data={'password':KEY})[2].split(';')[0]
+        driver,nav=login(),login()
+        ride=self.book()
+        invite=ride['passenger']
+        viewer=self.claim(ride)
+        base='/api/driver/rides/'+ride['id']
+        state=base+'/passenger-point'
+        stream=self.req(base+'/start',data={'map_allowed':True},cookie=driver)[1]['stream']
+        self.assertEqual(self.req(state,cookie=nav)[1]['remote_location_ttl_ms'],0)
+        fix=dict(lat=25,lon=121,accuracy=5,stream=stream)
+        self.assertEqual(self.req(base+'/point',data=fix,cookie=driver)[0],200)
+        nav_status=self.req(state,cookie=nav)[1]
+        self.assertEqual(nav_status['remote_location_ttl_ms'],45000)
+        self.assertTrue(nav_status['driver_sharing'])
+        for private in ('stream','location_driver','location'):
+            self.assertNotIn(private,nav_status)
+        self.assertEqual(self.req(state,cookie=driver)[1]['remote_location_ttl_ms'],0)
+        self.assertEqual(self.req(base+'/start',data={'map_allowed':True},cookie=nav)[0],409)
+        self.assertEqual(self.req(base+'/point',data=fix,cookie=driver)[0],200)
+        self.assertIsNotNone(self.req('/api/passenger/state',invite,cookie=viewer)[1]['location'])
+        self.clock+=dt.timedelta(seconds=46)
+        self.assertEqual(self.req(state,cookie=nav)[1]['remote_location_ttl_ms'],0)
+        self.assertTrue(self.req(state,cookie=nav)[1]['driver_sharing'])
+        self.assertEqual(self.req(base+'/start',data={'map_allowed':True},cookie=nav)[0],200)
 
     def test_logout_does_not_end_passenger_view_or_other_devices_stream(self):
         def login():

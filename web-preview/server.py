@@ -1058,7 +1058,11 @@ class Pickup:
                 presence=ride.get('passenger_presence')
                 online=bool(now<ride['expires'] and presence and 0<=(now-presence['at']).total_seconds()<30)
                 map_viewing=bool(online and presence['map_viewing'] and ride.get('active') and ride.get('map_allowed') and (ride.get('latest') or ride.get('last_location')))
-                return 200, {'page_online':online,'map_viewing':map_viewing,'chat_open':ride['day']==now.date().isoformat() and now<ride['expires'],
+                owner=ride.get('location_driver')
+                fresh=ride['latest'] if ride.get('active') and ride.get('map_allowed') else None
+                remote_ttl=max(0,int((45-(now-fresh['received']).total_seconds())*1000)) if fresh and signed_in and owner and owner!=ticket else 0
+                return 200, {'driver_sharing':bool(ride['active']),'remote_location_ttl_ms':remote_ttl,
+                             'page_online':online,'map_viewing':map_viewing,'chat_open':ride['day']==now.date().isoformat() and now<ride['expires'],
                              'chat_unread':chat_unread(ride,'driver'),'point':dict(point,received=point['received'].isoformat(),
                                      ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,
                              'last_point':dict(last,received=last['received'].isoformat(),ttl_ms=0,navigation_allowed=False) if last else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
@@ -1127,6 +1131,9 @@ class Pickup:
             if ride['day'] != now.date().isoformat():
                 return 409, {'error':'到行程當天才能分享位置'},None
             if command == 'start':
+                owner=ride.get('location_driver')
+                if signed_in and owner and owner!=ticket and ride['active'] and ride['latest'] is not None:
+                    return 409, {'error':'另一台裝置分享中'},None
                 if any(r['active'] for i,r in self.rides.items() if i != ident):
                     return 409, {'error':'請先暫停另一單的位置分享'},None
                 ride['active'],ride['latest'] = True,None
@@ -1134,6 +1141,7 @@ class Pickup:
                 if not ride['map_allowed']:ride['last_location']=None
                 ride['location_versions'] = []
                 ride['stream'] = secrets.token_urlsafe(16)
+                ride['location_driver']=ticket if signed_in else None
                 return 200, {'sharing':True,'stream':ride['stream']},None
             if not ride['active'] or data.get('stream') != ride['stream']:
                 return 409, {'error':'此單未開啟位置分享'},None
