@@ -101,6 +101,19 @@ class HTTP(unittest.TestCase):
             self.assertEqual(self.driver(ride,'end')[1]['receipt'],'line_shared')
             self.assertEqual(self.req('/api/passenger/state',ride['passenger'],cookie=passenger)[1]['line'],'https://lin.ee/TestContact')
 
+    def test_official_line_icon_is_local_and_served_without_credentials(self):
+        from pathlib import Path
+        st,html,_=self.req('/p')
+        self.assertEqual(st,200)
+        for name in (b'followup-line',b'active-line'):
+            self.assertIn(b'id="'+name+b'"',html)
+        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.68"'),2)
+        self.assertEqual(html.count('aria-label="加 LINE"'.encode()),2)
+        st,logo,_=self.req('/line-brand.png')
+        self.assertEqual(st,200)
+        self.assertEqual(logo,Path(__file__).with_name('line-brand.png').read_bytes())
+        self.assertTrue(logo.startswith(b'\x89PNG\r\n\x1a\n'))
+
     def test_active_line_is_bound_optional_and_uses_saved_profile(self):
         import tempfile
         from pathlib import Path

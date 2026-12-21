@@ -36,7 +36,8 @@ CSV_FALLBACK = 'https://odp.taoyuan-airport.com/dataset/2023081816?format=csv'
 LOG = logging.getLogger('gunicorn.error')
 CSV_ATTRIBUTION = '桃園國際機場股份有限公司｜桃園國際機場即時航班'
 STATIC = {'/': ('driver.html', 'text/html'), '/p': ('passenger.html', 'text/html'),
-          '/help': ('help.html', 'text/html'), '/ui.js': ('ui.js', 'text/javascript'), '/style.css': ('style.css', 'text/css')}
+          '/help': ('help.html', 'text/html'), '/ui.js': ('ui.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'),
+          '/line-brand.png': ('line-brand.png', 'image/png')}
 FLIGHT = re.compile(r'(?=[A-Z0-9]{2}[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[0-9]{1,4}[A-Z]?\Z')
 PASSENGER_STAGES = frozenset(('deplaned','passport','bags','customs','hall','shopping'))
 DEPARTURE_STAGES = frozenset({'getting_ready','at_pickup'})
@@ -1164,7 +1165,8 @@ class Pickup:
             respond('500 Internal Server Error', HEADERS+[('Content-Type','application/json; charset=utf-8'),('Content-Length',str(len(body)))])
             return [body]
         body = value if mime else json.dumps(value,ensure_ascii=False,allow_nan=False).encode()
-        headers=HEADERS+[('Content-Type',(mime or 'application/json')+'; charset=utf-8'),('Content-Length',str(len(body)))]
+        content_type=mime if mime and mime.startswith('image/') else (mime or 'application/json')+'; charset=utf-8'
+        headers=HEADERS+[('Content-Type',content_type),('Content-Length',str(len(body)))]
         if env.get('PATH_INFO')=='/pickup-ready' and env.get('REQUEST_METHOD')=='GET':
             headers.append(('Vary','Origin'))
             if env.get('HTTP_ORIGIN')==WAIT_ORIGIN:
