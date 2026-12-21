@@ -120,6 +120,7 @@ main{max-width:34rem;padding-top:18px}
 .action-bar{text-align:right}
 .action-bar span:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .action-bar #feedback{font-weight:600}
+.action-bar #feedback.action-blocked{color:#9c241b;font-weight:750}
 #login-feedback{margin:.45em 0 0;color:#82372c;font-size:.9rem}
 .standby-controls button{flex:none;width:auto;min-height:44px;padding-inline:8px;white-space:nowrap}
 .standby-controls button[aria-pressed=true]{background:#075850;color:white}

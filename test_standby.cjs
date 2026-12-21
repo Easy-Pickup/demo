@@ -9,7 +9,7 @@ assert.match(help,/每次待命最多 2 小時/);
 assert.ok(html.includes('id="standby-toggle"'));
 assert.ok(!fs.readFileSync('web-preview/passenger.html','utf8').includes('id="standby-toggle"'));
 const code=text.slice(text.indexOf('  const standbyInterval='),text.indexOf('  function showLogin('));
-assert.match(text,/function showLogin\(message=''\)\{\s*stopStandby\(false\);/);
+assert.match(text,/function showLogin\(message=''\)\{\s*logoutRequested=false;stopStandby\(false\);/);
 assert.match(text,/if\(action==='end'\)\{stopStandby\(\);/);
 const e=Object.fromEntries(['console','standby-toggle'].map(k=>[k,{hidden:k!=='console',setAttribute(k,v){this[k]=v;}}]));
 let now=0, i=0, visibility;
@@ -17,7 +17,7 @@ const calls=[], timers=new Map(), saved=new Map();
 const context={
   $:k=>e[k], tell:(k,v)=>e[k].textContent=v,
   Date:{now:()=>now}, AbortController,
-  driverStatus:{set(){}},
+  driverStatus:{paint(){}},
   sessionStorage:{setItem:(k,v)=>saved.set(k,v),getItem:k=>saved.get(k)??null,removeItem:k=>saved.delete(k)},
   document:{hidden:false,addEventListener:(type,fn)=>{assert.equal(type,'visibilitychange');visibility=fn;}},
   fetch:(path,options)=>{calls.push({path,...options});return Promise.resolve({ok:true});},

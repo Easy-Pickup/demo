@@ -753,9 +753,16 @@ if (document.body.dataset.role === 'passenger') {
     if(saved){$('plate').value=saved.plate||'';$('phone').value=saved.phone||'';$('vehicle-description').value=cleanVehicleDescription(saved.description)||'';$('driver-line').value=cleanFollowupLine(saved.line);}
   } catch {}
   const dispatchTimes = new Map(), dispatchNotes = new Map(), recipients = new Map();
-  let shareHint='';
+  let shareHint='', logoutRequested=false;
+  function logoutBlockReason(){
+    if(gpsStarting||gpsStopping||watch!==null)return '請先關閉位置分享';
+    return standbyUntil>Date.now()?'請先停止待命':'';
+  }
   const driverStatus=makeActionStatus(message=>{
-    const text=message||shareHint;
+    const blocker=logoutRequested?logoutBlockReason():'';
+    if(!blocker)logoutRequested=false;
+    const text=blocker||message||shareHint;
+    $('feedback').classList.toggle('action-blocked',Boolean(blocker));
     if($('feedback').textContent!==text)tell('feedback',text);
   });
   const driverChat=makeRideChat('driver','ride-contact','call-rider','text-rider',driverStatus.set);
@@ -1279,6 +1286,7 @@ if (document.body.dataset.role === 'passenger') {
       live?'LIVE':driverGPSUpdated?'暫未收到新位置':'等待定位';
     $('driver-sharing-state').classList.toggle('sharing-live',label==='LIVE');
     if($('driver-sharing-state').textContent!==label)tell('driver-sharing-state',label);
+    driverStatus.paint();
   }
   const stopWatch=()=>{
     session++;clearTimeout(gpsTimer);gpsTimer=null;clearTimeout(gpsFreshTimer);gpsFreshTimer=null;
@@ -1566,6 +1574,7 @@ if (document.body.dataset.role === 'passenger') {
     $('standby-toggle').setAttribute('aria-pressed','false');
     tell('standby-toggle','開始待命');
     if(remember)saveStandby(0);
+    driverStatus.paint();
   }
   function checkStandby(){
     clearTimeout(standbyTimer);standbyTimer=null;
@@ -1600,7 +1609,7 @@ if (document.body.dataset.role === 'passenger') {
     if(until>Date.now()&&until<=Date.now()+standbyLimit)startStandby(until);
     else stopStandby();
   }
-  $('standby-toggle').onclick=()=>{driverStatus.set('logout','');return standbyUntil?stopStandby():startStandby();};
+  $('standby-toggle').onclick=()=>{if(standbyUntil)stopStandby();else startStandby();driverStatus.paint();};
   document.addEventListener?.('visibilitychange',()=>{
     if(!standbyUntil)return;
     if(document.hidden){
@@ -1609,7 +1618,7 @@ if (document.body.dataset.role === 'passenger') {
     }else checkStandby();
   });
   function showLogin(message=''){
-    stopStandby(false);
+    logoutRequested=false;stopStandby(false);
     profileEpoch++;profileRevision=null;profilePersistent=null;syncedProfile=null;
     driverChat.configure();driverChat.setPhone('');
     stopWatch();clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();
@@ -1640,12 +1649,10 @@ if (document.body.dataset.role === 'passenger') {
   };
   $('sign-out').onclick=async()=>{
     if($('sign-out').disabled)return;
-    if(standbyUntil>Date.now()){
-      driverStatus.set('logout','請先停止待命');return;
+    if(logoutBlockReason()){
+      logoutRequested=true;driverStatus.paint();return;
     }
-    if(gpsStarting||gpsStopping||watch!==null){
-      driverStatus.set('logout','請先關閉位置分享');return;
-    }
+    logoutRequested=false;driverStatus.paint();
     $('sign-out').disabled=true;
     try{
       // This sign-out only closes the local session. Never pause the trip from here.
@@ -1823,7 +1830,7 @@ if (document.body.dataset.role === 'passenger') {
       if(local){if(action!=='end')return;departures.delete(current.id);persistDepartures();}
       else result=await command(action,action==='end'?{line:savedFollowupLine()}:{});
       current.active=false;
-      paintDriverSharing();driverStatus.set('gps','');driverStatus.set('logout','');
+      paintDriverSharing();driverStatus.set('gps','');
       if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('',false);dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';driverStatus.set('feedback','');}
       if(result?.receipt==='line_shared')driverStatus.set('feedback','感謝頁已附 LINE');
       if(result?.receipt==='no_viewer')driverStatus.set('feedback','乘客端未保留 LINE');
