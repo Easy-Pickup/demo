@@ -37,7 +37,8 @@ LOG = logging.getLogger('gunicorn.error')
 CSV_ATTRIBUTION = '桃園國際機場股份有限公司｜桃園國際機場即時航班'
 STATIC = {'/': ('driver.html', 'text/html'), '/p': ('passenger.html', 'text/html'),
           '/help': ('help.html', 'text/html'), '/ui.js': ('ui.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'),
-          '/line-brand.png': ('line-brand.png', 'image/png')}
+          '/line-brand.png': ('line-brand.png', 'image/png'),
+          '/driver-welcome.webp': ('driver-welcome.webp', 'image/webp')}
 FLIGHT = re.compile(r'(?=[A-Z0-9]{2}[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[0-9]{1,4}[A-Z]?\Z')
 PASSENGER_STAGES = frozenset(('deplaned','passport','bags','customs','hall','shopping'))
 DEPARTURE_STAGES = frozenset({'getting_ready','at_pickup'})
