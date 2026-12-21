@@ -1600,7 +1600,7 @@ if (document.body.dataset.role === 'passenger') {
     if(until>Date.now()&&until<=Date.now()+standbyLimit)startStandby(until);
     else stopStandby();
   }
-  $('standby-toggle').onclick=()=>standbyUntil?stopStandby():startStandby();
+  $('standby-toggle').onclick=()=>{driverStatus.set('logout','');return standbyUntil?stopStandby():startStandby();};
   document.addEventListener?.('visibilitychange',()=>{
     if(!standbyUntil)return;
     if(document.hidden){
@@ -1639,9 +1639,16 @@ if (document.body.dataset.role === 'passenger') {
     finally{$('secret').value='';$('sign-in').disabled=false;}
   };
   $('sign-out').onclick=async()=>{
+    if($('sign-out').disabled)return;
+    if(standbyUntil>Date.now()){
+      driverStatus.set('logout','請先停止待命');return;
+    }
+    if(gpsStarting||gpsStopping||watch!==null){
+      driverStatus.set('logout','請先關閉位置分享');return;
+    }
     $('sign-out').disabled=true;
     try{
-      if(watch!==null&&current)await command('pause');
+      // This sign-out only closes the local session. Never pause the trip from here.
       await api('/api/driver/logout',null,{});
       saveStandby(null);setTab(null);showLogin();
     }catch(err){feedback(err);}
@@ -1816,7 +1823,7 @@ if (document.body.dataset.role === 'passenger') {
       if(local){if(action!=='end')return;departures.delete(current.id);persistDepartures();}
       else result=await command(action,action==='end'?{line:savedFollowupLine()}:{});
       current.active=false;
-      paintDriverSharing();driverStatus.set('gps','');
+      paintDriverSharing();driverStatus.set('gps','');driverStatus.set('logout','');
       if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('',false);dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';driverStatus.set('feedback','');}
       if(result?.receipt==='line_shared')driverStatus.set('feedback','感謝頁已附 LINE');
       if(result?.receipt==='no_viewer')driverStatus.set('feedback','乘客端未保留 LINE');

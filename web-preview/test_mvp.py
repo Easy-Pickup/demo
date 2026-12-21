@@ -107,7 +107,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(st,200)
         for name in (b'followup-line',b'active-line'):
             self.assertIn(b'id="'+name+b'"',html)
-        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.70"'),2)
+        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.71"'),2)
         self.assertIn('<h1 id="completed-heading">謝謝您的搭乘</h1>'.encode(),html)
         self.assertNotIn(b'id="completed-heading" tabindex=',html)
         self.assertEqual(html.count('aria-label="加 LINE"'.encode()),2)
@@ -1073,6 +1073,29 @@ class HTTP(unittest.TestCase):
             self.assertIsNone(data['point'])
         self.assertIsNone(self.req('/api/passenger/state',arr['passenger'],cookie=ac)[1]['progress'])
         self.assertIsNone(self.req('/api/passenger/state',dep['passenger'],cookie=dc)[1]['location'])
+
+    def test_logout_does_not_end_passenger_view_or_other_devices_stream(self):
+        def login():
+            return self.req('/api/driver/session',data={'password':KEY})[2].split(';')[0]
+        a,b=login(),login()
+        ride=self.book()
+        invite=ride['passenger']
+        viewer=self.claim(ride)
+        base='/api/driver/rides/'+ride['id']
+        state='/api/passenger/state'
+        start=self.req(base+'/start',data={'map_allowed':True},cookie=b)[1]
+        point=dict(lat=25,lon=121,accuracy=8,stream=start['stream'])
+        self.assertEqual(self.req(base+'/point',data=point,cookie=b)[0],200)
+        self.assertEqual(self.req('/api/passenger/progress',invite,{'stage':'bags'},viewer)[0],200)
+        self.assertEqual(self.req('/api/driver/logout',data={},cookie=a)[0],200)
+        self.assertEqual(self.req('/api/driver/rides',cookie=a)[0],401)
+        self.assertEqual(self.req('/api/driver/rides',cookie=b)[0],200)
+        st,view,_=self.req(state,invite,cookie=viewer)
+        self.assertEqual(st,200)
+        self.assertTrue(view['sharing'])
+        self.assertEqual(view['location']['lat'],25)
+        self.assertEqual(view['progress']['stage'],'bags')
+        self.assertEqual(self.req(base+'/point',data=dict(point,lat=25.01),cookie=b)[0],200)
 
     def test_driver_cookie_survives_refresh_and_logout_rejects_reuse(self):
         self.assertEqual(self.req('/api/driver/rides')[0],401)

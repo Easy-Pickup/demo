@@ -17,6 +17,7 @@ const calls=[], timers=new Map(), saved=new Map();
 const context={
   $:k=>e[k], tell:(k,v)=>e[k].textContent=v,
   Date:{now:()=>now}, AbortController,
+  driverStatus:{set(){}},
   sessionStorage:{setItem:(k,v)=>saved.set(k,v),getItem:k=>saved.get(k)??null,removeItem:k=>saved.delete(k)},
   document:{hidden:false,addEventListener:(type,fn)=>{assert.equal(type,'visibilitychange');visibility=fn;}},
   fetch:(path,options)=>{calls.push({path,...options});return Promise.resolve({ok:true});},
