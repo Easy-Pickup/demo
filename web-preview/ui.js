@@ -559,7 +559,7 @@ if (document.body.dataset.role === 'passenger') {
     else if(frame.getAttribute('src')!==url)frame.src=url;
     driverPanel();
   }
-  let flightTimer=null, seenMeeting=null, savedProgress=null, progressBusy=false, reportEpoch=0;
+  let seenMeeting=null, savedProgress=null, progressBusy=false, reportEpoch=0;
   function paintLatestReport(report){
     const seen=Number.isFinite(Date.parse(report?.seen_at));
     let text='';
@@ -607,17 +607,6 @@ if (document.body.dataset.role === 'passenger') {
     catch(err){passengerStatus.set('meeting',err.message);}
     finally{$('meeting-send').disabled=false;}
   };
-  async function updateFlight() {
-    try {
-      const d=await api('/api/passenger',key);
-      if($('rider').hidden)return;
-      $('plane').hidden=!paintFlight(d.flight_status,'flightstate','flighttimes');
-    } catch {
-      if($('rider').hidden)return;
-      $('plane').hidden=true;
-    }
-    flightTimer=setTimeout(updateFlight,30000);
-  }
   let riderShareBusy=false;
   function paintRiderSharing(shared){
     $('clear-point').hidden=!shared;
@@ -671,12 +660,8 @@ if (document.body.dataset.role === 'passenger') {
       document.title=departure?'Easy Pickup｜送機進度':'Easy Pickup｜接機進度';
       $('arrival-report').hidden=departure;
       $('departure-report').hidden=!departure;
-      const first=$('rider').hidden;
       $('rider').hidden=false;
       if(requestedEpoch===reportEpoch)paintLatestReport(d.latest_report);
-      if(!departure&&first) {
-        clearTimeout(flightTimer);updateFlight();
-      }
       const v=d.vehicle||{};
       paintDriverTitle(v);passengerPhoto(d.photo_version);
       passengerChat.configure('/api/passenger/chat',key);
@@ -703,7 +688,7 @@ if (document.body.dataset.role === 'passenger') {
       document.title='Easy Pickup｜接送行程';
       clearLocation();
       passengerStatus.clear();paintLatestReport();paintDriverTitle();passengerPhoto();passengerChat.configure();showContact();driverPanel();
-      $('plane').hidden=true;$('rider').hidden=true;clearTimeout(flightTimer);
+      $('rider').hidden=true;
       if(e.status===410&&e.code==='trip_completed'){
         $('claim').hidden=true;passengerNotice();
         const line=$('followup-line');
