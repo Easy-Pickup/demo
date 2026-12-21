@@ -43,7 +43,7 @@ DEPARTURE_STAGES = frozenset({'getting_ready','at_pickup'})
 WAIT_ORIGIN = 'https://easy-pickup.github.io'
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z')
 STATUS = {200:'OK', 201:'Created', 400:'Bad Request', 401:'Unauthorized',
-          404:'Not Found', 409:'Conflict', 413:'Payload Too Large'}
+          404:'Not Found', 409:'Conflict', 410:'Gone', 413:'Payload Too Large'}
 HEADERS = [
     ('Cache-Control','no-store, private'),
     ('Referrer-Policy','no-referrer'),
@@ -360,6 +360,28 @@ def dispatch_fields(data):
     return fields
 
 
+def followup_line(value):
+    if not isinstance(value,str) or len(value)>200:
+        return None
+    if not value:
+        return ''
+    if re.fullmatch(r'https://(?:lin\.ee/[A-Za-z0-9_-]+|line\.me/(?:ti/p/|R/ti/p/)(?:~|@|%40)?[A-Za-z0-9._-]+)',value):
+        return value
+    return None
+
+
+def passenger_ticket_valid(env, hashed, viewer):
+    if not viewer:
+        return False
+    try:
+        cookies=SimpleCookie(env.get('HTTP_COOKIE',''))
+    except CookieError:
+        return False
+    name='ep_'+hashed.hex()[:20]
+    ticket=cookies[name].value if name in cookies else ''
+    return TOKEN.fullmatch(ticket) and hmac.compare_digest(hashlib.sha256(ticket.encode()).digest(),viewer)
+
+
 def vehicle_description(value):
     if not isinstance(value,str) or len(value)>40 or re.search(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]',value):
         return None
@@ -519,11 +541,14 @@ class Pickup:
         self.flight_lookup = flight_lookup or AirportFeed()
         self.departure_lookup = departure_lookup or AirportFeed(kind="departure")
         self.lock = threading.RLock()
-        self.rides, self.by_hash = {}, {}
+        self.rides, self.by_hash, self.completed = {}, {}, {}
         self.driver_sessions = {}
         self.store = store
         self.invite_key = store.invite_key if store else secrets.token_bytes(32)
         if store:
+            for ident, receipt in store.load_completed():
+                self.completed[bytes.fromhex(receipt['invite_hash'])]=(ident,dt.datetime.fromisoformat(receipt['until']),
+                                                                       bytes.fromhex(receipt['viewer']),followup_line(receipt.get('line')) or '')
             for ident, ride in store.load():
                 ride['expires']=dt.datetime.fromisoformat(ride['expires'])
                 ride['viewer']=bytes.fromhex(ride['viewer']) or None
@@ -555,6 +580,10 @@ class Pickup:
         for ident, expires in list(self.driver_sessions.items()):
             if now >= expires:
                 self.driver_sessions.pop(ident,None)
+        for hashed,(ident,until,_,_) in list(self.completed.items()):
+            if now >= until:
+                if self.store is not None:self.store.delete_completed(ident)
+                self.completed.pop(hashed,None)
         for ride in self.rides.values():
             if now >= ride['expires']:
                 # Expired links and location are not itinerary deletions.
@@ -614,6 +643,10 @@ class Pickup:
             hashed = hashlib.sha256(key.encode()).digest()
             with self.lock:
                 self.cleanup(now)
+                if path=='/api/passenger/state' and hashed in self.completed:
+                    _,until,viewer,line=self.completed[hashed]
+                    if passenger_ticket_valid(env,hashed,viewer):
+                        return 410, {'code':'trip_completed','line':line,'remaining_ms':int((until-now).total_seconds()*1000)},None
                 ride = self.rides.get(self.by_hash.get(hashed))
                 if not ride or ride['day'] < now.date().isoformat():
                     return 404, notfound, None
@@ -1037,7 +1070,15 @@ class Pickup:
                 self.by_hash[new_hash]=ident
                 return 200, {'passenger':passenger,'vehicle':ride.get('vehicle',{})}, None
             if command == 'end':
-                if self.store is not None:self.store.delete(ident)
+                line=followup_line(data.get('line',''))
+                if line is None:
+                    return 400, {'error':'請使用 LINE 分享連結'},None
+                until=min(ride['expires'],now+dt.timedelta(hours=24))
+                if ride['viewer'] and now < until:
+                    if self.store is not None:self.store.complete(ident,ride['hash'],until,ride['viewer'],line)
+                    self.completed[ride['hash']]=(ident,until,ride['viewer'],line)
+                elif self.store is not None:
+                    self.store.delete(ident)
                 self.by_hash.pop(ride['hash'],None)
                 del self.rides[ident]
                 return 200, {'sharing':False},None

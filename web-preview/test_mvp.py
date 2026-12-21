@@ -62,6 +62,53 @@ class HTTP(unittest.TestCase):
         self.assertIn('HttpOnly',cookie)
         return cookie.split(';')[0]
 
+    def test_completion_is_private_minimal_persistent_and_expires(self):
+        import tempfile
+        from pathlib import Path
+        from ride_store import RideStore
+        route='/api/passenger/state'
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'rides.sqlite'
+            store=RideStore(path=path)
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=store))
+            ride,other=self.book(),self.book('BR765')
+            mine,wrong=self.claim(ride),self.claim(other)
+            key=ride['passenger']
+            line='https://lin.ee/TestContact'
+            self.assertEqual(self.driver(ride,'end',{'line':'https://lin.ee.evil.invalid/example'})[0],400)
+            self.assertEqual(self.req(route,key,cookie=mine)[0],200)
+            self.assertEqual(self.driver(ride,'end',{'line':line})[0],200)
+            self.assertEqual([r['id'] for r in self.req('/api/driver/rides',KEY)[1]['rides']],[other['id']])
+            result=(410,{'code':'trip_completed','line':line,'remaining_ms':14400000},None)
+            self.assertEqual(self.req(route,key,cookie=mine),result)
+            for cookie in (None,wrong):
+                self.assertEqual(self.req(route,key,cookie=cookie),(404,{'error':'連結目前無法使用'},None))
+            self.assertEqual(self.req('/api/passenger/claim',key,{},mine)[0],404)
+            self.assertEqual(self.req('/api/passenger/chat',key,cookie=mine)[0],404)
+            self.assertEqual(self.req('/api/passenger/vehicle-photo',key,cookie=mine)[0],404)
+            self.assertEqual(self.req('/api/passenger/meeting',key,{'number':4},mine)[0],404)
+            self.assertNotIn(ride['id'],dict(store.load()))
+            record=dict(store.load_completed())[ride['id']]
+            self.assertEqual(set(record),{'invite_hash','until','viewer','line'})
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=RideStore(path=path)))
+            self.assertEqual(self.req(route,key,cookie=mine),result)
+            self.clock+=dt.timedelta(days=1)
+            self.assertEqual(self.req(route,key,cookie=mine)[0],404)
+            self.assertNotIn(ride['id'],dict(store.load_completed()))
+
+    def test_completion_without_line_and_unclaimed_or_rotated_invites(self):
+        route='/api/passenger/state'
+        unclaimed=self.book()
+        self.assertEqual(self.driver(unclaimed,'end',{'line':'https://lin.ee/TestContact'})[0],200)
+        self.assertEqual(self.req(route,unclaimed['passenger'])[0],404)
+        ride=self.book()
+        old=self.claim(ride)
+        replacement={**ride,'passenger':self.driver(ride,'renew')[1]['passenger']}
+        mine=self.claim(replacement)
+        self.assertEqual(self.driver(ride,'end')[0],200)
+        self.assertEqual(self.req(route,ride['passenger'],cookie=old)[0],404)
+        self.assertEqual(self.req(route,replacement['passenger'],cookie=mine)[1]['line'],'')
+
     def test_vehicle_photo_scoped_snapshot_update_removal_and_metadata(self):
         import base64, io
         from PIL import Image
@@ -173,7 +220,7 @@ class HTTP(unittest.TestCase):
         self.assertIsNone(self.req(driver_state,KEY)[1]['last_point'])
         self.assertFalse(self.req(passenger_state,key,cookie=cookie)[1]['passenger_shared'])
         self.driver(ride,'end')
-        self.assertEqual(self.req(passenger_state,key,cookie=cookie)[0],404)
+        self.assertEqual(self.req(passenger_state,key,cookie=cookie)[0],410)
         self.assertEqual(self.req(driver_state,KEY)[0],404)
 
     def test_location_notice_receipt_survives_refresh_and_gps_heartbeats(self):
@@ -909,7 +956,7 @@ class HTTP(unittest.TestCase):
         self.assertIsNone(other['location'])
         self.assertFalse(other['map_allowed'])
         self.assertEqual(self.driver(dep,'end')[0],200)
-        self.assertEqual(self.req('/api/passenger/state',dep['passenger'],cookie=d)[0],404)
+        self.assertEqual(self.req('/api/passenger/state',dep['passenger'],cookie=d)[0],410)
         self.assertEqual(self.req('/api/passenger/state',arr['passenger'],cookie=a)[0],200)
 
     def test_departure_progress_without_location_is_order_scoped(self):

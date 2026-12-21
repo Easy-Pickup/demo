@@ -14,9 +14,10 @@ async function api(path, key, data) {
   const res = await fetch(path, options);
   const payload = await res.json();
   if(res.status===401&&path.startsWith('/api/driver/')&&path!=='/api/driver/session')onDriverUnauthorized();
-  if (!res.ok) throw Object.assign(new Error(payload.error || '連線失敗'),{status:res.status,code:payload.code,opensAt:payload.opens_at});
+  if (!res.ok) throw Object.assign(new Error(payload.error || '連線失敗'),{status:res.status,code:payload.code,opensAt:payload.opens_at,remainingMs:payload.remaining_ms,followupLine:payload.code==='trip_completed'?cleanFollowupLine(payload.line):''});
   return payload;
 }
+const cleanFollowupLine=value=>typeof value==='string'&&value.length<=200&&/^https:\/\/(?:lin\.ee\/[A-Za-z0-9_-]+|line\.me\/(?:ti\/p\/|R\/ti\/p\/)(?:~|@|%40)?[A-Za-z0-9._-]+)$/.test(value)&&!/[\s]/.test(value)?value:'';
 const taipeiYmd=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
 const viewTime = v => v ? taipei.format(new Date(v)) : '尚無資料';
 
@@ -643,6 +644,15 @@ if (document.body.dataset.role === 'passenger') {
     tell('position',message);$('position').hidden=!message;
     $('passenger-trip').hidden=!message&&$('claim').hidden;
   }
+  const invalidTrip='這個連結已無法開啟。若您還在等車，請直接回覆原簡訊聯絡司機。';
+  let completionDeadline=0;
+  function hideExpiredCompletion(){
+    if(!completionDeadline||Date.now()<completionDeadline)return;
+    completionDeadline=0;
+    $('trip-completed').hidden=true;$('followup-line').hidden=true;
+    $('followup-line').removeAttribute('href');passengerNotice(invalidTrip);
+  }
+  document.addEventListener?.('visibilitychange',hideExpiredCompletion);
   async function update() {
     if (!key) { passengerNotice('請開啟司機傳來的連結。'); return; }
     const requestedEpoch=reportEpoch;
@@ -686,6 +696,20 @@ if (document.body.dataset.role === 'passenger') {
       clearLocation();
       passengerStatus.clear();paintLatestReport();paintDriverTitle();passengerPhoto();passengerChat.configure();showContact();driverPanel();
       $('plane').hidden=true;$('rider').hidden=true;clearTimeout(flightTimer);
+      if(e.status===410&&e.code==='trip_completed'){
+        $('claim').hidden=true;passengerNotice();
+        const line=$('followup-line');
+        if(e.followupLine)line.href=e.followupLine;else line.removeAttribute('href');
+        line.hidden=!e.followupLine;
+        $('trip-completed').hidden=false;$('completed-heading').focus();
+        if(Number.isFinite(e.remainingMs)){
+          const ttl=Math.max(0,Math.min(e.remainingMs,86400000));
+          completionDeadline=Date.now()+ttl;
+          hideExpiredCompletion();
+          if(completionDeadline)setTimeout(hideExpiredCompletion,ttl);
+        }
+        return;
+      }
       if(e.status===409&&e.code==='not_open_yet'){
         $('claim').hidden=true;passengerNotice(e.message);
         const wait=Date.parse(e.opensAt)-Date.now()+500;
@@ -695,7 +719,7 @@ if (document.body.dataset.role === 'passenger') {
       const boundElsewhere=e.status===401&&e.code==='browser_bound';
       $('claim').hidden=e.status!==401||boundElsewhere;
       passengerNotice(boundElsewhere?'請用原本的瀏覽器開啟，或回覆司機的簡訊。':
-        e.status===401?'':e.status===404?'連結目前無法使用，請聯絡司機。':'更新失敗，請稍後再試。');
+        e.status===401?'':e.status===404?invalidTrip:'更新失敗，請稍後再試。');
       if(e.status===404||e.status===401)return;
     }
     setTimeout(update,10000);
@@ -704,7 +728,7 @@ if (document.body.dataset.role === 'passenger') {
   $('claim').onclick=async()=>{
     $('claim').disabled=true;
     try{await api('/api/passenger/claim',key,{});$('claim').hidden=true;await update();}
-    catch(e){passengerNotice(e.message||'無法開啟，請再試。');}
+    catch(e){if(e.status===404||e.status===409)await update();else passengerNotice(e.message||'無法開啟，請再試。');}
     finally{$('claim').disabled=false;}
   };
   if(key)update();
@@ -714,7 +738,7 @@ if (document.body.dataset.role === 'passenger') {
   $('day').value=today;
   try {
     const saved=JSON.parse(localStorage.getItem('ep-driver-contact')||'null');
-    if(saved){$('plate').value=saved.plate||'';$('phone').value=saved.phone||'';$('vehicle-description').value=cleanVehicleDescription(saved.description)||'';}
+    if(saved){$('plate').value=saved.plate||'';$('phone').value=saved.phone||'';$('vehicle-description').value=cleanVehicleDescription(saved.description)||'';$('driver-line').value=cleanFollowupLine(saved.line);}
   } catch {}
   const dispatchTimes = new Map(), dispatchNotes = new Map(), recipients = new Map();
   let shareHint='';
@@ -1160,7 +1184,9 @@ if (document.body.dataset.role === 'passenger') {
     e.preventDefault();
     if(homePhotoLoading)return;
     try{
-      const v=driverContact();
+      const rawLine=$('driver-line').value.trim(), line=cleanFollowupLine(rawLine);
+      if(rawLine&&!line)throw new Error('請貼上 LINE 分享連結');
+      const v={...driverContact(),...(line?{line}:{})};
       const next=draftPhoto===undefined?homePhoto:draftPhoto;
       // One write commits the contact fields and photo together. Keep reading legacy photos until the next save.
       const record=next||draftPhoto===null||hasSavedPhotoField?{...v,photo:next}:v;
@@ -1725,17 +1751,21 @@ if (document.body.dataset.role === 'passenger') {
     driverGPSUpdated=0;clearTimeout(gpsFreshTimer);paintDriverSharing();
     if(!document.hidden&&pushDriverPosition){last=0;requestDriverPosition(pushDriverPosition);}
   });
+  function savedFollowupLine(){
+    try{return cleanFollowupLine(JSON.parse(localStorage.getItem(vehicleProfileKey)||'null')?.line);}
+    catch{return '';}
+  }
   for(const action of ['pause','end']) $(''+action).onclick=async()=>{
     if(!current||renewingId===current.id||gpsStarting||gpsStopping)return;
     const local=isLocal(current);
-    if(action==='end'&&!confirm(local?'結束這筆送機？':'結束後連結失效。要結束嗎？'))return;
+    if(action==='end'&&!confirm(local?'結束這筆送機？':'結束後停止位置與對話分享。要結束嗎？'))return;
     gpsStopping=true;stopWatch();paintDriverSharing();
     try{
-      if(local){if(action!=='end')return;departures.delete(current.id);persistDepartures();}else await command(action);current.active=false;
+      if(local){if(action!=='end')return;departures.delete(current.id);persistDepartures();}else await command(action,action==='end'?{line:savedFollowupLine()}:{});current.active=false;
       paintDriverSharing();driverStatus.set('gps','');
       if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('',false);dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';driverStatus.set('feedback','');}
       await refresh();
-    }catch(e){driverStatus.set('gps','未確認停止，請連線重試。');}
+    }catch(e){driverStatus.set('gps',e.status===400?e.message:'未確認停止，請連線重試。');}
     finally{gpsStopping=false;paintDriverSharing();}
   };
 }

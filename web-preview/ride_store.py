@@ -27,6 +27,7 @@ class RideStore:
             self.mark='%s'
         with self.db() as db:
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_record (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS ep_trip_completion (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_setting (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
             db.execute(f"INSERT INTO ep_trip_setting VALUES ('invite', {self.mark}) ON CONFLICT (id) DO NOTHING",
                        (secrets.token_hex(32),))
@@ -62,6 +63,24 @@ class RideStore:
                 updated=db.execute(f'UPDATE ep_trip_record SET body = {m} WHERE id = {m}', (body,ident))
                 if updated.rowcount!=1:
                     raise RuntimeError('Ride is no longer stored')
+
+    def load_completed(self):
+        with self.db() as db:
+            return [(i,json.loads(body)) for i,body in db.execute('SELECT id, body FROM ep_trip_completion')]
+
+    def delete_completed(self, ident):
+        with self.db() as db:
+            db.execute(f'DELETE FROM ep_trip_completion WHERE id = {self.mark}',(ident,))
+
+    def complete(self, ident, invite_hash, until, viewer, line):
+        # Replace, not archive: only a short-lived, browser-bound receipt remains.
+        body=json.dumps(dict(invite_hash=invite_hash.hex(),
+                             until=until.isoformat(),viewer=viewer.hex(),line=line))
+        with self.db() as db:
+            removed=db.execute(f'DELETE FROM ep_trip_record WHERE id = {self.mark}',(ident,))
+            if removed.rowcount!=1:
+                raise RuntimeError('Ride is no longer stored')
+            db.execute(f'INSERT INTO ep_trip_completion VALUES ({self.mark}, {self.mark})',(ident,body))
 
     def delete(self, ident):
         with self.db() as db:
