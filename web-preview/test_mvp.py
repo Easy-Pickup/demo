@@ -160,17 +160,22 @@ class HTTP(unittest.TestCase):
     def test_welcome_art_served_locally_only_referenced_by_driver_login(self):
         status, html, _ = self.req('/')
         self.assertEqual(status, 200)
-        self.assertLess(html.index(b'id="sign-in"'), html.index(b'class="driver-welcome"'))
-        self.assertIn(b'</form>\n<figure class="driver-welcome">', html)
-        self.assertIn(b'/driver-welcome.webp?v=0.13.84', html)
+        login = html.split(b'<form id="login" class="card" method="post" hidden>', 1)[1].split(b'</form>', 1)[0]
+        self.assertLess(login.index(b'class="driver-welcome"'), login.index(b'id="secret"'))
+        self.assertLess(login.index(b'id="secret"'), login.index(b'id="sign-in"'))
+        poem = login.split(b'class="welcome-poem">', 1)[1].split(b'</p>', 1)[0]
+        self.assertEqual(poem.count(b'<span>'), 4)
+        self.assertNotIn(b'<audio', login)
+        self.assertIn(b'/driver-welcome.webp?v=0.13.85', html)
         self.assertNotIn(b'driver-welcome', self.req('/p')[1])
         status, css, _ = self.req('/style.css')
         self.assertEqual(status, 200)
-        self.assertIn(b'.driver-welcome{display:none}', css)
-        self.assertIn(b'#login:not([hidden]) + .driver-welcome', css)
+        self.assertIn(b'[hidden]{display:none!important}', css)
+        self.assertIn(b'#login .driver-welcome', css)
+        self.assertIn(b'prefers-reduced-motion: no-preference', css)
         client = http.client.HTTPConnection('127.0.0.1', self.srv.server_port, timeout=3)
         try:
-            client.request('GET', '/driver-welcome.webp?v=0.13.84')
+            client.request('GET', '/driver-welcome.webp?v=0.13.85')
             result = client.getresponse()
             self.assertEqual(result.status, 200)
             self.assertEqual(result.getheader('Content-Type'), 'image/webp')
@@ -187,7 +192,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(st,200)
         for name in (b'followup-line',b'active-line'):
             self.assertIn(b'id="'+name+b'"',html)
-        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.84"'),2)
+        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.85"'),2)
         self.assertIn('<h1 id="completed-heading">謝謝您的搭乘</h1>'.encode(),html)
         self.assertNotIn(b'id="completed-heading" tabindex=',html)
         self.assertEqual(html.count('aria-label="加 LINE"'.encode()),2)
