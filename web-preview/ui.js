@@ -118,24 +118,20 @@ function approachMinutes(value) {
 }
 function smsDraft(r,url) {
     const v=r.vehicle||{};
-    const parts=new Intl.DateTimeFormat('en',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
-    const today=['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
-    const dayLabel=value=>value===today?'今天':(value?value.replaceAll('-','/'):'');
-    const day=dayLabel(r.day);
+    const day=typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)?r.day.slice(5).replace('-','/'):'';
     const departure=r.kind==='departure';
     const flight=String(r.flight||'').trim();
-    const flightDay=dayLabel(departure?r.flight_day:r.day);
-    const role=departure?'送機':'接機';
-    const greeting=flight?
-      '您好，我是您'+(flightDay?flightDay+' ':' ')+flight+' 班機的'+role+'司機。':
-      '您好，我是您的'+role+'司機。';
+    const greeting=departure?
+      '您好，我是您的送機司機'+(flight?'（'+flight+' 班機）':'')+'。':
+      flight?'您好，我是 '+[day,flight].filter(Boolean).join(' ')+' 班機的接機司機。':
+      '您好，我是您的'+(day?' '+day+' ':'')+'接機司機。';
     const description=cleanVehicleDescription(v.description);
     const vehicleLine=description?'車輛：'+description:'';
     const contact=[v.plate?'車牌：'+v.plate:'',v.phone?'手機：'+v.phone:''].filter(Boolean).join('｜');
     if(r.kind==='departure'){
       const when=[day,r.dispatchTime].filter(Boolean).join(' ');
       const car=[v.plate?'車牌：'+v.plate:'',description].filter(Boolean).join('｜');
-      const instruction=when?'請您'+(day==='今天'?'':' ')+when+' 在約定的上車地點等候。':'請您在約定的時間與地點等候。';
+      const instruction=when?'請您 '+when+' 在約定的上車地點等候。':'請您在約定的時間與地點等候。';
       return [greeting,car,v.phone?'手機：'+v.phone:'',instruction+
         '如果上車時間或地點有變，請先回覆這則簡訊，謝謝！',
         url?'也可點開以下連結，查看我的位置：':'',url].filter(Boolean).join('\n');
