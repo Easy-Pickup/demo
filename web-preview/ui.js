@@ -1006,19 +1006,85 @@ if (document.body.dataset.role === 'passenger') {
     try{if(note.trim())sessionStorage.setItem(noteKey(id),note);else sessionStorage.removeItem(noteKey(id));}catch{}
     return note;
   }
-  function paintDispatchNote(note,visible=true,reset=true) {
-    if(reset){$('trip-note').open=false;$('restore-dispatch-text').value='';driverStatus.set('restore-dispatch-status','');}
-    $('trip-note').hidden=!visible;
-    shown('trip-note-view',note||'');
-    $('restore-dispatch').hidden=!visible||Boolean(note);
+  function legacyDispatchNote(id){
+    const saved=dispatchNotes.get(id);
+    try{return saved||sessionStorage.getItem(noteKey(id))||'';}catch{return saved||'';}
   }
-  $('restore-dispatch').onsubmit=e=>{
+  let noteEpoch=0,noteTimer=null,notePending=false;
+  function paintDispatchNote(note,allowRestore=false){
+    if($('trip-note-view').textContent!==(note||''))shown('trip-note-view',note||'');
+    else $('trip-note-view').hidden=!note;
+    $('restore-dispatch').hidden=!allowRestore||Boolean(note);
+    if(note)$('restore-dispatch-text').value='';
+  }
+  function resetDispatchNote(available=false){
+    noteEpoch++;notePending=false;clearTimeout(noteTimer);noteTimer=null;
+    $('trip-note').open=false;$('trip-note').hidden=!available;
+    $('restore-dispatch-text').value='';paintDispatchNote('');
+    driverStatus.set('restore-dispatch-status','');
+  }
+  const noteVisible=()=>Boolean(current&&!$('manage').hidden&&!$('trip-note').hidden&&$('trip-note').open&&!document.hidden);
+  async function syncDispatchNote(original=''){
+    if(!noteVisible()||notePending)return;
+    clearTimeout(noteTimer);noteTimer=null;
+    const r=current,scope=noteEpoch,active=()=>current===r&&scope===noteEpoch&&noteVisible();
+    const legacy=legacyDispatchNote(r.id);
+    if(isLocal(r)){
+      if(original)saveDispatchNote(r.id,original);
+      paintDispatchNote(original||legacy,true);
+      if(original)driverStatus.set('restore-dispatch-status','已儲存原文');
+      return;
+    }
+    const route='/api/driver/rides/'+r.id+'/dispatch-original';
+    notePending=true;
+    try{
+      let result=await api(route,null,original?{original}:undefined);
+      if(!active())return;
+      // Existing orders migrate only from a browser that still has the original.
+      if(!original&&!result.original&&legacy){
+        result=await api(route,null,{original:legacy});
+        if(!active())return;
+      }
+      if(result.original)saveDispatchNote(r.id,'');
+      paintDispatchNote(result.original,true);
+      driverStatus.set('restore-dispatch-status',original?'已儲存原文':'');
+    }catch(err){
+      if(!active())return;
+      if(err.status===404){
+        saveDispatchNote(r.id,'');resetDispatchNote();
+      }else{
+        // Keep an explicitly pasted, unsaved draft visible so it can be retried.
+        paintDispatchNote('',Boolean(original));
+        driverStatus.set('restore-dispatch-status',err.status===401?'請重新登入':'原文未同步，請重試。');
+      }
+    }finally{
+      if(scope===noteEpoch){
+        notePending=false;
+        if(active())noteTimer=setTimeout(syncDispatchNote,8000);
+      }
+    }
+  }
+  $('trip-note').ontoggle=()=>{
+    if(noteVisible())return syncDispatchNote();
+    noteEpoch++;notePending=false;clearTimeout(noteTimer);noteTimer=null;
+    paintDispatchNote('');$('restore-dispatch-text').value='';
+    driverStatus.set('restore-dispatch-status','');
+  };
+  document.addEventListener?.('visibilitychange',()=>{
+    if(!current||!$('trip-note').open)return;
+    if(document.hidden){
+      noteEpoch++;notePending=false;clearTimeout(noteTimer);noteTimer=null;
+      shown('trip-note-view','');
+    }else syncDispatchNote();
+  });
+  globalThis.addEventListener?.('pagehide',()=>{shown('trip-note-view','');});
+  globalThis.addEventListener?.('pageshow',e=>{if(e.persisted&&noteVisible())syncDispatchNote();});
+  $('restore-dispatch').onsubmit=async e=>{
     e.preventDefault();
-    if(!current||$('restore-dispatch').hidden)return;
+    if(!noteVisible()||$('restore-dispatch').hidden||notePending)return;
     const note=$('restore-dispatch-text').value;
     if(!note.trim()){driverStatus.set('restore-dispatch-status','請先貼上原始派單。');return;}
-    paintDispatchNote(saveDispatchNote(current.id,note),true,false);
-    $('restore-dispatch-text').value='';driverStatus.set('restore-dispatch-status','已儲存原文');
+    await syncDispatchNote(note);
   };
   let draftOriginal='';
   function dispatchStatus(message=''){
@@ -1347,7 +1413,7 @@ if (document.body.dataset.role === 'passenger') {
   };
   const feedback=e=>driverStatus.set('feedback',e.message||'操作失敗');
   function setTab(id){
-    if(id===null||$('manage').hidden){shareHint='';driverStatus.clear();}
+    if(id===null||$('manage').hidden){resetDispatchNote();shareHint='';driverStatus.clear();}
     driverChat.configure(id&&current?.id===id&&!isLocal(current)&&!current.link_expired&&current.day===today?'/api/driver/rides/'+id+'/chat':'');
     $('overview').hidden=id!==null;
     $('manage').hidden=id===null;paintDriverSharing();paintRiderMap();
@@ -1415,7 +1481,7 @@ if (document.body.dataset.role === 'passenger') {
       b.onclick=()=>openRide(r);return b;
     });
     const list=$('trip-tabs');
-    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.link_expired,r.active,timeOf(r),r.passenger_stage,r.meeting_number,r.opened_at,r.flight_label,r.terminal,r.flight_day,r.flight_change,r.flight_time]));
+    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.link_expired,r.active,timeOf(r),r.passenger_stage,r.meeting_number,r.passenger_status_kind,r.opened_at,r.flight_label,r.terminal,r.flight_day,r.flight_change,r.flight_time]));
     if(list.dataset.signature!==signature){list.replaceChildren(...buttons);list.dataset.signature=signature;}
     return rides;
   };
@@ -1490,9 +1556,7 @@ if (document.body.dataset.role === 'passenger') {
     clearTimeout(riderTimer);riderRevision++;resetRiderMap();paintRiderProgress(null);tell('meeting-driver','');tell('passenger-point','');if(!local&&!r.link_expired)riderPoint(r.id);
     tell('trip',[r.flight,departure?'送機':'接機',r.day.slice(5).replace('-','/')].join('　'));
     $('edit-pickup-time').open=false;driverStatus.set('pickup-time-status','');paintPickupTime(r);
-    let note=dispatchNotes.get(r.id);
-    try{note=note||sessionStorage.getItem(noteKey(r.id));}catch{}
-    paintDispatchNote(note);
+    resetDispatchNote(true);
     paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind,r.flight_time);
     clearTimeout(flightTimer);if(!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
     $('driver-location').open=Boolean(r.active&&!r.link_expired);
@@ -1673,7 +1737,7 @@ if (document.body.dataset.role === 'passenger') {
     profileEpoch++;profileRevision=null;profilePersistent=null;syncedProfile=null;
     driverChat.configure();driverChat.setPhone('');
     stopWatch();clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();
-    current=null;token='';
+    current=null;token='';resetDispatchNote();
     $('console').hidden=true;$('login').hidden=false;
     shareHint='';driverStatus.clear();paintDriverSharing();
     shown('login-feedback',message);
@@ -1734,13 +1798,12 @@ if (document.body.dataset.role === 'passenger') {
         recipient
       };
       const photo=photoForPlate(v.plate), line=savedFollowupLine();
-      const r=await api('/api/driver/rides',null,{line,day,flight,details,kind:departure?'departure':'arrival',dispatch_time:time,flight_day:departure?$('flight-day').value:day,...v,...(photo?{photo_jpeg:photo}:{})});
+      const r=await api('/api/driver/rides',null,{line,day,flight,details,kind:departure?'departure':'arrival',dispatch_time:time,flight_day:departure?$('flight-day').value:day,...v,...(photo?{photo_jpeg:photo}:{}),...(note.trim()?{dispatch_original:note}:{})});
       $('pickup-draft').value='';$('dropoff-draft').value='';
       if(time){
         dispatchTimes.set(r.id,time);
         try{sessionStorage.setItem('ep-dispatch-time-'+r.id,time);}catch{}
       }
-      saveDispatchNote(r.id,note);
       $('recipient-draft').value='';$('recipient-options').replaceChildren();
       $('dispatch-text').value='';hideDraft();
       $('ride-time').value='';
@@ -1897,7 +1960,7 @@ if (document.body.dataset.role === 'passenger') {
   for(const action of ['pause','end']) $(''+action).onclick=async()=>{
     if(!current||renewingId===current.id||gpsStarting||gpsStopping||(action==='pause'&&remoteSharing()))return;
     const local=isLocal(current);
-    if(action==='end'&&!confirm(local?'結束這筆送機？':'結束後停止位置與對話分享。要結束嗎？'))return;
+    if(action==='end'&&!confirm(local?'結束這筆送機？':'結束後會移除原始派單，並停止位置與對話分享。要結束嗎？'))return;
     gpsStopping=true;stopWatch();paintDriverSharing();
     try{
       let result;
@@ -1905,7 +1968,7 @@ if (document.body.dataset.role === 'passenger') {
       else result=await command(action,action==='end'?{line:savedFollowupLine()}:{});
       current.active=false;
       paintDriverSharing();driverStatus.set('gps','');
-      if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');paintDispatchNote('',false);dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';driverStatus.set('feedback','');}
+      if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');resetDispatchNote();dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';driverStatus.set('feedback','');}
       if(result?.receipt==='line_shared')driverStatus.set('feedback','感謝頁已附 LINE');
       if(result?.receipt==='no_viewer')driverStatus.set('feedback','乘客端未保留 LINE');
       await refresh();

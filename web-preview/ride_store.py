@@ -53,6 +53,7 @@ class RideStore:
         if ride.get('vehicle_photo'):
             record['vehicle_photo']=ride['vehicle_photo']
         record['details']=ride.get('details',{})
+        if ride.get('dispatch_original'):record['dispatch_original']=ride['dispatch_original']
         record['flight_day']=ride.get('flight_day','')
         record['expires']=ride['expires'].isoformat()
         record['viewer']=ride['viewer'].hex() if ride['viewer'] else ''

@@ -454,6 +454,13 @@ def passenger_report(ride):
 
 PHOTO_MAX_BYTES = 64 * 1024
 PHOTO_BODY_LIMIT = 96 * 1024
+DISPATCH_BODY_LIMIT = 80 * 1024
+
+def dispatch_original(value):
+    if not isinstance(value,str) or len(value)>6000 or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]',value):
+        return None
+    return value if value.strip() else ''
+
 
 
 def clean_vehicle_photo(value):
@@ -827,10 +834,37 @@ class Pickup:
 
         photo_route = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/vehicle-photo',path)
         profile_route=path=='/api/driver/profile'
+        raw_route=re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/dispatch-original',path)
+        # The original dispatch is available only to an authenticated driver browser.
+        if raw_route and not signed_in:
+            return 401, {'error':'請登入司機頁'},None
         if method == 'POST':
-            status, data = self.body(env,PHOTO_BODY_LIMIT if path=='/api/driver/rides' or photo_route or profile_route else 4096)
+            limit=(PHOTO_BODY_LIMIT+DISPATCH_BODY_LIMIT if path=='/api/driver/rides' else
+                   DISPATCH_BODY_LIMIT if raw_route else PHOTO_BODY_LIMIT if photo_route or profile_route else 4096)
+            status, data = self.body(env,limit)
             if status != 200:
                 return status, {'error':'資料格式不符'}, None
+        if raw_route:
+            ident=raw_route.group(1)
+            with self.lock:
+                # Recheck inside the lock: logout/end can race a dispatched request.
+                if self.driver_sessions.get(ticket,now)<=self.now():
+                    return 401, {'error':'請登入司機頁'},None
+                ride=self.rides.get(ident)
+                if ride is None:
+                    return 404, notfound,None
+                saved=ride.get('dispatch_original','')
+                if method=='GET':
+                    return 200, {'original':saved},None
+                original=dispatch_original(data.get('original'))
+                if not original or set(data)!={'original'}:
+                    return 400, {'error':'原始派單限 6000 字，請確認內容'},None
+                if not saved:
+                    candidate=dict(ride,dispatch_original=original)
+                    self.save_ride(ident,candidate)
+                    ride.update(candidate)
+                    saved=original
+                return 200, {'original':saved},None
         if profile_route:
             if method=='GET':
                 revision,profile=self.store.load_profile() if self.store else (0,None)
@@ -917,6 +951,11 @@ class Pickup:
             return 200, {'persistent':self.store is not None,'rides':rows,
                          'wait_page':os.getenv('PICKUP_WAIT_PAGE')=='1'}, None
         if path == '/api/driver/rides' and method == 'POST':
+            original=dispatch_original(data.get('dispatch_original',''))
+            if original is None:
+                return 400, {'error':'原始派單限 6000 字，請確認內容'},None
+            if original and not signed_in:
+                return 401, {'error':'請登入司機頁'},None
             date = data.get('day')
             f = data.get('flight')
             kind = data.get('kind','arrival')
@@ -979,6 +1018,10 @@ class Pickup:
                           stream=None,viewer=None,invite_version=version,vehicle=vehicle,
                           dispatch_time=dispatch_time,flight_day=flight_day,details=details,vehicle_photo=snapshot,
                           line=line if self.passenger_line is None else '')
+                if original:
+                    if self.driver_sessions.get(ticket,now)<=self.now():
+                        return 401, {'error':'請登入司機頁'},None
+                    ride['dispatch_original']=original
                 self.save_ride(ident,ride,create=True)
                 self.rides[ident]=ride
                 self.by_hash[hashed] = ident

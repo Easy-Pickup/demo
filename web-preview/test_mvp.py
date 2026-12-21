@@ -62,6 +62,62 @@ class HTTP(unittest.TestCase):
         self.assertIn('HttpOnly',cookie)
         return cookie.split(';')[0]
 
+    def test_original_dispatch_only_syncs_to_driver_and_is_deleted(self):
+        import tempfile
+        from pathlib import Path
+        from ride_store import RideStore
+        original='測試原始派單\n  聯絡 0900000000\n<一段原文>'
+        payload={'flight':'JX714','day':TODAY,'dispatch_original':original}
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'rides.sqlite'
+            def restart():
+                store=RideStore(path=path)
+                self.srv.set_app(Pickup(KEY,lambda:self.clock,lambda f,d:{'state':'unavailable'},store=store))
+                return store
+            def login():
+                return self.req('/api/driver/session',data={'password':KEY})[2].split(';')[0]
+            store=restart()
+            a,b=login(),login()
+            self.assertEqual(self.req('/api/driver/rides',KEY,payload)[0],401)
+            self.assertEqual(self.req('/api/driver/rides',data=dict(payload,dispatch_original='甲'*6001),cookie=a)[0],400)
+            self.assertEqual(self.req('/api/driver/rides',data=dict(payload,dispatch_original='甲\x00'),cookie=a)[0],400)
+            st,ride,_=self.req('/api/driver/rides',data=payload,cookie=a)
+            self.assertEqual(st,201)
+            self.assertNotIn(original,json.dumps(ride,ensure_ascii=False))
+            base='/api/driver/rides/'+ride['id']
+            route=base+'/dispatch-original'
+            viewer=self.claim(ride)
+            self.assertEqual(self.req(route,cookie=b)[1],{'original':original})
+            self.assertEqual(self.req(route,cookie=viewer)[0],401)
+            self.assertEqual(self.req(route,ride['passenger'],cookie=viewer)[0],401)
+            self.assertEqual(self.req(route,KEY)[0],401)
+            for p in ('/api/driver/rides?summary=1',base+'/details',base+'/link'):
+                self.assertNotIn('測試原始派單',json.dumps(self.req(p,cookie=b)[1],ensure_ascii=False))
+            for p in ('/api/passenger','/api/passenger/state','/api/passenger/chat'):
+                self.assertNotIn('測試原始派單',json.dumps(self.req(p,ride['passenger'],cookie=viewer)[1],ensure_ascii=False))
+            self.assertEqual(self.req(route,data={'original':'不得覆蓋'},cookie=b)[1],{'original':original})
+            # A legacy order can be filled once from the original device.
+            old=self.book()
+            old_route='/api/driver/rides/'+old['id']+'/dispatch-original'
+            self.assertEqual(self.req(old_route,cookie=b)[1],{'original':''})
+            self.assertEqual(self.req(old_route,data={'original':'舊單補貼'},cookie=a)[0],200)
+            self.assertEqual(self.req(old_route,cookie=b)[1],{'original':'舊單補貼'})
+            self.assertEqual(self.req('/api/driver/logout',data={},cookie=b)[0],200)
+            self.assertEqual(self.req(route,cookie=b)[0],401)
+            store=restart();a,b=login(),login()
+            self.assertEqual(self.req(route,cookie=b)[1],{'original':original})
+            self.assertEqual(dict(store.load())[ride['id']]['dispatch_original'],original)
+            self.assertEqual(self.req(base+'/end',data={},cookie=a)[0],200)
+            self.assertEqual(self.req(route,cookie=b)[0],404)
+            self.assertEqual(self.req(route,data={'original':original},cookie=b)[0],404)
+            self.assertNotIn(ride['id'],dict(store.load()))
+            thanks=dict(store.load_completed())[ride['id']]
+            self.assertNotIn('dispatch_original',thanks)
+            self.assertNotIn('測試原始派單',json.dumps(thanks,ensure_ascii=False))
+            store=restart();a=login()
+            self.assertEqual(self.req(route,cookie=a)[0],404)
+            self.assertEqual(self.req(old_route,cookie=a)[1],{'original':'舊單補貼'})
+
     def test_driver_profile_cross_device_private_persistent_and_snapshots(self):
         import base64,tempfile
         from pathlib import Path
@@ -107,7 +163,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(st,200)
         for name in (b'followup-line',b'active-line'):
             self.assertIn(b'id="'+name+b'"',html)
-        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.82"'),2)
+        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.83"'),2)
         self.assertIn('<h1 id="completed-heading">謝謝您的搭乘</h1>'.encode(),html)
         self.assertNotIn(b'id="completed-heading" tabindex=',html)
         self.assertEqual(html.count('aria-label="加 LINE"'.encode()),2)
