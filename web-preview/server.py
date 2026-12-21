@@ -420,12 +420,25 @@ def record_receipt(ride, data, reader, now):
     return accepted
 
 
+def passenger_status_kind(ride):
+    """Current check-in: progress and pillar are independent reports."""
+    progress=ride.get('progress')
+    meeting=ride.get('meeting') if ride['kind']=='arrival' else None
+    if not meeting:return 'progress' if progress else ''
+    if not progress:return 'meeting'
+    # Use accepted order even if two reports share the same clock tick.
+    current=ride.get('passenger_status_kind')
+    if current in ('progress','meeting'):return current
+    return 'progress' if dt.datetime.fromisoformat(progress['updated'])>dt.datetime.fromisoformat(meeting['updated']) else 'meeting'
+
+
 def passenger_report(ride):
     reports=[]
     progress,meeting=ride.get('progress'),ride.get('meeting')
     point=ride.get('passenger_position_event')
-    if progress:reports.append({'kind':'progress','version':progress['updated'],'stage':progress['stage']})
-    if meeting and ride['kind']=='arrival':
+    status=passenger_status_kind(ride)
+    if status=='progress':reports.append({'kind':'progress','version':progress['updated'],'stage':progress['stage']})
+    if status=='meeting':
         reports.append({'kind':'meeting','version':meeting['updated'],'number':meeting['number']})
     if point:
         reports.append({'kind':'location','version':point['version'],
@@ -595,6 +608,7 @@ class Pickup:
                 ride.update(active=False,latest=None,last_location=None,stream=None,passenger_point=None,passenger_last_point=None)
                 ride.pop('meeting',None)
                 ride.pop('progress',None)
+                ride.pop('passenger_status_kind',None)
                 ride.pop('location_notice',None)
                 ride.pop('location_versions',None)
                 ride.pop('chat',None)
@@ -717,7 +731,9 @@ class Pickup:
                     if not isinstance(stage,str) or stage not in stages:
                         return 400, {'error':'請選擇目前的進度'}, None
                     ride['progress']=dict(stage=stage,updated=now.isoformat())
-                    return 200, {'progress':ride['progress'],'latest_report':passenger_report(ride)}, None
+                    ride['passenger_status_kind']='progress'
+                    return 200, {'progress':ride['progress'],'meeting':ride.get('meeting'),
+                                 'passenger_status_kind':'progress','latest_report':passenger_report(ride)}, None
                 if path == '/api/passenger/meeting':
                     status,data=self.body(env)
                     if status!=200:return status, {'error':'會面點格式錯誤'}, None
@@ -725,7 +741,9 @@ class Pickup:
                     if type(n) is not int or not 1<=n<=99:
                         return 400, {'error':'請填 1–99 號柱'}, None
                     ride['meeting']=dict(number=n,updated=now.isoformat())
-                    return 200, {'meeting':ride['meeting'],'latest_report':passenger_report(ride)}, None
+                    if ride['kind']=='arrival':ride['passenger_status_kind']='meeting'
+                    return 200, {'meeting':ride['meeting'],'progress':ride.get('progress'),
+                                 'passenger_status_kind':passenger_status_kind(ride),'latest_report':passenger_report(ride)}, None
                 if path == '/api/passenger/point':
                     status, data = self.body(env)
                     if status != 200:
@@ -770,7 +788,8 @@ class Pickup:
                              'photo_version':visible_photo_version(ride), 'passenger_seen':ride.get('passenger_seen',{}),
                              'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}), 'driver_last_seen':ride.get('driver_last_seen'), 'latest_report':passenger_report(ride),
                              'passenger_version':passenger_location['received'].isoformat() if passenger_location else '',
-                             'passenger_shared':bool(passenger_location), 'meeting':ride.get('meeting'), 'progress':ride.get('progress')}, None
+                             'passenger_shared':bool(passenger_location), 'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
+                             'passenger_status_kind':passenger_status_kind(ride)}, None
 
         if not path.startswith('/api/driver/') or method not in ('GET','POST'):
             return 404, notfound, None
@@ -877,6 +896,7 @@ class Pickup:
                            photo_auto=now<r['expires'] and can_auto_photo(r),
                            opened_at=r.get('opened_at','') if now<r['expires'] else '',
                            passenger_stage=(r.get('progress') or {}).get('stage',''),
+                           passenger_status_kind=passenger_status_kind(r),
                            meeting_number=(r.get('meeting') or {}).get('number') if r['kind']=='arrival' else None)
                       for i,r in self.rides.items()]
             if env.get('QUERY_STRING')=='summary=1':
@@ -1066,6 +1086,7 @@ class Pickup:
                              'chat_unread':chat_unread(ride,'driver'),'point':dict(point,received=point['received'].isoformat(),
                                      ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,
                              'last_point':dict(last,received=last['received'].isoformat(),ttl_ms=0,navigation_allowed=False) if last else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
+                             'passenger_status_kind':passenger_status_kind(ride),
                              'opened_at':ride.get('opened_at',''), 'passenger_seen':ride.get('passenger_seen',{}), 'driver_seen':ride.get('driver_seen',{})}, None
         fm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/(flight|flight-day)',path)
         if fm and (fm.group(2),method) in (('flight','GET'),('flight-day','POST')):
@@ -1105,7 +1126,7 @@ class Pickup:
                 self.save_ride(ident,candidate)
                 self.by_hash.pop(ride['hash'],None)
                 ride.update(candidate)
-                for field in ('meeting','progress','driver_seen','driver_last_seen','driver_seen_time','passenger_seen','passenger_presence','passenger_position_event','location_versions','location_notice','chat'):
+                for field in ('meeting','progress','passenger_status_kind','driver_seen','driver_last_seen','driver_seen_time','passenger_seen','passenger_presence','passenger_position_event','location_versions','location_notice','chat'):
                     ride.pop(field,None)
                 ride.update(passenger_point=None,passenger_last_point=None,active=False,latest=None,last_location=None,stream=None)
                 self.by_hash[new_hash]=ident

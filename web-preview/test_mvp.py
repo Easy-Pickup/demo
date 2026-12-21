@@ -107,7 +107,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(st,200)
         for name in (b'followup-line',b'active-line'):
             self.assertIn(b'id="'+name+b'"',html)
-        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.80"'),2)
+        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.81"'),2)
         self.assertIn('<h1 id="completed-heading">謝謝您的搭乘</h1>'.encode(),html)
         self.assertNotIn(b'id="completed-heading" tabindex=',html)
         self.assertEqual(html.count('aria-label="加 LINE"'.encode()),2)
@@ -567,6 +567,38 @@ class HTTP(unittest.TestCase):
         self.assertEqual(listing()[a['id']]['meeting_number'],9)
         self.clock+=dt.timedelta(days=1)
         self.assertIsNone(listing()[a['id']]['meeting_number'])
+
+    def test_latest_check_in_switches_between_progress_and_pillar(self):
+        a,b=self.book(),self.book()
+        key=a['passenger']
+        cookie=self.claim(a)
+        detail='/api/driver/rides/'+a['id']+'/passenger-point'
+        def state():
+            d=self.req(detail,KEY)[1]
+            r={i['id']:i for i in self.req('/api/driver/rides?summary=1',KEY)[1]['rides']}
+            self.assertEqual(r[b['id']]['passenger_status_kind'],'')
+            return d,r[a['id']]
+        self.assertEqual(self.req('/api/passenger/meeting',key,{'number':15},cookie)[0],200)
+        self.assertTrue(all(q['passenger_status_kind']=='meeting' for q in state()))
+        # Deliberately keep the same clock tick: the latest accepted action wins.
+        response=self.req('/api/passenger/progress',key,{'stage':'bags'},cookie)[1]
+        self.assertEqual(response['latest_report']['kind'],'progress')
+        self.assertEqual(response['meeting']['number'],15)
+        d,row=state()
+        self.assertEqual((d['passenger_status_kind'],row['passenger_status_kind']),('progress','progress'))
+        self.assertEqual(row['passenger_stage'],'bags')
+        self.assertEqual(d['meeting']['number'],15)
+        self.clock+=dt.timedelta(seconds=1)
+        self.assertEqual(self.req('/api/passenger/point',key,{'lat':25,'lon':121,'accuracy':10},cookie)[0],200)
+        self.assertTrue(all(q['passenger_status_kind']=='progress' for q in state()))
+        self.assertEqual(self.req('/api/passenger/meeting',key,{'number':18},cookie)[0],200)
+        d,row=state()
+        self.assertEqual((d['passenger_status_kind'],row['passenger_status_kind']),('meeting','meeting'))
+        self.assertEqual(row['meeting_number'],18)
+        self.assertEqual(d['progress']['stage'],'bags')
+        d=self.req('/api/passenger/state',key,cookie=cookie)[1]
+        self.assertEqual(d['passenger_status_kind'],'meeting')
+        self.assertEqual(d['meeting']['number'],18)
 
     def test_passenger_navigation_requires_explicit_new_consent(self):
         a=self.book()

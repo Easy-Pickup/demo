@@ -558,7 +558,7 @@ if (document.body.dataset.role === 'passenger') {
     else if(frame.getAttribute('src')!==url)frame.src=url;
     driverPanel();
   }
-  let seenMeeting=null, meetingCurrent=null, savedProgress=null, progressBusy=false, reportEpoch=0;
+  let seenMeeting=null, meetingCurrent=null, savedProgress=null, reportBusy=false, reportEpoch=0;
   function paintLatestReport(report){
     const seen=Number.isFinite(Date.parse(report?.seen_at));
     const pillar=report?.kind==='meeting'&&Number.isInteger(report.number)?report.number+' 號柱':'';
@@ -583,16 +583,32 @@ if (document.body.dataset.role === 'passenger') {
       b.setAttribute('aria-pressed',String(b.dataset.stage===p?.stage));
 
   }
+  function setReportBusy(value){
+    reportBusy=value;
+    $('meeting-send').disabled=meetingSelect.disabled=value;
+    for(const b of progressButtons)b.disabled=value;
+  }
+  function paintRideReports(report){
+    const progress=report.passenger_status_kind==='meeting'?null:report.progress;
+    const meeting=report.passenger_status_kind==='progress'?null:report.meeting;
+    if((progress?.updated||null)!==savedProgress)paintProgress(progress);
+    showMeeting(meeting);
+  }
   for(const b of progressButtons) b.onclick=async()=>{
-    if(progressBusy)return;
-    progressBusy=true;
+    if(reportBusy)return;
+    setReportBusy(true);
     passengerStatus.set('progress','正在回報…');
-    try{const result=await api('/api/passenger/progress',key,{stage:b.dataset.stage});paintProgress(result.progress);passengerStatus.set('progress','');recordLocalReport(result);}
+    try{const result=await api('/api/passenger/progress',key,{stage:b.dataset.stage});paintRideReports(result);passengerStatus.set('progress','');recordLocalReport(result);}
     catch(err){passengerStatus.set('progress',err.message);}
-    finally{progressBusy=false;}
+    finally{setReportBusy(false);}
   };
   function showMeeting(m) {
-    if(!m){seenMeeting=null;meetingCurrent=null;return;}
+    if(!m){
+      if(seenMeeting!==null){
+        meetingSelect.value='';$('meeting-form').hidden=true;$('meeting-number').value='';
+      }
+      seenMeeting=null;meetingCurrent=null;return;
+    }
     if(seenMeeting===m.updated)return;
     seenMeeting=m.updated;meetingCurrent=m.number;
     if(document.activeElement!==$('meeting-number'))$('meeting-number').value=String(m.number);
@@ -608,15 +624,15 @@ if (document.body.dataset.role === 'passenger') {
   }
   meetingSelect.value='';
   async function submitPillar(number){
-    if($('meeting-send').disabled||$('rider').hidden||isDeparture)return false;
+    if(reportBusy||$('rider').hidden||isDeparture)return false;
     if(!Number.isInteger(number)||number<1||number>99){passengerStatus.set('meeting','請填 1–99 號柱。');return false;}
-    $('meeting-send').disabled=meetingSelect.disabled=true;passengerStatus.set('meeting','正在回報…');
+    setReportBusy(true);passengerStatus.set('meeting','正在回報…');
     try{
       const result=await api('/api/passenger/meeting',key,{number});
-      showMeeting(result.meeting);passengerStatus.set('meeting','');
+      paintRideReports(result);passengerStatus.set('meeting','');
       recordLocalReport(result);return true;
     }catch(err){passengerStatus.set('meeting',err.message);return false;}
-    finally{$('meeting-send').disabled=meetingSelect.disabled=false;}
+    finally{setReportBusy(false);}
   }
   meetingSelect.onchange=async()=>{
     const value=meetingSelect.value;
@@ -691,8 +707,7 @@ if (document.body.dataset.role === 'passenger') {
       passengerChat.configure('/api/passenger/chat',key);
       showContact(v.phone,d.line);passengerChat.poll(d.chat_unread);
       if(!riderShareBusy&&requestedEpoch===reportEpoch)paintRiderSharing(d.passenger_shared);
-      if(!$('meeting-send').disabled)showMeeting(d.meeting);
-      if(!progressBusy&&(d.progress?.updated||null)!==savedProgress)paintProgress(d.progress);
+      if(!reportBusy&&requestedEpoch===reportEpoch)paintRideReports(d);
       const displayLocation=d.location||d.last_location;
       if(d.map_allowed && displayLocation && osmUrl(displayLocation)){
         point=displayLocation;driverMapDay=d.day||'';
@@ -1126,7 +1141,7 @@ if (document.body.dataset.role === 'passenger') {
       if(current?.id!==id||revision!==riderRevision)return;
       if(typeof status.driver_sharing==='boolean'&&watch===null&&!gpsStarting&&!gpsStopping)current.active=status.driver_sharing;
       setRemoteSharing(current,status.remote_location_ttl_ms);
-      const pillar=current.kind==='arrival'&&meeting?.number?meeting.number+' 號柱':'';
+      const pillar=current.kind==='arrival'&&status.passenger_status_kind!=='progress'&&meeting?.number?meeting.number+' 號柱':'';
       paintRiderProgress(pillar?null:progress);paintRiderLocation(point);
       paintRiderPresence(current,status);
       if(status.chat_open===false)driverChat.configure();
@@ -1371,7 +1386,7 @@ if (document.body.dataset.role === 'passenger') {
       const change=flightTimeParts(r.flight_change,r.kind,r.flight_time,r.flight_day||r.day);
       route.textContent=[r.day.replaceAll('-','/').slice(5),change&&r.kind==='arrival'?'':timeOf(r),r.kind==='departure'?'送機':'接機',r.flight].filter(Boolean).join('　');
       const summary=flightLine(r.terminal);
-      const pillar=r.kind!=='departure'&&Number.isInteger(r.meeting_number)&&r.meeting_number>=1&&r.meeting_number<=99?r.meeting_number+' 號柱':'';
+      const pillar=r.kind!=='departure'&&r.passenger_status_kind!=='progress'&&Number.isInteger(r.meeting_number)&&r.meeting_number>=1&&r.meeting_number<=99?r.meeting_number+' 號柱':'';
       status.textContent=r.link_expired?'已逾期':pillar||stageLabels[r.passenger_stage]||(r.opened_at?'乘客已開啟':'');
       status.hidden=!status.textContent;
       b.replaceChildren(route,status);
