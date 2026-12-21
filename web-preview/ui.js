@@ -592,47 +592,41 @@ if (document.body.dataset.role === 'passenger') {
     finally{progressBusy=false;}
   };
   function showMeeting(m) {
-    if(!m){seenMeeting=null;meetingCurrent=null;paintPillarButton();return;}
+    if(!m){seenMeeting=null;meetingCurrent=null;return;}
     if(seenMeeting===m.updated)return;
     seenMeeting=m.updated;meetingCurrent=m.number;
     if(document.activeElement!==$('meeting-number'))$('meeting-number').value=String(m.number);
     if(meetingSelect.value!=='manual'&&Number.isInteger(m.number)&&m.number>=1&&m.number<=30)
       meetingSelect.value=String(m.number);
-    paintPillarButton();
   }
-  const meetingSelect=$('meeting-select'), defaultPillar=$('meeting-default');
-  const otherPillar=meetingSelect.querySelectorAll('option')[0];
+  const meetingSelect=$('meeting-select');
+  const otherPillar=meetingSelect.querySelectorAll('option')[1];
   for(const number of [...Array.from({length:16},(_,i)=>i+15),...Array.from({length:14},(_,i)=>i+1)]){
     const option=document.createElement('option');
     option.value=String(number);option.textContent=number+' 號柱';
     meetingSelect.insertBefore(option,otherPillar||null);
   }
-  meetingSelect.value='15';
-  function paintPillarButton(){defaultPillar.hidden=meetingSelect.value!=='15'||meetingCurrent===15;}
-  paintPillarButton();
+  meetingSelect.value='';
   async function submitPillar(number){
     if($('meeting-send').disabled||$('rider').hidden||isDeparture)return false;
     if(!Number.isInteger(number)||number<1||number>99){passengerStatus.set('meeting','請填 1–99 號柱。');return false;}
-    $('meeting-send').disabled=meetingSelect.disabled=defaultPillar.disabled=true;passengerStatus.set('meeting','正在回報…');
+    $('meeting-send').disabled=meetingSelect.disabled=true;passengerStatus.set('meeting','正在回報…');
     try{
       const result=await api('/api/passenger/meeting',key,{number});
       showMeeting(result.meeting);passengerStatus.set('meeting','');
       recordLocalReport(result);return true;
     }catch(err){passengerStatus.set('meeting',err.message);return false;}
-    finally{$('meeting-send').disabled=meetingSelect.disabled=defaultPillar.disabled=false;}
+    finally{$('meeting-send').disabled=meetingSelect.disabled=false;}
   }
   meetingSelect.onchange=async()=>{
     const value=meetingSelect.value;
     $('meeting-form').hidden=value!=='manual';
-    paintPillarButton();
     if(value==='manual'){$('meeting-number').focus();return;}
     if(!/^(?:[1-9]|[12][0-9]|30)$/.test(value))return;
     if(!await submitPillar(Number(value))){
-      meetingSelect.value=String(meetingCurrent>=1&&meetingCurrent<=30?meetingCurrent:15);
-      paintPillarButton();
+      meetingSelect.value=meetingCurrent>=1&&meetingCurrent<=30?String(meetingCurrent):'';
     }
   };
-  defaultPillar.onclick=()=>meetingSelect.value==='15'&&!defaultPillar.hidden?submitPillar(15):false;
   $('meeting-form').onsubmit=async e=>{
     e.preventDefault();
     await submitPillar(Number($('meeting-number').value.trim()));

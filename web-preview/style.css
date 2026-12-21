@@ -50,7 +50,6 @@ h1{margin:5px 0 0;font-size:clamp(1.55rem,6vw,2.1rem)}
 #meeting-select{display:block;width:100%;min-height:44px;margin-top:5px;padding:7px 10px;border:1px solid #8ca5aa;border-radius:8px;background:#fff;color:inherit;font:inherit}
 .meeting-quick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:5px}
 .meeting-quick #meeting-select{margin:0;flex:1 1 8rem;width:auto}
-#meeting-default{flex:0 0 auto;width:auto}
 #meeting-select:focus-visible{outline:3px solid #b66d04;outline-offset:2px}
 #meeting-form input{margin-bottom:8px}
 #vehicle{margin-bottom:3px;font-weight:700}
