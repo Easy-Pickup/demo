@@ -1863,7 +1863,7 @@ if (document.body.dataset.role === 'passenger') {
       const record=await api(artPath(role),null,{png,revision:item.revision});
       if(personalArtSession!==session||$('console').hidden)return;
       paintPersonalArt(role,record);
-      shown('private-art-feedback',file?'角色已同步':'已恢復預設');
+      shown('private-art-feedback',file?'角色已同步':'角色已移除');
     }catch(err){
       if(personalArtSession===session&&!$('console').hidden)
         shown('private-art-feedback',err.message||'未能儲存角色圖。');
