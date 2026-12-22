@@ -1781,15 +1781,111 @@ if (document.body.dataset.role === 'passenger') {
     driverChat.configure();driverChat.setPhone('');
     stopWatch();clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();
     current=null;token='';resetDispatchNote();
-    $('console').hidden=true;$('login').hidden=false;
+    $('console').hidden=true;$('login').hidden=false;resetPersonalArt();
     shareHint='';driverStatus.clear();paintDriverSharing();
     shown('login-feedback',message);
   }
+  const personalArt=new Map(['dot','mei'].map(role=>[role,{revision:null,busy:false,persistent:false}]));
+  let personalArtSession=0;
+  const artPath=role=>'/api/driver/characters/'+role;
+  function paintPersonalArt(role,record){
+    const item=personalArt.get(role), image=$('private-'+role+'-art');
+    if(!item||!image)return;
+    if(record){
+      item.revision=Number.isSafeInteger(record.revision)?record.revision:null;
+      item.persistent=record.persistent===true;
+      item.png=typeof record.png==='string'&&/^[A-Za-z0-9+/]+=*$/.test(record.png)?record.png:null;
+    }
+    if(item.png)image.src='data:image/png;base64,'+item.png;else image.removeAttribute('src');
+    image.hidden=!item.png;
+    const choose=$('choose-private-'+role), reset=$('reset-private-'+role);
+    choose.disabled=reset.disabled=item.busy||!item.persistent||item.revision===null;
+    reset.hidden=!item.png;
+  }
+  function resetPersonalArt(){
+    personalArtSession++;
+    for(const [role,item] of personalArt){
+      Object.assign(item,{revision:null,png:null,persistent:false,busy:false});
+      paintPersonalArt(role);
+    }
+    shown('private-art-feedback','');
+  }
+  async function refreshPersonalArt(){
+    const session=personalArtSession;
+    const results=await Promise.all([...personalArt].map(async([role,item])=>{
+      const revision=item.revision;
+      if(item.busy)return null;
+      try{
+        const record=await api(artPath(role),null);
+        if(personalArtSession===session&&!item.busy&&item.revision===revision&&!$('console').hidden){
+          paintPersonalArt(role,record);
+          return item.persistent;
+        }
+      }catch(err){
+        if(personalArtSession===session&&!$('console').hidden)
+          shown('private-art-feedback',err.message||'無法同步角色，請再更新一次。');
+      }
+      return null;
+    }));
+    if(personalArtSession===session&&results.includes(false))
+      shown('private-art-feedback','此環境未啟用資料庫，角色暫時不能同步。');
+  }
+  async function preparePrivateArt(file){
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10*1024*1024)
+      throw new Error('請選 10 MB 以下的 PNG、JPG 或 WebP。');
+    const url=URL.createObjectURL(file);
+    try{
+      const image=new Image();
+      await new Promise((ok,no)=>{image.onload=ok;image.onerror=no;image.src=url;});
+      if(!image.naturalWidth||!image.naturalHeight||image.naturalWidth*image.naturalHeight>36e6)
+        throw new Error('圖片尺寸太大，請先縮小。');
+      const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
+      if(!ctx)throw new Error('此瀏覽器無法處理圖片。');
+      for(const max of [240,192,144]){
+        const k=Math.min(1,max/Math.max(image.naturalWidth,image.naturalHeight));
+        canvas.width=Math.max(1,Math.round(image.naturalWidth*k));
+        canvas.height=Math.max(1,Math.round(image.naturalHeight*k));
+        ctx.drawImage(image,0,0,canvas.width,canvas.height);
+        const url=canvas.toDataURL('image/png'), prefix='data:image/png;base64,';
+        if(url.startsWith(prefix)&&url.length-prefix.length<=((150*1024+2)/3|0)*4)return url.slice(prefix.length);
+      }
+      throw new Error('圖片無法縮小，請改用另一張。');
+    }finally{URL.revokeObjectURL(url);}
+  }
+  async function savePersonalArt(role,file){
+    const item=personalArt.get(role), session=personalArtSession;
+    if(item.busy||!item.persistent||item.revision===null||$('console').hidden)return;
+    item.busy=true;paintPersonalArt(role);
+    shown('private-art-feedback','');
+    try{
+      const png=file?await preparePrivateArt(file):null;
+      if(personalArtSession!==session||$('console').hidden)return;
+      const record=await api(artPath(role),null,{png,revision:item.revision});
+      if(personalArtSession!==session||$('console').hidden)return;
+      paintPersonalArt(role,record);
+      shown('private-art-feedback',file?'角色已同步':'已恢復預設');
+    }catch(err){
+      if(personalArtSession===session&&!$('console').hidden)
+        shown('private-art-feedback',err.message||'未能儲存角色圖。');
+    }finally{
+      if(personalArtSession===session){item.busy=false;paintPersonalArt(role);}
+    }
+  }
+  for(const [role] of personalArt){
+    const input=$('private-'+role+'-file'), choose=$('choose-private-'+role), reset=$('reset-private-'+role);
+    if(!input||!choose||!reset)continue;
+    paintPersonalArt(role);
+    choose.onclick=()=>input.click();
+    reset.onclick=()=>savePersonalArt(role,null);
+    input.onchange=()=>{const file=input.files?.[0];input.value='';if(file)savePersonalArt(role,file);};
+  }
+
   onDriverUnauthorized=()=>showLogin($('console').hidden?'':'登入已過期');
   async function resumeDriver(){
     const rides=await refresh();
     $('login').hidden=true;shown('login-feedback','');$('console').hidden=false;driverStatus.set('feedback','');
     resumeStandby();
+    refreshPersonalArt().catch(()=>{});
     await refreshVehicleProfile();
     let selected='';
     try{selected=sessionStorage.getItem('ep-open-ride');}catch{}
@@ -1821,7 +1917,7 @@ if (document.body.dataset.role === 'passenger') {
     finally{$('sign-out').disabled=false;}
   };
   resumeDriver().catch(err=>showLogin(err.status===401?'':err.message));
-  $('refresh').onclick=()=>Promise.all([refresh(),refreshVehicleProfile()]).catch(feedback);
+  $('refresh').onclick=()=>Promise.all([refresh(),refreshVehicleProfile(),refreshPersonalArt()]).catch(feedback);
   $('book').onsubmit=async(e)=>{
     e.preventDefault();
     if($('book').hidden)return;

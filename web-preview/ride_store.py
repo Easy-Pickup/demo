@@ -67,19 +67,19 @@ class RideStore:
                 if updated.rowcount!=1:
                     raise RuntimeError('Ride is no longer stored')
 
-    def load_profile(self):
+    def load_profile(self, slot="driver"):
         with self.db() as db:
-            row=db.execute("SELECT revision, body FROM ep_driver_profile WHERE id = 'driver'").fetchone()
+            row=db.execute(f"SELECT revision, body FROM ep_driver_profile WHERE id = {self.mark}",(slot,)).fetchone()
             return (row[0],json.loads(row[1])) if row else (0,None)
 
-    def save_profile(self, revision, profile):
+    def save_profile(self, revision, profile, slot="driver"):
         body=json.dumps(profile,ensure_ascii=False)
         m=self.mark
         with self.db() as db:
             if revision==0:
-                result=db.execute(f"INSERT INTO ep_driver_profile VALUES ('driver', 1, {m}) ON CONFLICT (id) DO NOTHING",(body,))
+                result=db.execute(f"INSERT INTO ep_driver_profile VALUES ({m}, 1, {m}) ON CONFLICT (id) DO NOTHING",(slot,body))
             else:
-                result=db.execute(f"UPDATE ep_driver_profile SET revision = revision + 1, body = {m} WHERE id = 'driver' AND revision = {m}",(body,revision))
+                result=db.execute(f"UPDATE ep_driver_profile SET revision = revision + 1, body = {m} WHERE id = {m} AND revision = {m}",(body,slot,revision))
             return result.rowcount==1
 
     def load_completed(self):

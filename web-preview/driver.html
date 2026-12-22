@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.85-dot7"><script type="module" src="/ui.js?v=0.13.85-dot4"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.85-privateart1"><script type="module" src="/ui.js?v=0.13.85-privateart1"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden>
@@ -52,7 +52,18 @@
 <div class="photo-controls"><img id="home-photo" class="car-thumb" alt="車輛照片預覽" hidden><button id="choose-home-photo" type="button" class="quiet">選擇照片</button><button id="remove-home-photo" type="button" class="quiet" hidden>移除</button></div></div>
 </fieldset>
 <button id="driver-profile-save" type="submit" class="quiet">儲存</button>
-</form></details></div>
+</form></details>
+<details id="driver-characters" class="card"><summary>我的角色</summary>
+  <div class="ep-private-art"><input id="private-dot-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    <button id="choose-private-dot" type="button" class="quiet">選擇 Dot 圖片</button>
+    <button id="reset-private-dot" type="button" class="quiet" hidden>恢復預設</button>
+  </div>
+  <div class="ep-private-art"><input id="private-mei-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    <button id="choose-private-mei" type="button" class="quiet">選擇小梅圖片</button>
+    <button id="reset-private-mei" type="button" class="quiet" hidden>恢復預設</button>
+  </div>
+  <p id="private-art-feedback" role="status" hidden></p>
+</details></div>
 <section id="manage" class="card" hidden><h2 id="trip"></h2><p id="trip-detail-loading" class="ep-mascot-wait" role="status" hidden><span>載入中</span></p><div id="driver-flight-meta" class="flight-meta" hidden><span id="driver-terminal" class="trip-list-terminal" hidden></span><span id="driver-flight-right" class="flight-data-right" hidden><span id="driver-flight-status" class="flight-state-badge" hidden></span><span id="driver-flight-change" class="flight-change" hidden></span></span></div><p id="driver-flight-note" class="flight-note" role="status" hidden></p><details id="edit-pickup-time" class="entry-section" hidden><summary id="pickup-time-summary">上車時間</summary><form id="pickup-time-form"><label class="sr-only" for="pickup-time-edit">上車時間（24 小時制）</label><input id="pickup-time-edit" type="text" inputmode="numeric" placeholder="24 小時制，如 0600" maxlength="5" autocomplete="off" required><button id="pickup-time-save" type="submit" class="quiet">儲存</button></form><div id="edit-flight-day" hidden><form id="flight-day-form"><label for="flight-day-value">起飛日</label><div class="recipient-row"><input id="flight-day-value" type="date" required><button type="submit" class="quiet">儲存</button></div></form></div></details><button id="dispatch-sync" type="button" class="quiet" hidden>同步這支手機的舊單明細</button><section id="arrival-progress" class="flight-card" aria-label="乘客回報與位置" hidden><p id="progress-driver" class="progress-driver" role="status" hidden></p><p id="progress-driver-time" class="progress-driver-time" hidden></p><p id="meeting-driver" class="progress-driver" role="status" hidden></p><p id="passenger-point" aria-live="polite"></p><iframe id="rider-frame" title="乘客回傳位置地圖" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe><a id="rider-nav" class="button" target="_blank" rel="noopener noreferrer" hidden>預覽到乘客的路線</a>
 <div id="passenger-update" class="trip-update" hidden><span id="passenger-update-text" class="sr-only" role="status" aria-atomic="true"></span><button type="button" id="passenger-update-seen" class="quiet">知道了</button></div></section>
 <section id="route-preview" class="entry-section" aria-labelledby="route-label" hidden><strong id="route-label"></strong><p id="route-address"></p></section>
@@ -93,10 +104,10 @@
 </main>
 <div id="ep-companion" aria-hidden="true">
   <span class="ep-companion-lawn"></span>
-  <span class="ep-companion-track"><span id="ep-companion-reaction">
+  <span class="ep-companion-track"><span id="ep-companion-reaction"><img id="private-dot-art" class="ep-private-dot-art" alt="" hidden>
     <svg class="ep-companion-face" viewBox="0 0 43 37" focusable="false"><defs><linearGradient id="ep-dot-light" x1="5%" y1="4%" x2="90%" y2="99%"><stop offset="0%" stop-color="#fff"/><stop offset="100%" stop-color="#d8e1f5"/></linearGradient></defs><path d="M14.7 8.1C16.6 3.5 22 2.7 25.7 6.6c4.8-2 9.4 1.6 8.2 6.7 4.5 2.9 4 8.4.2 10.8-.1 5.1-5.4 8.1-9.8 5.7-3.4 4.1-9.2 3.1-11.1-1.2-4.6.5-8.1-3.5-6.7-8.1-3.7-3.5-1.7-9.5 3.3-10.7 1.5-.4 2.8-.8 4.9-1.7Z" fill="url(#ep-dot-light)" stroke="#a7b5d1" stroke-width=".75"/><g class="ep-dot-eyes" fill="#222837"><ellipse cx="17.5" cy="16.7" rx="1.65" ry="2.35"/><ellipse cx="24.1" cy="16.7" rx="1.65" ry="2.35"/></g></svg>
   </span></span>
-  <span class="ep-companion-mei" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 73" focusable="false">
+  <span class="ep-companion-mei" aria-hidden="true"><img id="private-mei-art" class="ep-private-mei-art" alt="" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 73" focusable="false">
 <g class="mei-leg-back" stroke-linecap="round"><path d="m29 53-2 13-5 2" fill="none" stroke="#edb18e" stroke-width="6"/><path d="m25 68-6 1" stroke="#ad762c" stroke-width="5"/></g>
 <g class="mei-leg-front" stroke-linecap="round"><path d="m37 53 2 13 5 2" fill="none" stroke="#ffd0a9" stroke-width="6"/><path d="m40 68 6 1" stroke="#ba812c" stroke-width="5"/></g>
 <path d="M19 15Q34 4 47 15l4 13-11 5H22l-8-7Z" fill="#3c2a28"/>

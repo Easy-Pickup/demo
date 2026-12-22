@@ -456,6 +456,8 @@ def passenger_report(ride):
 PHOTO_MAX_BYTES = 64 * 1024
 PHOTO_BODY_LIMIT = 96 * 1024
 DISPATCH_BODY_LIMIT = 80 * 1024
+CHARACTER_MAX_BYTES = 150 * 1024
+CHARACTER_BODY_LIMIT = 208 * 1024
 
 def dispatch_original(value):
     if not isinstance(value,str) or len(value)>6000 or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]',value):
@@ -482,6 +484,26 @@ def clean_vehicle_photo(value):
     except (ValueError,OSError,UnidentifiedImageError,Image.DecompressionBombError):
         pass
     raise ValueError('車照格式不符')
+
+
+def clean_private_character(value):
+    if not isinstance(value,str) or len(value)>((CHARACTER_MAX_BYTES+2)//3)*4:
+        raise ValueError('角色圖格式不符')
+    try:
+        raw=base64.b64decode(value,validate=True)
+        if not raw or len(raw)>CHARACTER_MAX_BYTES: raise ValueError
+        with Image.open(io.BytesIO(raw),formats=['PNG']) as source:
+            if not (1<=source.width<=240 and 1<=source.height<=240): raise ValueError
+            source.load()
+            image=source.convert('RGBA')
+            image.info.clear()
+            out=io.BytesIO()
+            image.save(out,format='PNG',optimize=True)
+            if out.tell()<=CHARACTER_MAX_BYTES:
+                return base64.b64encode(out.getvalue()).decode('ascii')
+    except (ValueError,OSError,UnidentifiedImageError,Image.DecompressionBombError):
+        pass
+    raise ValueError('角色圖格式不符')
 
 
 def visible_photo_version(ride):
@@ -835,13 +857,15 @@ class Pickup:
 
         photo_route = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/vehicle-photo',path)
         profile_route=path=='/api/driver/profile'
+        character_route=re.fullmatch(r'/api/driver/characters/(dot|mei)',path)
         raw_route=re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/dispatch-original',path)
         # The original dispatch is available only to an authenticated driver browser.
-        if raw_route and not signed_in:
+        if (raw_route or character_route) and not signed_in:
             return 401, {'error':'請登入司機頁'},None
         if method == 'POST':
             limit=(PHOTO_BODY_LIMIT+DISPATCH_BODY_LIMIT if path=='/api/driver/rides' else
-                   DISPATCH_BODY_LIMIT if raw_route else PHOTO_BODY_LIMIT if photo_route or profile_route else 4096)
+                   DISPATCH_BODY_LIMIT if raw_route else CHARACTER_BODY_LIMIT if character_route else
+                   PHOTO_BODY_LIMIT if photo_route or profile_route else 4096)
             status, data = self.body(env,limit)
             if status != 200:
                 return status, {'error':'資料格式不符'}, None
@@ -866,6 +890,27 @@ class Pickup:
                     ride.update(candidate)
                     saved=original
                 return 200, {'original':saved},None
+        if character_route:
+            slot='character-'+character_route.group(1)
+            with self.lock:
+                if self.driver_sessions.get(ticket,now)<=self.now():
+                    return 401, {'error':'請登入司機頁'},None
+                if method=='GET':
+                    revision,record=self.store.load_profile(slot) if self.store else (0,None)
+                    return 200, {'persistent':self.store is not None,'revision':revision,
+                                 'png':record.get('png') if record else None},None
+                if not self.store:
+                    return 409, {'error':'未連上資料庫，無法同步角色圖'},None
+                revision=data.get('revision')
+                if type(revision) is not int or not 0<=revision<2**53-1 or set(data)!={'revision','png'}:
+                    return 400, {'error':'請確認角色圖格式'},None
+                try:
+                    png=clean_private_character(data['png']) if data['png'] is not None else None
+                except ValueError:
+                    return 400, {'error':'無法讀取角色圖，請換一張'},None
+                if not self.store.save_profile(revision,{'png':png},slot=slot):
+                    return 409, {'error':'另一台裝置已修改，請更新後再試'},None
+                return 200, {'persistent':True,'revision':revision+1,'png':png},None
         if profile_route:
             if method=='GET':
                 revision,profile=self.store.load_profile() if self.store else (0,None)

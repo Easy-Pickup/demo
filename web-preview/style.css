@@ -363,3 +363,15 @@ body[data-role="driver"]:has(#console:not([hidden]) #overview:not([hidden]) #tri
   .ep-companion-mei .mei-leg-front{animation:ep-mei-stride .22s ease-in-out infinite alternate}
   .ep-companion-mei .mei-leg-back{animation:ep-mei-stride .22s ease-in-out infinite alternate-reverse}
 }
+.ep-private-art{display:flex;gap:8px;margin-top:8px}
+.ep-private-art button{width:auto}
+#private-art-feedback{margin:6px 0 0;font-size:.85rem}
+#ep-companion-reaction:has(#private-dot-art:not([hidden])) .ep-companion-face,
+.ep-companion-mei:has(#private-mei-art:not([hidden])) svg{display:none}
+.ep-private-dot-art,.ep-private-mei-art{pointer-events:none;display:block;width:100%;height:100%}
+.ep-private-dot-art{object-fit:contain;filter:drop-shadow(0 2px 2px #40546a26)}
+.ep-private-mei-art{object-fit:cover;object-position:20% 50%;border-radius:8px;}
+@media (prefers-reduced-motion:no-preference){
+  .ep-private-dot-art{animation:ep-float-body 1.45s ease-in-out infinite alternate}
+  .ep-private-mei-art{animation:ep-mei-run .26s ease-in-out infinite alternate}
+}
