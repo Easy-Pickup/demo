@@ -501,7 +501,7 @@ DRIVER_SESSION_SECONDS = 8 * 60 * 60
 
 # Only these structured dispatch fields are eligible for driver sync.
 def dispatch_fields(data):
-    limits={'recipient':16,'pickup':120,'dropoff':120,'note':300,'approach_minutes':3}
+    limits={'recipient':16,'pickup':120,'dropoff':120,'note':300,'approach_minutes':3,'stop':120,'rider_name':60,'pickup_until':5,'dropoff_pending':1}
     if not isinstance(data,dict) or data.keys()-limits.keys():
         return None
     fields={}
@@ -512,6 +512,10 @@ def dispatch_fields(data):
         if key=='recipient' and value and not re.fullmatch(r'\+?[0-9]{8,15}',value):
             return None
         if key=='approach_minutes' and value and (not re.fullmatch(r'[1-9][0-9]{0,2}',value) or int(value)>180):
+            return None
+        if key=='pickup_until' and value and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',value):
+            return None
+        if key=='dropoff_pending' and value not in ('','1'):
             return None
         fields[key]=value
     return fields
@@ -761,8 +765,76 @@ class Pickup:
                 self.by_hash[ride['hash']]=ident
             self.cleanup(self.now())
 
+    def create_business_batch(self, data, now, ticket, signed_in):
+        if not signed_in:return 401, {'error':'請登入司機頁'},None
+        rows=data.get('business_batch')
+        nonce=data.get('batch_nonce')
+        original=dispatch_original(data.get('dispatch_original',''))
+        if (not isinstance(rows,list) or not 1<=len(rows)<=20 or not isinstance(nonce,str)
+            or not re.fullmatch(r'[0-9a-f-]{36}',nonce) or original is None):
+            return 400, {'error':'請核對派單明細'},None
+        plate=data.get('plate','');phone=data.get('phone','')
+        description=vehicle_description(data.get('description',''))
+        line=followup_line(data.get('line',''))
+        if not isinstance(plate,str) or not isinstance(phone,str) or description is None or line is None:
+            return 400, {'error':'請核對車輛及 LINE 資料'},None
+        plate=plate.strip().upper();phone=phone.strip().replace(' ','').replace('-','')
+        if (plate and not re.fullmatch(r'[A-Z0-9-]{2,12}',plate)) or (phone and not re.fullmatch(r'\+?[0-9]{8,15}',phone)):
+            return 400, {'error':'請核對車牌和聯絡電話'},None
+        vehicle={'plate':plate,'phone':phone}
+        if description:vehicle['description']=description
+        photo=None
+        if 'photo_jpeg' in data:
+            try:
+                if not plate:raise ValueError
+                photo={'jpeg':clean_vehicle_photo(data['photo_jpeg']),'plate':plate,'version':secrets.token_urlsafe(12)}
+            except ValueError:return 400, {'error':'車照無法使用，請重新選取或移除。'},None
+        prepared=[]
+        for index,row in enumerate(rows):
+            msg={'error':f'請核對第 {index+1} 筆上車日期、時間及地址'}
+            if not isinstance(row,dict) or set(row)!={'day','dispatch_time','details'}:return 400,msg,None
+            date=row['day'];time=row['dispatch_time'];details=dispatch_fields(row['details'])
+            try:day=dt.date.fromisoformat(date)
+            except (ValueError,TypeError):return 400,msg,None
+            if (day.isoformat()!=date or not 0<=(day-now.date()).days<=1 or not isinstance(time,str)
+                or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',time) or details is None
+                or not details.get('pickup') or 'approach_minutes' in details
+                or (details.get('pickup_until') and details['pickup_until']<time)):
+                return 400,msg,None
+            # Stable IDs prevent a lost response/retry from creating a duplicate batch.
+            ident=base64.urlsafe_b64encode(hmac.new(self.invite_key,('business:'+nonce+':'+str(index)).encode(),hashlib.sha256).digest()[:12]).decode()
+            version=secrets.token_urlsafe(16)
+            passenger=self.invite_token(ident,version);hashed=hashlib.sha256(passenger.encode()).digest()
+            expires=dt.datetime.combine(day+dt.timedelta(days=1),dt.time.min,tzinfo=TW)
+            ride=dict(day=date,flight='',kind='business',hash=hashed,expires=expires,latest=None,active=False,
+                      stream=None,viewer=None,invite_version=version,vehicle=vehicle,dispatch_time=time,flight_day='',
+                      details=details,vehicle_photo=photo,line=line if self.passenger_line is None else '')
+            if original:ride['dispatch_original']=original
+            prepared.append((ident,ride))
+        signature=hashlib.sha256(json.dumps(data,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+        for _,ride in prepared:ride['batch_signature']=signature
+        def result(ident,ride):
+            return dict(id=ident,day=ride['day'],flight='',kind='business',passenger=self.invite_token(ident,ride['invite_version']),
+                        expires=ride['expires'].isoformat(),vehicle=ride['vehicle'],dispatch_time=ride['dispatch_time'],
+                        flight_day='',details=ride['details'],photo_version=visible_photo_version(ride),photo_auto=can_auto_photo(ride))
+        with self.lock:
+            self.cleanup(now)
+            if self.driver_sessions.get(ticket,now)<=self.now():return 401,{'error':'請登入司機頁'},None
+            existing=[self.rides.get(ident) for ident,_ in prepared]
+            if any(existing):
+                if all(r and r.get('batch_signature')==signature and now<r['expires'] for r in existing):
+                    return 200,{'rides':[result(ident,r) for (ident,_),r in zip(prepared,existing)]},None
+                return 409,{'error':'這批派單已部分建立或內容已變更，請回行程確認'},None
+            if sum(now<r['expires'] for r in self.rides.values())+len(prepared)>30:
+                return 409,{'error':'未到期行程已滿，請結束不再使用的行程'},None
+            if self.store is not None:self.store.create_batch(prepared)
+            for ident,ride in prepared:
+                self.rides[ident]=ride;self.by_hash[ride['hash']]=ident
+            return 201,{'rides':[result(ident,ride) for ident,ride in prepared]},None
+
     def ride_flight(self, ride):
         kind=ride['kind']
+        if kind=='business':return {'state':'unavailable'}
         day=ride['day'] if kind=='arrival' else ride.get('flight_day','')
         if not day:return {'state':'unavailable'}
         override=self.flight_lookup if kind=='arrival' else self.departure_lookup
@@ -916,7 +988,7 @@ class Pickup:
                     status,data=self.body(env)
                     if status!=200:return status, {'error':'進度資料格式錯誤'}, None
                     stage=data.get('stage')
-                    stages=DEPARTURE_STAGES if ride['kind']=='departure' else PASSENGER_STAGES
+                    stages=PASSENGER_STAGES if ride['kind']=='arrival' else DEPARTURE_STAGES
                     if not isinstance(stage,str) or stage not in stages:
                         return 400, {'error':'請選擇目前的進度'}, None
                     ride['progress']=dict(stage=stage,updated=now.isoformat())
@@ -927,6 +999,7 @@ class Pickup:
                     status,data=self.body(env)
                     if status!=200:return status, {'error':'會面點格式錯誤'}, None
                     n=data.get('number')
+                    if ride['kind']=='business':return 400, {'error':'請回報上車進度'},None
                     if type(n) is not int or not 1<=n<=99:
                         return 400, {'error':'請填 1–99 號柱'}, None
                     ride['meeting']=dict(number=n,updated=now.isoformat())
@@ -1129,7 +1202,9 @@ class Pickup:
             with self.lock:
                 self.cleanup(now)
                 rows=[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'],
-                           dispatch_time=r['dispatch_time'],link_expired=now>=r['expires'],
+                           dispatch_time=r['dispatch_time'],
+                           **({'rider_name':r.get('details',{}).get('rider_name',''),'pickup_until':r.get('details',{}).get('pickup_until','')} if r['kind']=='business' else {}),
+                           link_expired=now>=r['expires'],
                            flight_day=r.get('flight_day',''),
                            photo_version=visible_photo_version(r) if now<r['expires'] else '',
                            photo_auto=now<r['expires'] and can_auto_photo(r),
@@ -1141,7 +1216,7 @@ class Pickup:
             if env.get('QUERY_STRING')=='summary=1':
                 results={}
                 for r in rows:
-                    if r['link_expired']:
+                    if r['link_expired'] or r['kind']=='business':
                         continue
                     flight=(r['kind'],r['flight'],r['flight_day'] if r['kind']=='departure' else r['day'])
                     if flight not in results:
@@ -1155,6 +1230,8 @@ class Pickup:
                     r.update(driver_flight_labels(info,now,r['kind']))
             return 200, {'persistent':self.store is not None,'rides':rows,
                          'wait_page':os.getenv('PICKUP_WAIT_PAGE')=='1'}, None
+        if path == '/api/driver/rides' and method == 'POST' and 'business_batch' in data:
+            return self.create_business_batch(data,now,ticket,signed_in)
         if path == '/api/driver/rides' and method == 'POST':
             original=dispatch_original(data.get('dispatch_original',''))
             if original is None:
@@ -1164,8 +1241,8 @@ class Pickup:
             date = data.get('day')
             f = data.get('flight')
             kind = data.get('kind','arrival')
-            if kind not in ('arrival','departure'):
-                return 400, {'error':'請選接機或送機'},None
+            if kind not in ('arrival','departure','business'):
+                return 400, {'error':'請選行程類型'},None
             if not isinstance(date,str) or not isinstance(f,str):
                 return 400, {'error':'請填日期和航班'},None
             f = f.strip().upper().replace(' ','').replace('-','')
@@ -1175,7 +1252,7 @@ class Pickup:
                 return 400, {'error':'請核對抵達日'},None
             if day.isoformat() != date or not 0 <= (day - now.date()).days <= 1:
                 return 400, {'error':'抵達日限今天或明天（台灣）'},None
-            if not FLIGHT.fullmatch(f):
+            if kind!='business' and not FLIGHT.fullmatch(f):
                 return 400, {'error':'請填機票上的航班，例如 5J310'},None
             plate=data.get('plate','')
             phone=data.get('phone','')
@@ -1199,7 +1276,8 @@ class Pickup:
                 except ValueError:
                     return 400, {'error':'車照無法使用，請重新選取或移除。'},None
                 snapshot={'jpeg':jpeg,'plate':plate,'version':secrets.token_urlsafe(12)}
-            flight_day=data.get('flight_day','') if kind=='departure' else date
+            if kind=='business':f=''
+            flight_day=data.get('flight_day','') if kind=='departure' else date if kind=='arrival' else ''
             if flight_day and flight_day not in (date,(day+dt.timedelta(days=1)).isoformat()):
                 return 400, {'error':'請核對起飛日'},None
             if not isinstance(flight_day,str):
@@ -1210,6 +1288,8 @@ class Pickup:
             details=dispatch_fields(data.get('details',{}))
             if details is None or (kind!='arrival' and 'approach_minutes' in details):
                 return 400, {'error':'請核對派單明細'},None
+            if kind=='business' and (not dispatch_time or not details.get('pickup') or (details.get('pickup_until') and details['pickup_until']<dispatch_time)):
+                return 400, {'error':'請核對上車地址及時間'},None
             with self.lock:
                 self.cleanup(now)
                 if sum(now < r['expires'] for r in self.rides.values()) >= 30:
@@ -1248,7 +1328,7 @@ class Pickup:
                 if (patch is None or (ride['kind']!='arrival' and 'approach_minutes' in patch) or mode not in ('edit','fill') or
                     not isinstance(time,str) or
                     (time and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',time)) or
-                    (mode=='edit' and 'dispatch_time' in data and (not time or ride['kind']!='departure'))):
+                    (mode=='edit' and 'dispatch_time' in data and (not time or ride['kind'] not in ('departure','business')))):
                     return 400, {'error':'請核對派單明細'},None
                 if mode=='fill':
                     # Legacy phone may have stale values. Never replace any
@@ -1257,6 +1337,8 @@ class Pickup:
                 details={**saved,**patch}
                 saved_time=ride['dispatch_time']
                 new_time=(saved_time or time) if mode=='fill' else (time or saved_time)
+                if ride['kind']=='business' and (not details.get('pickup') or (details.get('pickup_until') and details['pickup_until']<new_time)):
+                    return 400, {'error':'請核對上車地址及時間'},None
                 candidate=dict(ride,details=details,dispatch_time=new_time)
                 self.save_ride(ident,candidate)
                 ride.update(candidate)

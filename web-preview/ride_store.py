@@ -44,7 +44,7 @@ class RideStore:
         with self.db() as db:
             return [(i,json.loads(body)) for i,body in db.execute('SELECT id, body FROM ep_trip_record ORDER BY id')]
 
-    def save(self, ident, ride, *, create=False):
+    def record_body(self, ride):
         record={key:ride[key] for key in ('day','flight','kind','vehicle','invite_version','dispatch_time')}
         record['opened_at']=ride.get('opened_at','')
         if ride.get('line'):record['line']=ride['line']
@@ -57,7 +57,17 @@ class RideStore:
         record['flight_day']=ride.get('flight_day','')
         record['expires']=ride['expires'].isoformat()
         record['viewer']=ride['viewer'].hex() if ride['viewer'] else ''
-        body=json.dumps(record, ensure_ascii=False)
+        if ride.get('batch_signature'):record['batch_signature']=ride['batch_signature']
+        return json.dumps(record, ensure_ascii=False)
+
+    def create_batch(self, rides):
+        m=self.mark
+        with self.db() as db:
+            for ident,ride in rides:
+                db.execute(f'INSERT INTO ep_trip_record VALUES ({m}, {m})',(ident,self.record_body(ride)))
+
+    def save(self, ident, ride, *, create=False):
+        body=self.record_body(ride)
         m=self.mark
         with self.db() as db:
             if create:
