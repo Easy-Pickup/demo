@@ -301,73 +301,43 @@ body[data-role="driver"] main:has(#login:not([hidden])) .page-footer{margin-top:
   to{opacity:1;transform:translateY(0)}
 }
 
-/* Driver mascots: quiet on active trips, never over controls. */
-#trip-empty p{margin:6px 0 3px;color:#476460}
-.ep-meadow{height:43px;margin:0 0 3px;position:relative;overflow:hidden;border-radius:10px;
-  background:linear-gradient(transparent 61%,#edf5e4 61%,#f3f7eb 100%)}
-.ep-meadow::after{content:"";position:absolute;bottom:8px;left:12px;width:12px;height:5px;
-  border:solid #71996c;border-width:0 2px 2px 0;transform:skew(-22deg);border-radius:0 0 3px 0}
-.ep-dot{display:block;position:absolute;bottom:0;right:15px;width:52px;height:43px}
-.ep-mascot-wait,.ep-trip-done{display:flex;align-items:center;gap:6px;margin:4px 0 6px;
-  color:#476460;font-size:.84rem}
-.ep-runner,.ep-soot{display:block;width:25px;height:23px;flex:none}
-.ep-runner svg{width:100%;height:100%;display:block}
-#text-rider{position:relative}
-.ep-message-dot{display:none;pointer-events:none}
-@media (prefers-reduced-motion: no-preference){
-  .ep-dot-eyes{transform-box:fill-box;transform-origin:center;animation:ep-blink 8s infinite}
-  .ep-runner svg{animation:ep-run .55s ease-out 2}
-  .ep-message-dot.ep-hop{display:flex;position:absolute;align-items:center;justify-content:center;gap:2px;
-    width:19px;height:19px;inset:auto 100% 64% auto;border-radius:50%;
-    border:1px solid #a3752e;background:#f9d477;color:#483321;
-    animation:ep-message-hop .62s ease-out forwards}
-  .ep-message-dot i{width:2px;height:3px;border-radius:50%;background:currentColor}
-  .ep-trip-done:not([hidden]) .ep-soot{animation:ep-soot-up .36s ease-out}
+/* A single viewport-level companion, separate from status cards and messaging. */
+#ep-companion{
+  display:none;position:fixed;z-index:8;
+  bottom:calc(10px + env(safe-area-inset-bottom,0px));left:50%;
+  transform:translateX(-50%);pointer-events:none;
+  width:152px;height:44px;user-select:none;
 }
-@keyframes ep-blink{0%,90%,94%,100%{transform:scaleY(1)}92%{transform:scaleY(.14)}}
-@keyframes ep-run{0%{transform:translate(-2px,0)}45%{transform:translate(2px,-3px)}100%{transform:none}}
-@keyframes ep-message-hop{0%{opacity:0;transform:translateY(4px)}32%{opacity:1;transform:translateY(-6px)}66%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-3px)}}
-@keyframes ep-soot-up{from{transform:translateY(4px)}to{transform:none}}
-
-/* Character scenes share the bottom of the viewport, not the cards. */
-body[data-role="driver"] #console{
-  --ep-scene-bottom:calc(12px + env(safe-area-inset-bottom,0px));
-}
+body[data-role="driver"]:has(#console:not([hidden])) > #ep-companion{display:block}
 body[data-role="driver"] main:has(#console:not([hidden])){
-  padding-bottom:calc(84px + env(safe-area-inset-bottom,0px));
+  padding-bottom:calc(80px + env(safe-area-inset-bottom,0px));
 }
-body[data-role="driver"] :is(.ep-meadow,.ep-mascot-wait,.ep-trip-done,.ep-message-dot.ep-hop){
-  position:fixed;left:50%;right:auto;top:auto;
-  bottom:var(--ep-scene-bottom);translate:-50% 0;
-  z-index:8;pointer-events:none;margin:0;
+.ep-companion-lawn{
+  position:absolute;inset:auto 0 0;height:14px;
+  background:linear-gradient(to bottom,#dfedcb,#eff5e8);
+  border-radius:50% 50% 8px 8px/44% 44% 8px 8px;
 }
-body[data-role="driver"] .ep-meadow{
-  width:min(194px,65vw);height:49px;border-radius:14px;
-  background:linear-gradient(transparent 61%,#edf5e4 61%,#edf5e4 100%);
+.ep-companion-lawn::after{content:"";position:absolute;bottom:6px;left:9px;
+  width:10px;height:4px;border:solid #90ad79;border-width:0 2px 2px 0;
+  transform:skew(-23deg);border-radius:0 0 3px 0}
+.ep-companion-track{position:absolute;bottom:5px;left:57px;width:38px;height:34px}
+#ep-companion-reaction,.ep-companion-face{display:block;width:100%;height:100%}
+.ep-companion-face{filter:drop-shadow(0 2px 2px #40546a26)}
+.ep-mascot-wait,.ep-trip-done{margin:4px 0 6px;color:#476460;font-size:.84rem}
+@media (prefers-reduced-motion: no-preference){
+  .ep-companion-track{animation:ep-trot-track 4.8s ease-in-out infinite alternate}
+  .ep-companion-face{animation:ep-trot-body .27s ease-in-out infinite alternate}
+  .ep-stride-left,.ep-stride-right{transform-box:fill-box;transform-origin:top center}
+  .ep-stride-left{animation:ep-trot-step .27s ease-in-out infinite alternate}
+  .ep-stride-right{animation:ep-trot-step .27s ease-in-out infinite alternate-reverse}
+  .ep-dot-eyes{transform-box:fill-box;transform-origin:center;animation:ep-companion-blink 7s infinite}
+  #ep-companion-reaction.ep-hop{animation:ep-companion-hop .65s ease-out}
+  body:has(#trip-end-mascot:not([hidden])) #ep-companion-reaction:not(.ep-hop){
+    animation:ep-companion-hop .65s ease-out;
+  }
 }
-body[data-role="driver"] .ep-dot{left:50%;right:auto;translate:-50% 0}
-body[data-role="driver"] .ep-meadow::after{left:23px}
-body[data-role="driver"] :is(.ep-mascot-wait,.ep-trip-done){
-  width:max-content;padding:5px 11px;background:#fffdfa;border:1px solid #d7e4d1;border-radius:20px;
-}
-body[data-role="driver"] .ep-mascot-wait{z-index:9}
-body[data-role="driver"] .ep-trip-done{z-index:10}
-body[data-role="driver"] .ep-message-dot.ep-hop{
-  z-index:11;width:31px;height:31px;bottom:calc(var(--ep-scene-bottom) + 31px);
-}
-body[data-role="driver"] .ep-message-dot i{width:3px;height:4px}
-body[data-role="driver"]:has(:is(textarea,input):focus) :is(.ep-meadow,.ep-trip-done,.ep-message-dot){
-  visibility:hidden;
-}
-body[data-role="driver"]:has(#trip-end-mascot:not([hidden])) .ep-meadow,
-body[data-role="driver"]:has(#trip-list-loading:not([hidden])) .ep-meadow{visibility:hidden}
-@media (max-height:360px){
-  body[data-role="driver"] :is(.ep-meadow,.ep-trip-done,.ep-message-dot){visibility:hidden}
-}
-
-/* Dot: white blossom silhouette and oval eyes in both driver scenes. */
-body[data-role="driver"] .ep-message-dot.ep-hop{
-  border:0;background:transparent;overflow:visible;
-  width:38px;height:33px;filter:drop-shadow(0 3px 5px #40546a35);
-}
-.ep-message-dot svg{width:100%;height:100%;display:block}
+@keyframes ep-trot-track{from{transform:translateX(-45px)}to{transform:translateX(45px)}}
+@keyframes ep-trot-body{from{transform:translateY(0) rotate(-2deg)}to{transform:translateY(-2px) rotate(3deg)}}
+@keyframes ep-trot-step{from{transform:rotate(-27deg)}to{transform:rotate(27deg)}}
+@keyframes ep-companion-blink{0%,94%,98%,100%{transform:scaleY(1)}96%{transform:scaleY(.12)}}
+@keyframes ep-companion-hop{0%,100%{transform:none}35%{transform:translateY(-8px) scaleY(1.1)}72%{transform:translateY(0) scaleY(.91)}}

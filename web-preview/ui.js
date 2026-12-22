@@ -202,6 +202,10 @@ function makeActionStatus(render){
   };
 }
 function makeRideChat(side, group, callId, toggleId, postStatus){
+  if(side==='driver')$('ep-companion-reaction')?.addEventListener('animationend',e=>{
+    if(e.target===e.currentTarget&&e.animationName==='ep-companion-hop')
+      e.currentTarget.classList.remove('ep-hop');
+  });
   const box=$('ride-chat'), toggle=$(toggleId), log=$('chat-log'), input=$('chat-input');
   const send=$('chat-send'), sms=$('chat-sms'), call=$(callId);
   const line=side==='passenger'?$('active-line'):null;
@@ -222,7 +226,7 @@ function makeRideChat(side, group, callId, toggleId, postStatus){
   function setBadge(unread){
     const count=Number.isInteger(unread)&&unread>0?unread:0;
     if(side==='driver'){
-      const mascot=toggle.querySelector('.ep-message-dot');
+      const mascot=$('ep-companion-reaction');
       if(mascot){
         if(!count||!box.hidden)mascot.classList.remove('ep-hop');
         else if(lastBadge!==null&&count>lastBadge&&!document.hidden&&!document.prerendering){
@@ -306,7 +310,7 @@ function makeRideChat(side, group, callId, toggleId, postStatus){
   toggle.onclick=()=>{
     if(!available())return;
     box.hidden=!box.hidden;toggle.setAttribute('aria-expanded',String(!box.hidden));
-    if(!box.hidden){toggle.querySelector('.ep-message-dot')?.classList.remove('ep-hop');stamp='';request();}
+    if(!box.hidden){if(side==='driver')$('ep-companion-reaction')?.classList.remove('ep-hop');stamp='';request();}
   };
   $('chat-form').onsubmit=async e=>{
     e.preventDefault();
