@@ -240,23 +240,61 @@ button.contact-icon{position:relative;width:44px;padding:0}
 
 .map-last-point{color:#465750;font-size:.78rem;text-align:right;margin:5px 0 0}
 
-/* The existing login form hides this intro with the controls after sign-in. */
-#login .driver-welcome{
-  display:grid;grid-template-columns:clamp(84px,26vw,128px) minmax(0,1fr);
-  align-items:center;gap:clamp(12px,4vw,26px);
-  margin:0 0 14px;padding:12px;
-  background:#eaf0ef;border-radius:14px;color:#253e3e;
+/* A warm entry scene, scoped to the signed-out driver screen. */
+:root:has(body[data-role="driver"] #login:not([hidden])){
+  background:#fbf6ed;
+  background:radial-gradient(ellipse at 24% 0%,#fae9ce 0%,transparent 51%),#fbf6ed;
+  min-height:100%;
 }
-.driver-welcome img{display:block;width:100%;height:auto;border-radius:9px}
-.driver-welcome strong{display:block;font-size:clamp(.95rem,3.9vw,1.12rem);line-height:1.35}
-.driver-welcome p{margin:.5rem 0 0;font-size:clamp(.85rem,3.55vw,.98rem);line-height:1.55}
-
-.welcome-poem span{display:block}
+body[data-role="driver"] main:has(#login:not([hidden])){
+  max-width:29rem;padding:clamp(16px,4.5vw,34px) 18px 25px;
+}
+#login.card{
+  --login-ink:#2f261d;
+  --login-amber:#fff7e9;
+  --login-teal:#174c44;
+  color:var(--login-ink);padding:0 17px 17px;border-radius:21px;
+  background:#fffdfa;border:1px solid #e7d9c5;
+  box-shadow:0 12px 32px #513a1612;
+}
+#login .driver-welcome{
+  margin:0 -17px 15px;
+  border-radius:20px 20px 0 0;overflow:hidden;
+  border-bottom:1px solid #eddfc9;background:var(--login-amber);
+}
+#login .driver-welcome img{
+  display:block;width:100%;height:clamp(150px,49vw,214px);
+  object-fit:cover;object-position:center 17%;
+  background:#403a3b;
+}
+#login .driver-welcome figcaption{padding:13px 16px 14px;text-align:center}
+#login .driver-welcome strong{
+  display:block;font-size:clamp(1.05rem,4.7vw,1.32rem);
+  font-weight:760;line-height:1.36;letter-spacing:.045em;
+}
+#login .welcome-poem{
+  margin:.45rem 0 0;color:#644e38;font-size:.86rem;line-height:1.52;overflow-wrap:normal;
+}
+#login .welcome-poem span{display:block}
+#login label[for="secret"]{margin:0;font-size:.94rem}
+#login #secret{
+  min-height:46px;margin:5px 0 10px;border:1px solid #b5a796;
+  background:#fffdf9;color:#252b29;border-radius:10px;
+}
+#login #secret:autofill{box-shadow:0 0 0 1000px #fff5e4 inset}
+#login #secret:-webkit-autofill{
+  -webkit-box-shadow:0 0 0 1000px #fff5e4 inset;
+  -webkit-text-fill-color:#252b29;caret-color:#252b29;
+}
+#login #sign-in{min-height:46px;background:var(--login-teal);border-radius:10px}
+#login #sign-in:disabled{opacity:.7;cursor:default}
+#login :is(input,button):focus-visible{outline-color:#93601e}
+body[data-role="driver"] main:has(#login:not([hidden])) .page-footer{margin-top:2px}
 @media (prefers-reduced-motion: no-preference){
-  .welcome-poem span{animation:welcome-verse-in .48s ease-out both}
-  .welcome-poem span:nth-child(2){animation-delay:.38s}
-  .welcome-poem span:nth-child(3){animation-delay:.76s}
-  .welcome-poem span:nth-child(4){animation-delay:1.14s}
+  .welcome-poem span{animation:welcome-verse-in .36s ease-out both}
+  .welcome-poem span:nth-child(2){animation-delay:.15s}
+  .welcome-poem span:nth-child(3){animation-delay:.30s}
+  .welcome-poem span:nth-child(4){animation-delay:.45s}
 }
 @keyframes welcome-verse-in{
   from{opacity:0;transform:translateY(3px)}
