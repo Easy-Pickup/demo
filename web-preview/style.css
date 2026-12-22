@@ -322,7 +322,6 @@ body[data-role="driver"] main:has(#console:not([hidden])){
 .ep-companion-face{filter:drop-shadow(0 2px 2px #40546a26)}
 .ep-mascot-wait,.ep-trip-done{margin:4px 0 6px;color:#476460;font-size:.84rem}
 @media (prefers-reduced-motion: no-preference){
-  .ep-companion-track{animation:ep-float-track 4.8s ease-in-out infinite alternate}
   .ep-companion-face{animation:ep-float-body 1.45s ease-in-out infinite alternate}
   .ep-dot-eyes{transform-box:fill-box;transform-origin:center;animation:ep-companion-blink 7s infinite}
   #ep-companion-reaction.ep-hop{animation:ep-companion-hop .65s ease-out}
@@ -335,20 +334,21 @@ body[data-role="driver"] main:has(#console:not([hidden])){
 @keyframes ep-companion-blink{0%,94%,98%,100%{transform:scaleY(1)}96%{transform:scaleY(.12)}}
 @keyframes ep-companion-hop{0%,100%{transform:none}35%{transform:translateY(-8px) scaleY(1.1)}72%{transform:translateY(0) scaleY(.91)}}
 
-/* Loading and completion friends live in the same bottom companion layer. */
-.ep-companion-mei,.ep-companion-soot{display:none;position:absolute;bottom:3px;
+/* Mei shares Dot's path, with a short delay so she follows rather than overlaps. */
+.ep-companion-mei,.ep-companion-soot{position:absolute;bottom:3px;
   width:26px;height:24px;pointer-events:none}
-.ep-companion-mei{left:10px}
+.ep-companion-mei{display:block;left:26px;z-index:1}
 .ep-companion-mei svg{display:block;width:100%;height:100%}
-.ep-companion-soot{right:8px}
-body[data-role="driver"]:has(#console:not([hidden]) #overview:not([hidden]) #trip-list-loading:not([hidden])) > #ep-companion .ep-companion-mei,
-body[data-role="driver"]:has(#console:not([hidden]) #manage:not([hidden]) #trip-detail-loading:not([hidden])) > #ep-companion .ep-companion-mei{display:block}
+.ep-companion-track{z-index:2}
+.ep-companion-soot{display:none;right:8px;z-index:3}
 body[data-role="driver"]:has(#console:not([hidden]) #overview:not([hidden]) #trip-end-mascot:not([hidden])) > #ep-companion .ep-companion-soot{display:block}
 @media (prefers-reduced-motion: no-preference){
-  .ep-companion-mei svg{animation:ep-mei-run .42s ease-in-out 2 alternate}
-  .ep-companion-mei .runner-legs{transform-origin:center;transform-box:fill-box;animation:ep-mei-stride .24s ease-in-out 4 alternate}
+  .ep-companion-track{animation:ep-float-track 3.8s linear -1.2s infinite alternate}
+  .ep-companion-mei{left:63px;animation:ep-float-track 3.8s linear -.2s infinite alternate}
+  .ep-companion-mei svg{animation:ep-mei-run .26s ease-in-out infinite alternate}
+  .ep-companion-mei .runner-legs{transform-origin:center;transform-box:fill-box;animation:ep-mei-stride .24s ease-in-out infinite alternate}
   .ep-companion-soot{animation:ep-soot-pop .38s ease-out both}
 }
-@keyframes ep-mei-run{from{transform:translate(-3px,0)}to{transform:translate(10px,-3px)}}
+@keyframes ep-mei-run{from{transform:translateY(0)}to{transform:translateY(-3px)}}
 @keyframes ep-mei-stride{from{transform:rotate(-19deg)}to{transform:rotate(18deg)}}
 @keyframes ep-soot-pop{0%{transform:scale(.7);opacity:0}65%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
