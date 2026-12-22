@@ -227,15 +227,18 @@ class TDXFeed:
         self.kind = kind
         self.token=''
         self.until=0
+        self.last_bytes=0
 
     def _read_json(self, request, limit):
         with self.open_url(request, timeout=12) as response:
             raw=response.read(limit+1)
+        self.last_bytes+=len(raw)
         if len(raw)>limit:
             raise ValueError('TDX response too large')
         return json.loads(raw)
 
-    def __call__(self):
+    def __call__(self, flight=None):
+        self.last_bytes=0
         if time.monotonic()>=self.until:
             body=urllib.parse.urlencode(dict(grant_type='client_credentials',client_id=self.client_id,client_secret=self.secret)).encode()
             r=self._read_json(urllib.request.Request(TDX_TOKEN,data=body,headers={'Content-Type':'application/x-www-form-urlencoded'}),30000)
@@ -245,19 +248,27 @@ class TDXFeed:
             self.token=token
             self.until=time.monotonic()+max(0, min(3600,int(r.get('expires_in',300)))-30)
         endpoint=TDX_DEPARTURE_FIDS if self.kind=='departure' else TDX_FIDS
+        if flight is not None:
+            carrier, number, suffix = flight_match_key(flight)
+            forms = {str(number).zfill(w)+suffix for w in range(len(str(number)),5)}
+            forms |= {carrier+n for n in forms}
+            predicate = "AirlineID eq '%s' and (%s)" % (carrier, ' or '.join("FlightNumber eq '%s'" % n for n in sorted(forms)))
+            endpoint += '&'+urllib.parse.urlencode({'$filter':predicate})
         try:
-            rows=self._read_json(urllib.request.Request(endpoint,headers={'Authorization':'Bearer '+self.token,'Accept':'application/json'}),5000000)
+            rows=self._read_json(urllib.request.Request(endpoint,headers={'Authorization':'Bearer '+self.token,'Accept':'application/json'}),500000 if flight is not None else 5000000)
         except urllib.error.HTTPError as err:
             if err.code==401:self.until=0
             raise
-        if not isinstance(rows,list) or not rows:
+        if not isinstance(rows,list):
             raise ValueError('TDX flight data unavailable')
+        if not rows and flight is not None:return []
+        if not rows:raise ValueError('TDX flight data unavailable')
         out=[]
         local, moment=('DepartureAirportID','Departure') if self.kind=='departure' else ('ArrivalAirportID','Arrival')
         for row in rows:
             if isinstance(row,dict) and row.get(local)=='TPE' and stamp(row.get('Schedule'+moment+'Time')):
                 out.append(dict(row,_source=TDX_ATTRIBUTION))
-        if not out:
+        if not out and flight is None:
             raise ValueError('TDX has no valid flight rows')
         return out
 
@@ -340,6 +351,145 @@ class AirportFeed:
         if tentative:return tentative
         if pending:return {'state':'refreshing'}
         return {'state':'not_found' if any_fresh else 'unavailable'}
+
+
+FLIGHT_INTERVAL=dt.timedelta(minutes=15)
+FLIGHT_MONTH_CALL_LIMIT=1000
+FLIGHT_MONTH_BYTE_LIMIT=100_000_000
+
+class TripFlightFeed:
+    """One shared, date/flight-scoped cache. No background timer or idle polling."""
+    def __init__(self, clock, store=None, *, loader=None, background=True):
+        self.clock=clock
+        self.store=store
+        self.lock=threading.RLock()
+        self.background=background
+        self.pending=False
+        self.pending_key=None
+        self.cache=store.load_flight_settings() if store else {}
+        self.loader=loader or self._load
+        cid=os.getenv('TDX_CLIENT_ID','').strip()
+        secret=os.getenv('TDX_CLIENT_SECRET','').strip()
+        self.tdx={k:TDXFeed(cid,secret,kind=k) for k in ('arrival','departure')} if cid and secret else {}
+        self.last_tdx=0
+
+    def _save(self,key,value):
+        if self.store:self.store.save_flight_setting(key,value)
+        self.cache[key]=value
+
+    def _meta(self,now):
+        m=self.cache.get('flight:meta',{})
+        if m.get('month')!=now.strftime('%Y-%m'):
+            m=dict(month=now.strftime('%Y-%m'),calls=0,bytes=0,blocked=False,retry='')
+        return dict(m)
+
+    def _load(self,kind,flight,day):
+        # Try the free official source first; never fetch an unfiltered TDX board.
+        tentative={'state':'unavailable'}
+        try:
+            try:rows=csv_rows(fetch_airport_bytes(),kind)
+            except AirportFeed.errors:rows=csv_rows(fetch_airport_bytes(CSV_FALLBACK),kind)
+            tentative=choose_flight(rows,flight,day,kind)
+            if tentative.get('state')=='ambiguous' or (tentative.get('state')=='available' and has_tpe_terminal(tentative.get('terminal'))):
+                return tentative
+        except AirportFeed.errors:pass
+        feed=self.tdx.get(kind)
+        if not feed:return tentative
+        now=self.clock()
+        with self.lock:
+            m=self._meta(now)
+            if m.get('blocked') or m['calls']>=FLIGHT_MONTH_CALL_LIMIT or m['bytes']>=FLIGHT_MONTH_BYTE_LIMIT:
+                return tentative if tentative.get('state')=='available' else {'state':'unavailable','limited':True}
+            retry=stamp(m.get('retry'))
+            if retry and now<dt.datetime.fromisoformat(retry):
+                return tentative if tentative.get('state')=='available' else {'state':'unavailable','limited':True}
+            # If several orders open together, defer instead of exceeding 5 requests/minute.
+            if self.last_tdx and time.monotonic()-self.last_tdx<30:
+                return tentative if tentative.get('state')=='available' else {'state':'refreshing','deferred':True}
+            self.last_tdx=time.monotonic()
+            m['calls']+=1
+            self._save('flight:meta',m)
+        try:
+            rows=feed(flight)
+            result=choose_flight(rows,flight,day,kind)
+            if tentative.get('state')=='available':
+                if result.get('state')!='available' or result.get('scheduled')!=tentative.get('scheduled') or str(result.get('other_end','')).casefold()!=str(tentative.get('other_end','')).casefold():
+                    return tentative
+            return result
+        except urllib.error.HTTPError as err:
+            if err.code in (401,403):
+                m['blocked']=True
+                LOG.warning('TDX access limited; suppressing requests until next month')
+            elif err.code==429:
+                m['retry']=(now+dt.timedelta(hours=1)).isoformat()
+            return tentative if tentative.get('state')=='available' else {'state':'unavailable','limited':True}
+        except AirportFeed.errors:
+            return tentative
+        finally:
+            with self.lock:
+                m['bytes']+=feed.last_bytes
+                self._save('flight:meta',m)
+
+    def _refresh(self,key,kind,flight,day):
+        result={'state':'unavailable'}
+        try:
+            result=self.loader(kind,flight,day)
+            if not isinstance(result,dict):result={'state':'unavailable'}
+        except Exception:
+            LOG.warning('Scheduled flight lookup failed',exc_info=True)
+        finally:
+            with self.lock:
+                try:
+                    now=self.clock()
+                    old=self.cache.get(key,{})
+                    if result.get('deferred'):
+                        result=old.get('result',{'state':'refreshing'})
+                        self._save(key,dict(old,result=result,defer_until=(now+dt.timedelta(seconds=30)).isoformat()))
+                    else:
+                        if result.get('state')=='available':
+                            result=dict(result,fetched_at=now.isoformat())
+                            if kind=='arrival' and result.get('estimated') and '已到' in result.get('remark','') and dt.datetime.fromisoformat(result['estimated'])>now+dt.timedelta(minutes=5):
+                                result['remark']='來源回報已到，但與該筆時間不一致，請以桃機看板核對'
+                        elif old.get('result',{}).get('state')=='available':
+                            result=old['result']  # Keep last confirmed data with the original timestamp.
+                        self._save(key,dict(result=result,attempted_at=now.isoformat()))
+                finally:
+                    self.pending=False
+                    self.pending_key=None
+
+    def __call__(self,kind,flight,day,dispatch_time='',*,allow=True):
+        now=self.clock()
+        match=flight_match_key(flight)
+        if not match or not day:return {'state':'unavailable'}
+        try:date=dt.date.fromisoformat(day)
+        except (ValueError,TypeError):return {'state':'unavailable'}
+        key='flight:'+kind+':'+day+':'+match[0]+str(match[1])+match[2]
+        with self.lock:
+            item=self.cache.get(key,{})
+            result=item.get('result',{'state':'unavailable'})
+            if not allow or date<now.date()-dt.timedelta(days=1) or date>now.date()+dt.timedelta(days=1):
+                return result
+            attempted=stamp(item.get('attempted_at'))
+            deferred=stamp(item.get('defer_until'))
+            if deferred and now<dt.datetime.fromisoformat(deferred):return result
+            if attempted:
+                if kind=='departure' or flight_list_status(result,now,kind) in ('已抵達','已取消'):
+                    return result
+                eta=stamp(result.get('estimated')) or stamp(result.get('scheduled'))
+                if not eta and dispatch_time:
+                    eta=stamp(day+'T'+dispatch_time)
+                if not eta or now<dt.datetime.fromisoformat(eta) or now<dt.datetime.fromisoformat(attempted)+FLIGHT_INTERVAL:
+                    return result
+            if self.pending:
+                return result if result.get('state')=='available' else {'state':'refreshing'}
+            self.pending=True
+            self.pending_key=key
+        if self.background:
+            threading.Thread(target=self._refresh,args=(key,kind,flight,day),daemon=True,name='flight-order-refresh').start()
+            return result if result.get('state')=='available' else {'state':'refreshing'}
+        self._refresh(key,kind,flight,day)
+        with self.lock:return self.cache.get(key,{}).get('result',result)
+
 
 DRIVER_COOKIE = 'ep_driver'
 DRIVER_SESSION_SECONDS = 8 * 60 * 60
@@ -582,8 +732,9 @@ class Pickup:
     def __init__(self, admin, clock=None, flight_lookup=None, store=None, departure_lookup=None):
         self.admin = admin.encode()
         self.clock = clock or (lambda: dt.datetime.now(TW))
-        self.flight_lookup = flight_lookup or AirportFeed()
-        self.departure_lookup = departure_lookup or AirportFeed(kind="departure")
+        self.flight_lookup = flight_lookup
+        self.departure_lookup = departure_lookup
+        self.trip_flights = TripFlightFeed(self.now,store)
         self.lock = threading.RLock()
         self.rides, self.by_hash, self.completed = {}, {}, {}
         self.driver_sessions = {}
@@ -606,11 +757,14 @@ class Pickup:
             self.cleanup(self.now())
 
     def ride_flight(self, ride):
-        if ride['kind']=='arrival':
-            return self.flight_lookup(ride['flight'],ride['day'])
-        if not ride.get('flight_day'):
-            return {'state':'unavailable'}
-        return self.departure_lookup(ride['flight'],ride['flight_day'])
+        kind=ride['kind']
+        day=ride['day'] if kind=='arrival' else ride.get('flight_day','')
+        if not day:return {'state':'unavailable'}
+        override=self.flight_lookup if kind=='arrival' else self.departure_lookup
+        if override:return override(ride['flight'],day)
+        expires=ride.get('expires')
+        allow=not ride.get('link_expired',False) and (not expires or self.now()<expires)
+        return self.trip_flights(kind,ride['flight'],day,ride.get('dispatch_time',''),allow=allow)
 
     def save_ride(self, ident, ride, **options):
         if self.store is not None:
@@ -791,9 +945,9 @@ class Pickup:
                     ride['passenger_last_point']=ride['passenger_point']
                     ride['passenger_position_event']={'version':now.isoformat(),'state':'shared'}
                     return 200, {'saved':True,'latest_report':passenger_report(ride)}, None
-                flight_day = ride['flight'], ride['day']
+                flight_ride = dict(ride)
                 is_arrival = ride['kind']=='arrival'
-            flight = self.flight_lookup(*flight_day) if path=='/api/passenger' and is_arrival else None
+            flight = self.ride_flight(flight_ride) if path=='/api/passenger' and is_arrival else None
             with self.lock:
                 # Airport lookup may take seconds. Recheck access and point after it returns.
                 now = self.now()

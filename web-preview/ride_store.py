@@ -82,6 +82,16 @@ class RideStore:
                 result=db.execute(f"UPDATE ep_driver_profile SET revision = revision + 1, body = {m} WHERE id = {m} AND revision = {m}",(body,slot,revision))
             return result.rowcount==1
 
+    def load_flight_settings(self):
+        with self.db() as db:
+            return {key:json.loads(body) for key,body in db.execute("SELECT id, body FROM ep_trip_setting WHERE id LIKE 'flight:%'")}
+
+    def save_flight_setting(self,key,value):
+        m=self.mark
+        with self.db() as db:
+            db.execute(f"INSERT INTO ep_trip_setting VALUES ({m},{m}) ON CONFLICT (id) DO UPDATE SET body = excluded.body",
+                       (key,json.dumps(value,ensure_ascii=False)))
+
     def load_completed(self):
         with self.db() as db:
             return [(i,json.loads(body)) for i,body in db.execute('SELECT id, body FROM ep_trip_completion')]
