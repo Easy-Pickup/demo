@@ -390,3 +390,6 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 #business-rows fieldset{min-width:0;border:1px solid #d6dfe0;border-radius:10px;padding:12px;margin:12px 0}
 #business-batch input[type=checkbox],#business-fields input[type=checkbox],#business-route-edit input[type=checkbox]{display:inline-block;width:20px;min-height:20px;margin:4px 6px 4px 0;vertical-align:middle}
 #business-route .entry-section p{overflow-wrap:anywhere;margin:6px 0}
+
+.flight-load{font-size:.85rem;line-height:1.6;margin:4px 0;color:#41545a;font-variant-numeric:tabular-nums}
+.flight-load div{overflow-wrap:anywhere}

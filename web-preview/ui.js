@@ -1664,6 +1664,22 @@ if (document.body.dataset.role === 'passenger') {
     setTimeout(pollList,20000);
   }
   setTimeout(pollList,20000);
+  function paintDriverLoad(r){
+    const panel=$('driver-flight-load');
+    if(!r||r.kind!=='arrival'||r.flight_label==='已取消'){panel.hidden=true;return;}
+    const seatText=(lo,hi)=>Number.isInteger(lo)&&Number.isInteger(hi)&&lo>0&&hi>=lo?
+      '約 '+lo.toLocaleString('zh-TW')+(lo===hi?'':'–'+hi.toLocaleString('zh-TW'))+' 席':'';
+    const parts=[r.aircraft,seatText(r.seat_min,r.seat_max),r.baggage_claim?'行李轉盤 '+r.baggage_claim:''].filter(Boolean);
+    const group=r.arrival_window;
+    const context=Number.isInteger(group?.flight_count)&&group.flight_count>0?
+      ['前後1小時 約 '+group.flight_count+' 班',seatText(group.seat_min,group.seat_max),
+       Number.isInteger(group.same_belt_count)?'同轉盤 '+group.same_belt_count+' 班':''].filter(Boolean).join('　'):'';
+    tell('driver-aircraft-capacity',parts.join('　'));
+    $('driver-aircraft-capacity').hidden=!parts.length;
+    tell('driver-arrival-window',context);
+    $('driver-arrival-window').hidden=!context;
+    panel.hidden=!parts.length&&!context;
+  }
   function paintDriverTerminal(raw,status='',change=null,kind='arrival',flightTime=null){
     const summary=flightLine(raw);
     const manual=kind==='arrival'&&current&&status!=='已取消'&&!['已抵達','已出發'].includes(status)?rideTime(current):'';
@@ -1687,7 +1703,9 @@ if (document.body.dataset.role === 'passenger') {
     try {
       const f=await api('/api/driver/rides/'+id+'/flight',null);
       if(current?.id!==id||revision!==flightRevision)return;
-      Object.assign(current,{terminal:f.terminal,flight_label:f.flight_label,flight_change:f.flight_change,flight_time:f.flight_time});
+      Object.assign(current,{terminal:f.terminal,flight_label:f.flight_label,flight_change:f.flight_change,flight_time:f.flight_time,
+        aircraft:f.aircraft,seat_min:f.seat_min,seat_max:f.seat_max,seat_basis:f.seat_basis,baggage_claim:f.baggage_claim,arrival_window:f.arrival_window});
+      paintDriverLoad(current);
       paintDriverTerminal(f.terminal,f.flight_label,f.flight_change,current.kind,f.flight_time);
       const note=f.state!=='available'?
         ({refreshing:'',unavailable:'暫時讀不到航班資訊',not_found:'查無符合航班',ambiguous:'有多筆符合，請核對官方看板'})[f.state]??'暫時讀不到航班資訊':
@@ -1729,6 +1747,7 @@ if (document.body.dataset.role === 'passenger') {
     $('edit-pickup-time').open=false;driverStatus.set('pickup-time-status','');paintPickupTime(r);
     resetDispatchNote(true);
     paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind,r.flight_time);
+    paintDriverLoad(r);
     clearTimeout(flightTimer);if(r.kind!=='business'&&!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
     $('driver-location').open=Boolean(r.active&&!r.link_expired);
     paintDriverSharing();driverStatus.set('gps','');

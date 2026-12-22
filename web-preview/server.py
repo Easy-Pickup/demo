@@ -21,6 +21,7 @@ import urllib.parse
 from pathlib import Path
 from http.cookies import SimpleCookie, CookieError
 from ride_store import RideStore
+from flight_capacity import model_for, capacity
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIServer, WSGIRequestHandler, make_server
 
@@ -108,7 +109,7 @@ def choose_flight(rows, flight, day, kind="arrival"):
     # Some source records have an incorrect rollover date. Do not invent a corrected ETA.
     if scheduled and estimated and dt.datetime.fromisoformat(scheduled) - dt.datetime.fromisoformat(estimated) > dt.timedelta(hours=6):
         estimated = None
-    return {
+    result={
         'state':'available', 'source':row.get('_source',CSV_ATTRIBUTION),
         'scheduled':scheduled, 'estimated':estimated, 'actual':actual,
         'terminal':str(row.get('Terminal') or '')[:20],
@@ -117,6 +118,8 @@ def choose_flight(rows, flight, day, kind="arrival"):
         'remark':str(row.get(moment+'Remark') or '')[:100],
         'source_updated':stamp(row.get('UpdateTime'))
     }
+    if kind=='arrival':result.update(arrival_capacity(row,rows,result))
+    return result
 
 def flight_list_status(flight, now, kind="arrival"):
     if flight.get('state')!='available':
@@ -158,11 +161,95 @@ def flight_list_status(flight, now, kind="arrival"):
 
 
 
+def _terminal_key(value):
+    if not has_tpe_terminal(value):return ''
+    v=unicodedata.normalize('NFKC',str(value)).upper()
+    return 'T1' if '1' in v or '一' in v else 'T2'
+
+
+def _belt(row):
+    value=str(row.get('BaggageClaim') or '').strip()
+    return str(int(value)).zfill(2) if re.fullmatch(r'[0-9]{1,2}',value) and int(value)>0 else ''
+
+
+def _group_key(row):
+    terminal=_terminal_key(row.get('Terminal'))
+    scheduled=stamp(row.get('ScheduleArrivalTime'))
+    peer=str(row.get('DepartureAirportID') or '').strip().upper()
+    gate=str(row.get('Gate') or '').strip().upper()
+    if not terminal or not scheduled or not peer or not re.fullmatch(r'[A-Z0-9]{1,8}',gate):
+        return None
+    return (terminal,scheduled,peer,gate)
+
+
+def _group_model(rows, preferred=None):
+    typed=[(model_for(r),str(r.get('AirlineID') or '').strip().upper()) for r in rows if model_for(r)]
+    models={m for m,_ in typed}
+    if len(models)!=1:return {}
+    model=next(iter(models))
+    operators={a for m,a in typed if a}
+    airline=next(iter(operators)) if len(operators)==1 else ''
+    if preferred is not None and model_for(preferred)==model:
+        airline=str(preferred.get('AirlineID') or '').strip().upper()
+    return {'aircraft':model,**capacity(model,airline)}
+
+
+def arrival_capacity(row,rows,result):
+    # Marketer codeshares with identical published terminal, route, gate, and
+    # schedule may be grouped, otherwise leave the board summary unreported.
+    # An aircraft or baggage carousel number does not imply actual passenger count.
+    out=_group_model([row],row)
+    belt=_belt(row)
+    if belt:out['baggage_claim']=belt
+    if not row.get('_airport_board'):return out
+    key=_group_key(row)
+    if key:
+        peers=[r for r in rows if r.get('_airport_board') and _group_key(r)==key]
+        if peers and not out.get('aircraft'):
+            out.update(_group_model(peers))
+    center=stamp(result.get('actual')) or stamp(result.get('estimated')) or stamp(result.get('scheduled'))
+    terminal=_terminal_key(row.get('Terminal'))
+    if not key or not center or not terminal:return out
+    start=dt.datetime.fromisoformat(center)-dt.timedelta(hours=1)
+    end=dt.datetime.fromisoformat(center)+dt.timedelta(hours=1)
+    groups={}
+    earlier=later=False
+    for r in rows:
+        if not r.get('_airport_board') or r.get('IsCargo') is True:continue
+        remark=str(r.get('ArrivalRemark') or '').upper()
+        if '取消' in remark or 'CANCEL' in remark:continue
+        scheduled=stamp(r.get('ScheduleArrivalTime'))
+        moment=stamp(r.get('ActualArrivalTime')) or stamp(r.get('EstimatedArrivalTime')) or scheduled
+        if not moment:continue
+        arrival=dt.datetime.fromisoformat(moment)
+        if scheduled and dt.datetime.fromisoformat(scheduled)-arrival>dt.timedelta(hours=6):
+            arrival=dt.datetime.fromisoformat(scheduled)
+        t=_terminal_key(r.get('Terminal'))
+        if not t and start<=arrival<=end:return out
+        if t!=terminal:continue
+        earlier|=arrival<=start;later|=arrival>=end
+        if not start<=arrival<=end:continue
+        g=_group_key(r)
+        if not g:return out
+        groups.setdefault(g,[]).append(r)
+    if not earlier or not later or key not in groups:return out
+    model_estimates=[_group_model(group) for group in groups.values()]
+    window={'flight_count':len(groups),'seats_known':sum('seat_min' in x for x in model_estimates)}
+    if window['seats_known']==len(groups):
+        window.update(seat_min=sum(x['seat_min'] for x in model_estimates),seat_max=sum(x['seat_max'] for x in model_estimates))
+    if belt and all(len({_belt(v) for v in group if _belt(v)})==1 for group in groups.values()):
+        window['same_belt_count']=sum(belt in {_belt(v) for v in group} for group in groups.values())
+    out['arrival_window']=window
+    return out
+
+
 def driver_flight_labels(info, now, kind):
     status=flight_list_status(info,now,kind)
     result={'flight_label':status}
     if info.get('state')!='available' or status=='已取消':
         return result
+    if kind=='arrival':
+        result.update({k:info[k] for k in ('aircraft','seat_min','seat_max','seat_basis','baggage_claim','arrival_window','fetched_at') if k in info})
     scheduled=stamp(info.get('scheduled'))
     estimated=stamp(info.get('estimated'))
     actual=stamp(info.get('actual'))
@@ -206,7 +293,9 @@ def csv_rows(raw,kind='arrival'):
             'AirlineID':(r['航空公司代碼'] or '').strip().upper(), 'FlightNumber':flight,
             local:'TPE', other:peer, '_other_end':peer,
             'Schedule'+moment+'Time':scheduled, 'Estimated'+moment+'Time':csv_times(r['預計日期'],r['預計時間']),
-            'Terminal':(r['航廈'] or '').strip(), moment+'Remark':'／'.join(
+            'Terminal':(r['航廈'] or '').strip(), 'Gate':(r.get('機門') or '').strip(),
+            'AcType':(r.get('機型') or '').strip(), 'BaggageClaim':(r.get('行李轉盤') or '').strip(),
+            '_airport_board':True, moment+'Remark':'／'.join(
                 x.strip() for x in (r[state] or '',r['航班動態中文'] or '') if x.strip())})
     if not parsed:
         raise ValueError('Airport CSV has no valid flight rows')
@@ -372,6 +461,8 @@ class TripFlightFeed:
         secret=os.getenv('TDX_CLIENT_SECRET','').strip()
         self.tdx={k:TDXFeed(cid,secret,kind=k) for k in ('arrival','departure')} if cid and secret else {}
         self.last_tdx=0
+        self.csv_snapshot=None
+        self.csv_due=0
 
     def _save(self,key,value):
         if self.store:self.store.save_flight_setting(key,value)
@@ -383,13 +474,27 @@ class TripFlightFeed:
             m=dict(month=now.strftime('%Y-%m'),calls=0,bytes=0,blocked=False,retry='')
         return dict(m)
 
+    def _public_rows(self,kind):
+        if time.monotonic()<self.csv_due:
+            if self.csv_snapshot is not None:
+                return csv_rows(self.csv_snapshot,kind)
+            raise ValueError('Airport CSV temporarily unavailable')
+        try:
+            try:
+                raw=fetch_airport_bytes();rows=csv_rows(raw,kind)
+            except AirportFeed.errors:
+                raw=fetch_airport_bytes(CSV_FALLBACK);rows=csv_rows(raw,kind)
+            self.csv_snapshot=raw;self.csv_due=time.monotonic()+300
+            return rows
+        except AirportFeed.errors:
+            self.csv_snapshot=None;self.csv_due=time.monotonic()+30
+            raise
+
     def _load(self,kind,flight,day):
         # Try the free official source first; never fetch an unfiltered TDX board.
         tentative={'state':'unavailable'}
         try:
-            try:rows=csv_rows(fetch_airport_bytes(),kind)
-            except AirportFeed.errors:rows=csv_rows(fetch_airport_bytes(CSV_FALLBACK),kind)
-            tentative=choose_flight(rows,flight,day,kind)
+            tentative=choose_flight(self._public_rows(kind),flight,day,kind)
             if tentative.get('state')=='ambiguous' or (tentative.get('state')=='available' and has_tpe_terminal(tentative.get('terminal'))):
                 return tentative
         except AirportFeed.errors:pass
@@ -453,6 +558,7 @@ class TripFlightFeed:
                     else:
                         if result.get('state')=='available':
                             result=dict(result,fetched_at=now.isoformat())
+                            if kind=='arrival':result['capacity_checked']=True
                             if kind=='arrival' and result.get('estimated') and '已到' in result.get('remark','') and dt.datetime.fromisoformat(result['estimated'])>now+dt.timedelta(minutes=5):
                                 result['remark']='來源回報已到，但與該筆時間不一致，請以桃機看板核對'
                         elif old.get('result',{}).get('state')=='available':
@@ -461,6 +567,25 @@ class TripFlightFeed:
                 finally:
                     self.pending=False
                     self.pending_key=None
+
+    def _enrich_cached_capacity(self,key,flight,day):
+        # Existing persisted records may predate this feature. One free-board
+        # attempt, never re-run TDX or reset the original flight lookup schedule.
+        candidate={}
+        try:candidate=choose_flight(self._public_rows('arrival'),flight,day,'arrival')
+        except AirportFeed.errors:pass
+        finally:
+            with self.lock:
+                try:
+                    old=self.cache.get(key,{})
+                    previous=old.get('result',{})
+                    result=dict(previous,capacity_checked=True)
+                    if (candidate.get('state')=='available' and candidate.get('scheduled')==previous.get('scheduled')
+                        and str(candidate.get('other_end') or '').strip().casefold()==str(previous.get('other_end') or '').strip().casefold()
+                        and _terminal_key(candidate.get('terminal'))==_terminal_key(previous.get('terminal'))):
+                        result.update({k:candidate[k] for k in ('aircraft','seat_min','seat_max','seat_basis','baggage_claim','arrival_window') if k in candidate})
+                    self._save(key,dict(old,result=result))
+                finally:self.pending=False;self.pending_key=None
 
     def __call__(self,kind,flight,day,dispatch_time='',*,allow=True):
         now=self.clock()
@@ -477,22 +602,26 @@ class TripFlightFeed:
             attempted=stamp(item.get('attempted_at'))
             deferred=stamp(item.get('defer_until'))
             if deferred and now<dt.datetime.fromisoformat(deferred):return result
+            locked=False
             if attempted:
                 if kind=='departure' or flight_list_status(result,now,kind) in ('已抵達','已取消'):
-                    return result
-                eta=stamp(result.get('estimated')) or stamp(result.get('scheduled'))
-                if not eta and dispatch_time:
-                    eta=stamp(day+'T'+dispatch_time)
-                if not eta or now<dt.datetime.fromisoformat(eta) or now<dt.datetime.fromisoformat(attempted)+FLIGHT_INTERVAL:
-                    return result
+                    locked=True
+                else:
+                    eta=stamp(result.get('estimated')) or stamp(result.get('scheduled'))
+                    if not eta and dispatch_time:eta=stamp(day+'T'+dispatch_time)
+                    locked=not eta or now<dt.datetime.fromisoformat(eta) or now<dt.datetime.fromisoformat(attempted)+FLIGHT_INTERVAL
+            enrich=(locked and kind=='arrival' and result.get('state')=='available' and
+                    not result.get('capacity_checked') and flight_list_status(result,now,kind)!='已取消')
+            if locked and not enrich:return result
             if self.pending:
                 return result if result.get('state')=='available' else {'state':'refreshing'}
             self.pending=True
             self.pending_key=key
+        target,args=(self._enrich_cached_capacity,(key,flight,day)) if enrich else (self._refresh,(key,kind,flight,day))
         if self.background:
-            threading.Thread(target=self._refresh,args=(key,kind,flight,day),daemon=True,name='flight-order-refresh').start()
+            threading.Thread(target=target,args=args,daemon=True,name='flight-order-refresh').start()
             return result if result.get('state')=='available' else {'state':'refreshing'}
-        self._refresh(key,kind,flight,day)
+        target(*args)
         with self.lock:return self.cache.get(key,{}).get('result',result)
 
 
@@ -1026,6 +1155,7 @@ class Pickup:
                 flight_ride = dict(ride)
                 is_arrival = ride['kind']=='arrival'
             flight = self.ride_flight(flight_ride) if path=='/api/passenger' and is_arrival else None
+            if flight:flight={k:v for k,v in flight.items() if k not in ('aircraft','seat_min','seat_max','seat_basis','baggage_claim','arrival_window')}
             with self.lock:
                 # Airport lookup may take seconds. Recheck access and point after it returns.
                 now = self.now()
