@@ -364,3 +364,10 @@ body[data-role="driver"]:has(#trip-list-loading:not([hidden])) .ep-meadow{visibi
 @media (max-height:360px){
   body[data-role="driver"] :is(.ep-meadow,.ep-trip-done,.ep-message-dot){visibility:hidden}
 }
+
+/* Dot: white blossom silhouette and oval eyes in both driver scenes. */
+body[data-role="driver"] .ep-message-dot.ep-hop{
+  border:0;background:transparent;overflow:visible;
+  width:38px;height:33px;filter:drop-shadow(0 3px 5px #40546a35);
+}
+.ep-message-dot svg{width:100%;height:100%;display:block}
