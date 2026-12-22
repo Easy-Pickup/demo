@@ -300,3 +300,31 @@ body[data-role="driver"] main:has(#login:not([hidden])) .page-footer{margin-top:
   from{opacity:0;transform:translateY(3px)}
   to{opacity:1;transform:translateY(0)}
 }
+
+/* Driver mascots: quiet on active trips, never over controls. */
+#trip-empty p{margin:6px 0 3px;color:#476460}
+.ep-meadow{height:43px;margin:0 0 3px;position:relative;overflow:hidden;border-radius:10px;
+  background:linear-gradient(transparent 61%,#edf5e4 61%,#f3f7eb 100%)}
+.ep-meadow::after{content:"";position:absolute;bottom:8px;left:12px;width:12px;height:5px;
+  border:solid #71996c;border-width:0 2px 2px 0;transform:skew(-22deg);border-radius:0 0 3px 0}
+.ep-dot{display:block;position:absolute;bottom:0;right:15px;width:52px;height:43px}
+.ep-mascot-wait,.ep-trip-done{display:flex;align-items:center;gap:6px;margin:4px 0 6px;
+  color:#476460;font-size:.84rem}
+.ep-runner,.ep-soot{display:block;width:25px;height:23px;flex:none}
+.ep-runner svg{width:100%;height:100%;display:block}
+#text-rider{position:relative}
+.ep-message-dot{display:none;pointer-events:none}
+@media (prefers-reduced-motion: no-preference){
+  .ep-dot-eyes{transform-box:fill-box;transform-origin:center;animation:ep-blink 8s infinite}
+  .ep-runner svg{animation:ep-run .55s ease-out 2}
+  .ep-message-dot.ep-hop{display:flex;position:absolute;align-items:center;justify-content:center;gap:2px;
+    width:19px;height:19px;inset:auto 100% 64% auto;border-radius:50%;
+    border:1px solid #a3752e;background:#f9d477;color:#483321;
+    animation:ep-message-hop .62s ease-out forwards}
+  .ep-message-dot i{width:2px;height:3px;border-radius:50%;background:currentColor}
+  .ep-trip-done:not([hidden]) .ep-soot{animation:ep-soot-up .36s ease-out}
+}
+@keyframes ep-blink{0%,90%,94%,100%{transform:scaleY(1)}92%{transform:scaleY(.14)}}
+@keyframes ep-run{0%{transform:translate(-2px,0)}45%{transform:translate(2px,-3px)}100%{transform:none}}
+@keyframes ep-message-hop{0%{opacity:0;transform:translateY(4px)}32%{opacity:1;transform:translateY(-6px)}66%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-3px)}}
+@keyframes ep-soot-up{from{transform:translateY(4px)}to{transform:none}}

@@ -218,8 +218,22 @@ function makeRideChat(side, group, callId, toggleId, postStatus){
     else {call.removeAttribute('href');sms.removeAttribute('href');}
     contact();
   }
+  let lastBadge=null;
   function setBadge(unread){
     const count=Number.isInteger(unread)&&unread>0?unread:0;
+    if(side==='driver'){
+      const mascot=toggle.querySelector('.ep-message-dot');
+      if(mascot){
+        if(!count||!box.hidden)mascot.classList.remove('ep-hop');
+        else if(lastBadge!==null&&count>lastBadge&&!document.hidden&&!document.prerendering){
+          mascot.classList.remove('ep-hop');
+          // Restart only for a fresh increase, never on a refresh or an unchanged poll.
+          void mascot.offsetWidth;
+          mascot.classList.add('ep-hop');
+        }
+      }
+      lastBadge=count;
+    }
     shown('chat-unread',count?String(count):'');
     toggle.setAttribute('aria-label',count?'行程訊息，'+count+' 則未讀':'行程訊息');
   }
@@ -232,7 +246,7 @@ function makeRideChat(side, group, callId, toggleId, postStatus){
     nonce='';nonceText='';nonceRevision='';
     input.value='';log.replaceChildren();
     box.hidden=true;toggle.hidden=!available();toggle.setAttribute('aria-expanded','false');
-    setBadge(0);postStatus('chat','');controls();contact();
+    setBadge(0);lastBadge=null;postStatus('chat','');controls();contact();
   }
   function render(state){
     if(!state||typeof state.revision!=='string'||!Array.isArray(state.messages))
@@ -292,7 +306,7 @@ function makeRideChat(side, group, callId, toggleId, postStatus){
   toggle.onclick=()=>{
     if(!available())return;
     box.hidden=!box.hidden;toggle.setAttribute('aria-expanded',String(!box.hidden));
-    if(!box.hidden){stamp='';request();}
+    if(!box.hidden){toggle.querySelector('.ep-message-dot')?.classList.remove('ep-hop');stamp='';request();}
   };
   $('chat-form').onsubmit=async e=>{
     e.preventDefault();
@@ -905,9 +919,27 @@ if (document.body.dataset.role === 'passenger') {
     }
     if(current===r&&(oldTime!==r.dispatch_time||oldApproach!==(r.details.approach_minutes||'')))paintShare(r,token);
   }
+  const mascotWaits=new Map();
+  function beginMascotWait(id, stillRelevant){
+    const el=$(id);if(!el)return ()=>{};
+    mascotWaits.get(id)?.();
+    el.hidden=true;
+    const end=()=>{
+      clearTimeout(timer);
+      if(mascotWaits.get(id)===end){el.hidden=true;mascotWaits.delete(id);}
+    };
+    const timer=setTimeout(()=>{
+      if(mascotWaits.get(id)===end&&stillRelevant())el.hidden=false;
+    },280);
+    mascotWaits.set(id,end);
+    return end;
+  }
   async function readDetails(r){
     if(isLocal(r)||r.detailsBusy)return;
     r.detailsBusy=true;paintDetailControls(r);
+    const endWait=!r.detailsReady
+      ?beginMascotWait('trip-detail-loading',()=>current===r&&!$('manage').hidden)
+      :()=>{};
     try{
       const result=await api('/api/driver/rides/'+r.id+'/details',null);
       if(current!==r)return;
@@ -915,7 +947,7 @@ if (document.body.dataset.role === 'passenger') {
     }catch{
       if(current===r)syncStatus('明細暫時讀不到。回行程清單再開一次。');
     }finally{
-      r.detailsBusy=false;if(current===r)paintDetailControls(r);
+      endWait();r.detailsBusy=false;if(current===r)paintDetailControls(r);
     }
   }
   async function writeDetails(r,details,extra={}){
@@ -1415,6 +1447,8 @@ if (document.body.dataset.role === 'passenger') {
   function setTab(id){
     if(id===null||$('manage').hidden){resetDispatchNote();shareHint='';driverStatus.clear();}
     driverChat.configure(id&&current?.id===id&&!isLocal(current)&&!current.link_expired&&current.day===today?'/api/driver/rides/'+id+'/chat':'');
+    if(id===null)mascotWaits.get('trip-detail-loading')?.();
+    else if($('trip-end-mascot'))$('trip-end-mascot').hidden=true;
     $('overview').hidden=id!==null;
     $('manage').hidden=id===null;paintDriverSharing();paintRiderMap();
     $('overview-tab').hidden=id===null;
@@ -1432,7 +1466,12 @@ if (document.body.dataset.role === 'passenger') {
   let listRevision=0,listBusy=false,waitPage=false;
   const refresh=async()=>{
     const revision=++listRevision;
-    const remote=await api('/api/driver/rides?summary=1',null);
+    const endWait=$('trip-tabs').dataset.signature===undefined
+      ?beginMascotWait('trip-list-loading',()=>!$('overview').hidden&&!$('console').hidden)
+      :()=>{};
+    let remote;
+    try{remote=await api('/api/driver/rides?summary=1',null);}
+    finally{endWait();}
     if(revision===listRevision){
       $('storage-warning').hidden=remote.persistent!==false;
       if(waitPage!==(remote.wait_page===true)){
@@ -1953,6 +1992,12 @@ if (document.body.dataset.role === 'passenger') {
     driverGPSUpdated=0;clearTimeout(gpsFreshTimer);paintDriverSharing();
     if(!document.hidden&&pushDriverPosition){last=0;requestDriverPosition(pushDriverPosition);}
   });
+  let doneMascotTimer=null;
+  function showDoneMascot(){
+    const scene=$('trip-end-mascot');if(!scene||document.hidden)return;
+    clearTimeout(doneMascotTimer);scene.hidden=false;
+    doneMascotTimer=setTimeout(()=>{scene.hidden=true;},2600);
+  }
   function savedFollowupLine(){
     try{return cleanFollowupLine((syncedProfile||JSON.parse(localStorage.getItem(vehicleProfileKey)||'null'))?.line);}
     catch{return '';}
@@ -1969,6 +2014,7 @@ if (document.body.dataset.role === 'passenger') {
       current.active=false;
       paintDriverSharing();driverStatus.set('gps','');
       if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');resetDispatchNote();dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';driverStatus.set('feedback','');}
+      if(action==='end')showDoneMascot();
       if(result?.receipt==='line_shared')driverStatus.set('feedback','感謝頁已附 LINE');
       if(result?.receipt==='no_viewer')driverStatus.set('feedback','乘客端未保留 LINE');
       await refresh();
