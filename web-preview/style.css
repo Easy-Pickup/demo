@@ -317,7 +317,7 @@ body[data-role="driver"] main:has(#console:not([hidden])){
   background:linear-gradient(to bottom,#dfedcb,#eff5e8);
   border-radius:50% 50% 8px 8px/44% 44% 8px 8px;
 }
-.ep-companion-track{position:absolute;bottom:5px;left:57px;width:38px;height:34px}
+.ep-companion-track{position:absolute;bottom:5px;left:57px;width:40px;height:40px}
 #ep-companion-reaction,.ep-companion-face{display:block;width:100%;height:100%}
 .ep-companion-face{filter:drop-shadow(0 2px 2px #40546a26)}
 .ep-mascot-wait,.ep-trip-done{margin:4px 0 6px;color:#476460;font-size:.84rem}
@@ -354,7 +354,7 @@ body[data-role="driver"]:has(#console:not([hidden]) #overview:not([hidden]) #tri
 @keyframes ep-soot-pop{0%{transform:scale(.7);opacity:0}65%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
 
 /* Mei's straw hat and pink dress remain readable at the dock's size. */
-.ep-companion-mei{width:36px;height:41px;bottom:1px}
+.ep-companion-mei{width:40px;height:40px;bottom:1px}
 @media (prefers-reduced-motion: no-preference){
   .ep-companion-mei{left:58px}
   .ep-companion-mei .mei-leg-front,.ep-companion-mei .mei-leg-back{
@@ -368,9 +368,8 @@ body[data-role="driver"]:has(#console:not([hidden]) #overview:not([hidden]) #tri
 #private-art-feedback{margin:6px 0 0;font-size:.85rem}
 #ep-companion-reaction:has(#private-dot-art:not([hidden])) .ep-companion-face,
 .ep-companion-mei:has(#private-mei-art:not([hidden])) svg{display:none}
-.ep-private-dot-art,.ep-private-mei-art{pointer-events:none;display:block;width:100%;height:100%}
-.ep-private-dot-art{object-fit:contain;filter:drop-shadow(0 2px 2px #40546a26)}
-.ep-private-mei-art{object-fit:cover;object-position:20% 50%;border-radius:8px;}
+.ep-private-dot-art,.ep-private-mei-art{pointer-events:none;display:block;width:100%;height:100%;object-fit:contain;object-position:center;}
+.ep-private-dot-art{filter:drop-shadow(0 2px 2px #40546a26)}
 @media (prefers-reduced-motion:no-preference){
   .ep-private-dot-art{animation:ep-float-body 1.45s ease-in-out infinite alternate}
   .ep-private-mei-art{animation:ep-mei-run .26s ease-in-out infinite alternate}
