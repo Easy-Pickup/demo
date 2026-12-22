@@ -409,21 +409,26 @@ class TripFlightFeed:
             self.last_tdx=time.monotonic()
             m['calls']+=1
             self._save('flight:meta',m)
+        LOG.info('TDX flight lookup start direction=%s month_attempt=%d',kind,m['calls'])
         try:
             rows=feed(flight)
             result=choose_flight(rows,flight,day,kind)
+            LOG.info('TDX flight lookup result direction=%s state=%s bytes=%d',kind,result.get('state'),feed.last_bytes)
             if tentative.get('state')=='available':
                 if result.get('state')!='available' or result.get('scheduled')!=tentative.get('scheduled') or str(result.get('other_end','')).casefold()!=str(tentative.get('other_end','')).casefold():
                     return tentative
             return result
         except urllib.error.HTTPError as err:
-            if err.code in (401,403):
+            if err.code in (400,401,402,403):
                 m['blocked']=True
-                LOG.warning('TDX access limited; suppressing requests until next month')
+                LOG.warning('TDX HTTP %s; suppressing requests until next month',err.code)
             elif err.code==429:
                 m['retry']=(now+dt.timedelta(hours=1)).isoformat()
+                LOG.warning('TDX HTTP 429; pausing requests for one hour')
+            else:LOG.warning('TDX HTTP %s; lookup failed',err.code)
             return tentative if tentative.get('state')=='available' else {'state':'unavailable','limited':True}
-        except AirportFeed.errors:
+        except AirportFeed.errors as err:
+            LOG.warning('TDX flight lookup failed: %s',type(err).__name__)
             return tentative
         finally:
             with self.lock:

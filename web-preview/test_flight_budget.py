@@ -104,6 +104,27 @@ class FlightBudget(unittest.TestCase):
             self.now=dt.datetime(2027,1,1,8,tzinfo=TW)
             x('arrival','BR88','2027-01-01')
             self.assertEqual(self.calls,['BR88','BR88'])
+    def test_http_400_stops_all_directions_and_logs_once(self):
+        class Blocked:
+            last_bytes=1
+            def __call__(inner,f):
+                self.calls.append(f)
+                raise urllib.error.HTTPError('https://invalid.example',400,'blocked',{},None)
+        with tempfile.TemporaryDirectory() as tmp, patch('server.fetch_airport_bytes',side_effect=TimeoutError):
+            path=Path(tmp)/'ride.sqlite'
+            f=TripFlightFeed(lambda:self.now,RideStore(path=path),background=False)
+            f.tdx={'arrival':Blocked(),'departure':Blocked()}
+            with self.assertLogs('gunicorn.error',level='INFO') as logs:
+                f('arrival','BR88',DAY,'08:00')
+                self.now+=dt.timedelta(minutes=30)
+                f('arrival','BR88',DAY,'08:00')
+                f('departure','BR265',DAY)
+            self.assertEqual(sum('lookup start' in msg for msg in logs.output),1)
+            self.assertTrue(any('TDX HTTP 400; suppressing' in msg for msg in logs.output))
+            x=TripFlightFeed(lambda:self.now,RideStore(path=path),background=False)
+            x.tdx=f.tdx
+            x('departure','BR765',DAY)
+            self.assertEqual(self.calls,['BR88'])
     def test_no_network_when_pickup_idle(self):
         app=Pickup('unused',clock=lambda:self.now)
         self.assertFalse(app.trip_flights.pending)
