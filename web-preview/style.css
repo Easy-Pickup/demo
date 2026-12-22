@@ -355,8 +355,15 @@ body[data-role="driver"]:has(#console:not([hidden]) #overview:not([hidden]) #tri
 
 /* Mei's straw hat and pink dress remain readable at the dock's size. */
 .ep-companion-mei{width:40px;height:40px;bottom:1px}
+/* Role 2's uploaded art is 70% larger; retain the original path centre. */
+.ep-companion-mei:has(#private-mei-art:not([hidden])){width:68px;height:68px;left:12px}
+#ep-companion:has(#private-mei-art:not([hidden])){height:72px}
+body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([hidden])) main{
+  padding-bottom:calc(108px + env(safe-area-inset-bottom,0px));
+}
 @media (prefers-reduced-motion: no-preference){
   .ep-companion-mei{left:58px}
+  .ep-companion-mei:has(#private-mei-art:not([hidden])){left:44px}
   .ep-companion-mei .mei-leg-front,.ep-companion-mei .mei-leg-back{
     transform-box:fill-box;transform-origin:top center;
   }
