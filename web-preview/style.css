@@ -352,3 +352,14 @@ body[data-role="driver"]:has(#console:not([hidden]) #overview:not([hidden]) #tri
 @keyframes ep-mei-run{from{transform:translateY(0)}to{transform:translateY(-3px)}}
 @keyframes ep-mei-stride{from{transform:rotate(-19deg)}to{transform:rotate(18deg)}}
 @keyframes ep-soot-pop{0%{transform:scale(.7);opacity:0}65%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+
+/* Mei's straw hat and pink dress remain readable at the dock's size. */
+.ep-companion-mei{width:36px;height:41px;bottom:1px}
+@media (prefers-reduced-motion: no-preference){
+  .ep-companion-mei{left:58px}
+  .ep-companion-mei .mei-leg-front,.ep-companion-mei .mei-leg-back{
+    transform-box:fill-box;transform-origin:top center;
+  }
+  .ep-companion-mei .mei-leg-front{animation:ep-mei-stride .22s ease-in-out infinite alternate}
+  .ep-companion-mei .mei-leg-back{animation:ep-mei-stride .22s ease-in-out infinite alternate-reverse}
+}
