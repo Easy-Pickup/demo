@@ -328,3 +328,39 @@ body[data-role="driver"] main:has(#login:not([hidden])) .page-footer{margin-top:
 @keyframes ep-run{0%{transform:translate(-2px,0)}45%{transform:translate(2px,-3px)}100%{transform:none}}
 @keyframes ep-message-hop{0%{opacity:0;transform:translateY(4px)}32%{opacity:1;transform:translateY(-6px)}66%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-3px)}}
 @keyframes ep-soot-up{from{transform:translateY(4px)}to{transform:none}}
+
+/* Character scenes share the bottom of the viewport, not the cards. */
+body[data-role="driver"] #console{
+  --ep-scene-bottom:calc(12px + env(safe-area-inset-bottom,0px));
+}
+body[data-role="driver"] main:has(#console:not([hidden])){
+  padding-bottom:calc(84px + env(safe-area-inset-bottom,0px));
+}
+body[data-role="driver"] :is(.ep-meadow,.ep-mascot-wait,.ep-trip-done,.ep-message-dot.ep-hop){
+  position:fixed;left:50%;right:auto;top:auto;
+  bottom:var(--ep-scene-bottom);translate:-50% 0;
+  z-index:8;pointer-events:none;margin:0;
+}
+body[data-role="driver"] .ep-meadow{
+  width:min(194px,65vw);height:49px;border-radius:14px;
+  background:linear-gradient(transparent 61%,#edf5e4 61%,#edf5e4 100%);
+}
+body[data-role="driver"] .ep-dot{left:50%;right:auto;translate:-50% 0}
+body[data-role="driver"] .ep-meadow::after{left:23px}
+body[data-role="driver"] :is(.ep-mascot-wait,.ep-trip-done){
+  width:max-content;padding:5px 11px;background:#fffdfa;border:1px solid #d7e4d1;border-radius:20px;
+}
+body[data-role="driver"] .ep-mascot-wait{z-index:9}
+body[data-role="driver"] .ep-trip-done{z-index:10}
+body[data-role="driver"] .ep-message-dot.ep-hop{
+  z-index:11;width:31px;height:31px;bottom:calc(var(--ep-scene-bottom) + 31px);
+}
+body[data-role="driver"] .ep-message-dot i{width:3px;height:4px}
+body[data-role="driver"]:has(:is(textarea,input):focus) :is(.ep-meadow,.ep-trip-done,.ep-message-dot){
+  visibility:hidden;
+}
+body[data-role="driver"]:has(#trip-end-mascot:not([hidden])) .ep-meadow,
+body[data-role="driver"]:has(#trip-list-loading:not([hidden])) .ep-meadow{visibility:hidden}
+@media (max-height:360px){
+  body[data-role="driver"] :is(.ep-meadow,.ep-trip-done,.ep-message-dot){visibility:hidden}
+}
