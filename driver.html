@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.85-privateart4"><script type="module" src="/ui.js?v=0.13.85-privateart2"></script></head>
+<body data-role="driver"><main>
+
+<form id="login" class="card" method="post" hidden>
+<figure class="driver-welcome">
+  <img src="/driver-welcome.webp?v=0.13.85" width="480" height="600" decoding="async" alt="雨夜的機場，一盞暖燈照著等候的人">
+  <figcaption>
+    <strong>在等候的地方留一盞燈</strong>
+    <p class="welcome-poem"><span>人還在路上，</span><span>就先替他留一盞燈。</span><span>不必猜彼此到了哪裡，</span><span>知道有人在等，就安心一點。</span></p>
+  </figcaption>
+</figure>
+<input type="text" name="username" value="driver" autocomplete="username" hidden><label for="secret">密碼</label><input id="secret" name="password" type="password" required autocomplete="current-password"><button id="sign-in" type="submit">登入</button><p id="login-feedback" role="status" hidden></p></form>
+<section id="console" hidden>
+<div class="standby-controls" id="driver-toolbar">
+<div class="standby-left"><button id="overview-tab" type="button" class="back quiet" hidden>‹ 行程</button><div id="rider-presence" role="status" hidden><span id="rider-opened"></span><span id="rider-map-state" hidden></span></div></div>
+<div class="standby-right"><div id="driver-action-bar" class="action-bar"><span id="driver-sharing-state" role="status"></span><span id="feedback" role="status" aria-atomic="true"></span></div><button id="standby-toggle" type="button" class="quiet" aria-pressed="false">開始待命</button></div>
+</div>
+<div id="overview">
+<section class="card">
+<div class="row-heading"><h2>行程</h2><div class="driver-list-actions"><button id="refresh" type="button" class="quiet">更新</button><button id="sign-out" type="button" class="quiet">登出</button></div></div>
+<p id="storage-warning" hidden>重啟後行程將清空。</p><p id="trip-list-loading" class="ep-mascot-wait" role="status" hidden><span>載入中</span></p><p id="trip-empty" hidden>沒有行程</p><div id="trip-tabs" class="trip-list"></div><p id="trip-end-mascot" class="ep-trip-done" role="status" hidden><span>行程已結束</span></p>
+</section>
+<details id="new-ride" class="card"><summary>新增行程</summary>
+<div id="dispatch-entry">
+<label for="dispatch-text" class="sr-only">派單訊息</label><textarea id="dispatch-text" rows="4" maxlength="6000" autocomplete="off" placeholder="貼上派單訊息"></textarea>
+<div class="message-actions"><button id="parse-dispatch" type="button">辨識</button>
+<button id="manual-dispatch" type="button" class="quiet">手動填寫</button></div>
+<ul id="dispatch-options" hidden></ul>
+</div>
+<form id="book" class="entry-section" hidden>
+<label for="ride-kind">行程類型</label><select id="ride-kind"><option value="arrival">接機</option><option value="departure">送機</option></select>
+<label for="day" id="date-label">抵達日</label><input id="day" type="date" required>
+<label for="flight">航班</label><input id="flight" placeholder="例如 5J310" maxlength="10" required autocomplete="off">
+<div id="departure-flight-day" hidden><label for="flight-day">起飛日</label><input id="flight-day" type="date"></div>
+<label for="ride-time" id="time-label">預計班機到達時間</label><input id="ride-time" type="text" inputmode="numeric" placeholder="24 小時制，如 0600" maxlength="5" autocomplete="off" aria-describedby="feedback">
+<label for="recipient-draft">聯絡電話</label><input id="recipient-draft" type="tel" maxlength="28" autocomplete="off" list="recipient-options"><datalist id="recipient-options"></datalist>
+<label for="pickup-draft">上車地址</label><input id="pickup-draft" maxlength="120" autocomplete="off">
+<label for="dropoff-draft">下車地址</label><input id="dropoff-draft" maxlength="120" autocomplete="off">
+<button>開單</button></form>
+<details id="dispatch-review" class="entry-section" hidden><summary>原始派單</summary><p id="dispatch-note" class="dispatch-original"></p></details>
+</details>
+<details id="driver-vehicle" class="card"><summary>我的車輛</summary><form id="driver-profile">
+<fieldset class="vehicle-fields"><legend>必填</legend>
+<label for="plate">車牌號</label><input id="plate" maxlength="12" autocomplete="off">
+<label for="phone">聯絡電話</label><input id="phone" type="tel" maxlength="20" autocomplete="tel">
+</fieldset>
+<fieldset class="vehicle-fields"><legend>選填</legend>
+<label for="vehicle-description">車型／顏色</label><input id="vehicle-description" maxlength="40" placeholder="例如：白色 Toyota Altis" autocomplete="off">
+<label for="driver-line">LINE 連結</label><input id="driver-line" type="text" maxlength="600" inputmode="url" autocomplete="off">
+<div class="home-photo"><span class="home-photo-label" id="vehicle-photo-label">車輛照片</span><input id="vehicle-photo-input" type="file" aria-labelledby="vehicle-photo-label" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" hidden>
+<div class="photo-controls"><img id="home-photo" class="car-thumb" alt="車輛照片預覽" hidden><button id="choose-home-photo" type="button" class="quiet">選擇照片</button><button id="remove-home-photo" type="button" class="quiet" hidden>移除</button></div></div>
+</fieldset>
+<button id="driver-profile-save" type="submit" class="quiet">儲存</button>
+</form></details>
+<details id="driver-characters" class="card"><summary>我的角色</summary>
+  <div class="ep-private-art"><input id="private-dot-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    <button id="choose-private-dot" type="button" class="quiet">選擇角色 1</button>
+    <button id="reset-private-dot" type="button" aria-label="角色 1：移除" class="quiet" hidden>移除</button>
+  </div>
+  <div class="ep-private-art"><input id="private-mei-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    <button id="choose-private-mei" type="button" class="quiet">選擇角色 2</button>
+    <button id="reset-private-mei" type="button" aria-label="角色 2：移除" class="quiet" hidden>移除</button>
+  </div>
+  <p id="private-art-feedback" role="status" hidden></p>
+</details></div>
+<section id="manage" class="card" hidden><h2 id="trip"></h2><p id="trip-detail-loading" class="ep-mascot-wait" role="status" hidden><span>載入中</span></p><div id="driver-flight-meta" class="flight-meta" hidden><span id="driver-terminal" class="trip-list-terminal" hidden></span><span id="driver-flight-right" class="flight-data-right" hidden><span id="driver-flight-status" class="flight-state-badge" hidden></span><span id="driver-flight-change" class="flight-change" hidden></span></span></div><p id="driver-flight-note" class="flight-note" role="status" hidden></p><details id="edit-pickup-time" class="entry-section" hidden><summary id="pickup-time-summary">上車時間</summary><form id="pickup-time-form"><label class="sr-only" for="pickup-time-edit">上車時間（24 小時制）</label><input id="pickup-time-edit" type="text" inputmode="numeric" placeholder="24 小時制，如 0600" maxlength="5" autocomplete="off" required><button id="pickup-time-save" type="submit" class="quiet">儲存</button></form><div id="edit-flight-day" hidden><form id="flight-day-form"><label for="flight-day-value">起飛日</label><div class="recipient-row"><input id="flight-day-value" type="date" required><button type="submit" class="quiet">儲存</button></div></form></div></details><button id="dispatch-sync" type="button" class="quiet" hidden>同步這支手機的舊單明細</button><section id="arrival-progress" class="flight-card" aria-label="乘客回報與位置" hidden><p id="progress-driver" class="progress-driver" role="status" hidden></p><p id="progress-driver-time" class="progress-driver-time" hidden></p><p id="meeting-driver" class="progress-driver" role="status" hidden></p><p id="passenger-point" aria-live="polite"></p><iframe id="rider-frame" title="乘客回傳位置地圖" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe><a id="rider-nav" class="button" target="_blank" rel="noopener noreferrer" hidden>預覽到乘客的路線</a>
+<div id="passenger-update" class="trip-update" hidden><span id="passenger-update-text" class="sr-only" role="status" aria-atomic="true"></span><button type="button" id="passenger-update-seen" class="quiet">知道了</button></div></section>
+<section id="route-preview" class="entry-section" aria-labelledby="route-label" hidden><strong id="route-label"></strong><p id="route-address"></p></section>
+<div class="route-actions"><div id="ride-contact" class="contact-actions ride-contact" role="group" aria-label="聯絡人" hidden><a id="call-rider" class="contact-icon" aria-label="打電話給聯絡人" title="打電話給聯絡人"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.6 3h2.8l1.5 5-2 1.7a14 14 0 0 0 5.4 5.4l1.7-2 5 1.5v2.8a3 3 0 0 1-3.3 3 17 17 0 0 1-14.1-14.1A3 3 0 0 1 6.6 3Z"/></svg></a><button id="text-rider" type="button" class="contact-icon" aria-label="行程訊息" title="行程訊息" aria-controls="ride-chat" aria-expanded="false" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.5 18 3 21V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3Z"/><path d="M7 9h10M7 13h7"/></svg><span id="chat-unread" class="chat-badge" hidden></span></button></div><a id="route-link" class="button" target="_blank" rel="noopener noreferrer" hidden>預覽路線</a></div>
+<div id="ride-chat" class="ride-chat" role="region" aria-label="行程訊息" hidden>
+<div class="chat-heading"><strong>行程訊息</strong><a id="chat-sms" hidden>手機簡訊</a></div>
+<div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-label="對話內容"></div>
+<form id="chat-form" class="chat-form"><label class="sr-only" for="chat-input">訊息</label><textarea id="chat-input" rows="2" maxlength="300" placeholder="輸入訊息" required></textarea><button id="chat-send" type="submit" disabled>送出</button></form>
+</div>
+<details id="driver-location"><summary>我的位置</summary><div class="actions"><button id="start">開始分享</button><button id="pause" class="quiet" hidden>關閉位置分享</button></div>
+</details>
+<details class="entry-section"><summary>上下車地址</summary><form id="route-form">
+<label for="route-pickup">上車地址</label><input id="route-pickup" maxlength="120" autocomplete="off">
+<label for="route-dropoff">下車地址</label><input id="route-dropoff" maxlength="120" autocomplete="off">
+<button type="submit" class="quiet">儲存</button></form></details>
+<details id="share-details"><summary>給乘客</summary>
+<button id="apply-home-vehicle" type="button" class="quiet" hidden>這單改用首頁車輛</button>
+<form id="recipient-form"><label for="recipient">收件號碼</label><div class="recipient-row"><input id="recipient" type="tel" maxlength="28" autocomplete="off"><button class="quiet" type="submit">儲存</button></div></form>
+<form id="approach-form" hidden><label for="approach-minutes">前往會面點（分鐘，選填）</label>
+<div class="recipient-row"><input id="approach-minutes" inputmode="numeric" maxlength="3" placeholder="例如 15" autocomplete="off"><button class="quiet" id="approach-save" type="submit">儲存</button></div></form>
+<button id="enable-link" type="button" class="quiet" hidden>啟用乘客連結</button><div class="actions message-actions"><button id="sms" type="button" disabled>複製簡訊</button><a id="open-messages" class="button" aria-disabled="true">開啟訊息</a></div>
+<div id="arrival-share-details" class="entry-section"><label for="message">簡訊內容</label><textarea id="message" rows="5" readonly></textarea>
+<button id="renew-sms" type="button" class="quiet" hidden disabled>重產簡訊並換連結</button>
+</div></details>
+
+
+<details id="trip-note" class="entry-section" hidden><summary>原始派單</summary>
+<p id="trip-note-view" class="dispatch-original" hidden></p>
+<form id="restore-dispatch" hidden>
+<label class="sr-only" for="restore-dispatch-text">補貼原始派單</label>
+<textarea id="restore-dispatch-text" placeholder="貼上原始派單" rows="3" maxlength="6000" autocomplete="off" required></textarea>
+<button class="quiet" type="submit">儲存原文</button>
+</form></details>
+<button id="end" type="button" class="quiet end-trip">結束行程</button>
+</section></section>
+
+<footer class="page-footer"><a href="/help#driver" target="_blank" rel="noopener noreferrer">使用說明</a></footer>
+</main>
+<div id="ep-companion" aria-hidden="true">
+  <span class="ep-companion-lawn"></span>
+  <span class="ep-companion-track"><span id="ep-companion-reaction"><img id="private-dot-art" class="ep-private-dot-art" alt="" hidden>
+    
+  </span></span>
+  <span class="ep-companion-mei" aria-hidden="true"><span class="ep-companion-facing"><img id="private-mei-art" class="ep-private-mei-art" alt="" hidden></span></span>
+  
+</div>
+</body></html>
