@@ -44,8 +44,12 @@ const legacy='12/24（10:30）送機\n桃園機場第二航廈\n\n測試科技\n
   let rides=(await api('/api/driver/rides?summary=1')).rides;
   for(const [flight,time,name] of [['CI791','05:00','測*甲'],['CZ3096','16:00','測*乙']]){
     const r=rides.find(x=>x.flight===flight);assert(r);assert.equal(r.dispatch_time,time);assert.equal(r.rider_name,name);assert.equal(r.flight_scheduled,flight==='CI791'?'08:15':'19:10');
+    assert.equal(r.ufirst_original,true);assert(!JSON.stringify(r).includes('tk='));
+    const redir=await context.request.get(origin+'/api/driver/rides/'+r.id+'/ufirst-original',{maxRedirects:0});assert.equal(redir.status(),303);assert.equal(redir.headers()['location'],url(flight==='CI791'?'a':'c'));
+    const guest=await browser.newContext();const deny=await guest.request.get(origin+'/api/driver/rides/'+r.id+'/ufirst-original',{maxRedirects:0});assert.equal(deny.status(),401);assert(!deny.headers()['location']);await guest.close();
     const note=await api('/api/driver/rides/'+r.id+'/dispatch-original');assert(note.original.includes(flight));assert(!note.original.includes(flight==='CI791'?'CZ3096':'CI791'));assert(!note.original.includes('tk='));assert(note.original.includes(flight==='CI791'?'0900000001':'0900000002'));assert(!note.original.includes(flight==='CI791'?'0900000002':'0900000001'));
   }
+  await page.locator('#trip-tabs button').first().click();await page.locator('#ufirst-original').waitFor({state:'visible'});assert((await page.locator('#ufirst-original').getAttribute('href')).endsWith('/ufirst-original'));
   if(await page.locator('#overview-tab').isVisible())await page.locator('#overview-tab').click();
   if(!(await page.locator('#dispatch-text').isVisible()))await page.locator('#new-ride > summary').click();
   await page.locator('#dispatch-text').fill(legacy);await page.locator('#parse-dispatch').click();
@@ -54,6 +58,7 @@ const legacy='12/24（10:30）送機\n桃園機場第二航廈\n\n測試科技\n
   assert.equal(await page.locator('#flight').getAttribute('required'),null);assert.equal(await page.locator('#departure-flight-day').isVisible(),false);
   await page.locator('#book button').click();await page.locator('#manage').waitFor({state:'visible'});
   rides=(await api('/api/driver/rides?summary=1')).rides;const r=rides.find(x=>!x.flight);assert.equal(rides.length,3);assert(r);assert.equal(r.flight_day,'');assert.equal(r.rider_name,'甲先生');assert.equal(r.terminal,'T2');assert.equal(r.payment_note,'收 1200 元，附收據');assert.equal(await page.locator('#trip-payment-note').textContent(),'收 1200 元，附收據');
+  assert(!(await page.locator('#ufirst-original').isVisible()));assert.equal(r.ufirst_original,false);
   assert((await page.locator('#message').inputValue()).includes('10:30'));assert(!(await page.locator('#message').inputValue()).includes('班機'));
   assert.equal((await api('/api/driver/rides/'+r.id+'/flight')).state,'unavailable');
   assert.equal(await page.locator('#edit-flight-day').isVisible(),false);

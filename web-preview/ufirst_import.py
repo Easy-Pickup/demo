@@ -1,6 +1,7 @@
 """Read-only import of user-selected U.first order detail links.
 The opaque access token is used only during a single explicit request:
-no third-party redirects, credentials, logs, persistence or page actions.
+no third-party redirects, credentials, logs or page actions during import.
+The driver may separately retain the original link on their active trip.
 """
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
@@ -115,7 +116,7 @@ def parse_detail(source):
         phone=mobile_number(fields.get('聯絡電話',''))
         if phone:fields['聯絡電話']=phone
         else:fields.pop('聯絡電話',None)
-    # No source URL or token is retained.
+    # Never copy the source URL or token into the dispatch text.
     return '\n'.join(label+'\n'+fields.get(label,'') for label in FIELDS if label in fields)
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

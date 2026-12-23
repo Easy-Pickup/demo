@@ -45,7 +45,7 @@ PASSENGER_STAGES = frozenset(('deplaned','passport','bags','customs','hall','sho
 DEPARTURE_STAGES = frozenset({'getting_ready','at_pickup'})
 WAIT_ORIGIN = 'https://easy-pickup.github.io'
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z')
-STATUS = {200:'OK', 201:'Created', 400:'Bad Request', 401:'Unauthorized',
+STATUS = {303:"See Other", 200:'OK', 201:'Created', 400:'Bad Request', 401:'Unauthorized',
           404:'Not Found', 409:'Conflict', 410:'Gone', 413:'Payload Too Large'}
 HEADERS = [
     ('Cache-Control','no-store, private'),
@@ -848,7 +848,7 @@ DISPATCH_BODY_LIMIT = 80 * 1024
 CHARACTER_MAX_BYTES = 150 * 1024
 CHARACTER_BODY_LIMIT = 208 * 1024
 
-from ufirst_import import read_orders
+from ufirst_import import read_orders, normalize_url
 from trip_history import archive_ride, normalized as normalize_history, valid_date, redact_dispatch, summarize, route_area, CITIES
 from driver_contacts import normalize_contact
 
@@ -1332,8 +1332,9 @@ class Pickup:
         profile_route=path=='/api/driver/profile'
         character_route=re.fullmatch(r'/api/driver/characters/(dot|mei)',path)
         raw_route=re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/dispatch-original',path)
+        ufirst_route=re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/ufirst-original',path)
         # The original dispatch is available only to an authenticated driver browser.
-        if (raw_route or character_route) and not signed_in:
+        if (raw_route or character_route or ufirst_route) and not signed_in:
             return 401, {'error':'請登入司機頁'},None
         if method == 'POST':
             limit=(256*1024 if path.startswith('/api/driver/history') else PHOTO_BODY_LIMIT+DISPATCH_BODY_LIMIT if path=='/api/driver/rides' else
@@ -1439,6 +1440,16 @@ class Pickup:
             with self.lock:
                 if self.driver_sessions.get(ticket,now)<=self.now():return 401, {'error':'登入已過期'},None
             return 200, {'orders':orders},None
+        if ufirst_route:
+            if method!='GET':return 404,notfound,None
+            with self.lock:
+                if self.driver_sessions.get(ticket,now)<=self.now():return 401,{'error':'請登入司機頁'},None
+                ride=self.rides.get(ufirst_route.group(1))
+                if not ride or not ride.get('ufirst_source'):return 404,notfound,None
+                try:target=normalize_url(ride['ufirst_source'])
+                except ValueError:return 404,notfound,None
+                env['ep.ufirst_redirect']=target
+                return 303,{},None
         if raw_route:
             ident=raw_route.group(1)
             with self.lock:
@@ -1553,7 +1564,7 @@ class Pickup:
                            passenger_stage=(r.get('progress') or {}).get('stage',''),
                            passenger_status_kind=passenger_status_kind(r),
                            meeting_number=(r.get('meeting') or {}).get('number') if r['kind']=='arrival' else None,
-                           **driver_route_areas(r))
+                           ufirst_original=bool(signed_in and r.get('ufirst_source')), **driver_route_areas(r))
                       for i,r in self.rides.items()]
             if env.get('QUERY_STRING')=='summary=1':
                 results={}
@@ -1576,6 +1587,12 @@ class Pickup:
             return self.create_business_batch(data,now,ticket,signed_in)
         if path == '/api/driver/rides' and method == 'POST':
             original=dispatch_original(data.get('dispatch_original',''))
+            source=None
+            if 'ufirst_source' in data:
+                if not signed_in:return 401,{'error':'請登入司機頁'},None
+                try:source=normalize_url(data['ufirst_source'])
+                except ValueError:return 400,{'error':'U.first 原單連結格式不符'},None
+                if not original:return 400,{'error':'請先匯入 U.first 原始派單'},None
             if original is None:
                 return 400, {'error':'原始派單限 6000 字，請確認內容'},None
             if original and not signed_in:
@@ -1649,11 +1666,12 @@ class Pickup:
                     if self.driver_sessions.get(ticket,now)<=self.now():
                         return 401, {'error':'請登入司機頁'},None
                     ride['dispatch_original']=original
+                if source:ride['ufirst_source']=source
                 self.save_ride(ident,ride,create=True)
                 self.rides[ident]=ride
                 self.by_hash[hashed] = ident
                 return 201, {'id':ident,'day':date,'flight':f,'kind':kind,'passenger':passenger,
-                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':details,'payment_note':dispatch_payment_note(ride),'photo_version':visible_photo_version(ride),'photo_auto':can_auto_photo(ride)},None
+                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':details,'ufirst_original':bool(source),'payment_note':dispatch_payment_note(ride),'photo_version':visible_photo_version(ride),'photo_auto':can_auto_photo(ride)},None
         dm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/details',path)
         if dm:
             ident=dm.group(1)
@@ -1900,6 +1918,8 @@ class Pickup:
             headers.append(('Vary','Origin'))
             if env.get('HTTP_ORIGIN')==WAIT_ORIGIN:
                 headers.append(('Access-Control-Allow-Origin',WAIT_ORIGIN))
+        if status==303 and env.get('ep.ufirst_redirect'):
+            headers.append(('Location',env['ep.ufirst_redirect']))
         if env.get('ep.set_cookie'):
             headers.append(('Set-Cookie',env['ep.set_cookie']))
         respond(f'{status} {STATUS[status]}',headers)

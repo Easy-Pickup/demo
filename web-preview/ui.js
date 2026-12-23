@@ -1443,11 +1443,16 @@ if (document.body.dataset.role === 'passenger') {
       const orders=response.orders||[],good=orders.filter(o=>typeof o.text==='string'&&o.text),bad=orders.filter(o=>o.error);
       const rest=links.reduce((v,link)=>v.split(link).join(''),raw).trim().replace(/^[\[\]()\s]+$/,'');
       if(!good.length){dispatchStatus('無法讀取連結，請重新貼上或改貼派單文字。');return;}
-      // Keep only the visible order fields; signed source URLs never enter a draft.
+      // Pair each successful import with its own parsed draft, not concatenated text.
       if(hasUfirstLink(rest)){dispatchStatus('請移除無效 U.first 連結後重試');return;}
       const combined=[rest,...good.map(o=>o.text)].filter(Boolean).join('\n\n');
       $('dispatch-text').value=combined;
-      dispatchCandidates=parseDispatch(combined,today).rows;
+      dispatchCandidates=rest?parseDispatch(rest,today).rows:[];
+      for(const item of good){
+        const rows=parseDispatch(item.text,today).rows;
+        if(rows.length===1&&links[item.index-1])rows[0].ufirstSource=links[item.index-1];
+        dispatchCandidates.push(...rows);
+      }
       renderDispatchCandidates();
       if(bad.length)dispatchStatus('已讀取 '+good.length+' 筆；第 '+bad.map(o=>o.index).join('、')+' 個連結無法讀取，請重新貼上。');
     }catch(e){dispatchStatus(e.message||'無法讀取派單連結');}
@@ -2071,6 +2076,9 @@ if (document.body.dataset.role === 'passenger') {
     $('arrival-progress').hidden=true;drawRiderUpdates(riderUpdates(r.id));
     $('meeting-driver').hidden=true;
     const local=isLocal(r);
+    const original=$('ufirst-original');
+    original.hidden=local||r.ufirst_original!==true;
+    if(original.hidden)original.removeAttribute('href');else original.href='/api/driver/rides/'+r.id+'/ufirst-original';
     $('edit-flight-day').hidden=!departure||!r.flight||local||r.link_expired;
     $('flight-day-value').value=r.flight_day||r.day;
     $('enable-link').hidden=!local||r.link_expired;
@@ -2259,7 +2267,7 @@ if (document.body.dataset.role === 'passenger') {
     profileEpoch++;profileRevision=null;profilePersistent=null;syncedProfile=null;
     driverChat.configure();driverChat.setPhone('');
     stopWatch();clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();
-    current=null;token='';resetDispatchNote();
+    current=null;token='';resetDispatchNote();$('ufirst-original').hidden=true;$('ufirst-original').removeAttribute('href');
     $('console').hidden=true;$('login').hidden=false;resetPersonalArt();
     shareHint='';driverStatus.clear();paintDriverSharing();
     shown('login-feedback',message);
@@ -2424,7 +2432,7 @@ if (document.body.dataset.role === 'passenger') {
       }
       const photo=photoForPlate(v.plate), line=savedFollowupLine();
       bookingBusy=true;$('book').querySelector('button').disabled=true;
-      const r=await api('/api/driver/rides',null,{line,day,flight,details,kind,dispatch_time:time,flight_day:departure?(flight?$('flight-day').value:''):business?'':day,...v,...(photo?{photo_jpeg:photo}:{}),...(note.trim()?{dispatch_original:note}:{})});
+      const r=await api('/api/driver/rides',null,{line,day,flight,details,kind,dispatch_time:time,flight_day:departure?(flight?$('flight-day').value:''):business?'':day,...v,...(photo?{photo_jpeg:photo}:{}),...(note.trim()?{dispatch_original:note}:{}),...(draftRow?.ufirstSource?{ufirst_source:draftRow.ufirstSource}:{})});
       $('pickup-draft').value='';$('dropoff-draft').value='';
       if(time){
         dispatchTimes.set(r.id,time);
