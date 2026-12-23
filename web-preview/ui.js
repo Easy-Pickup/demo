@@ -1954,8 +1954,9 @@ if (document.body.dataset.role === 'passenger') {
         (r.kind==='departure'&&r.flight&&r.flight_scheduled?{label:'派單表訂起飛',after:r.flight_scheduled}:null);
       route.className='trip-list-first';
       const clock=document.createElement('strong');clock.className='trip-list-time';clock.textContent=timeline.shownTime;route.append(clock,'　');
-      route.append([rideKindLabel(r.kind),r.flight,maskedTripName(r.rider_name)].filter(Boolean).join('　'));
+      route.append([rideKindLabel(r.kind),maskedTripName(r.rider_name)].filter(Boolean).join('　'));
       if(r.payment_note){const cash=document.createElement('strong');cash.className='trip-payment-note';cash.textContent=r.payment_note;route.append('　',cash);}
+      if(r.flight)route.append('　',r.flight);
       let from=r.route_from||'',to=r.route_to||'';
       const terminal=terminalLabel(r.terminal);
       if(terminal&&(!r.airport||r.airport==='TPE')){

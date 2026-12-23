@@ -21,7 +21,7 @@ let output='';server.stdout.on('data',d=>output+=d);server.stderr.on('data',d=>p
  await page.locator('#refresh').click();await page.waitForFunction(()=>document.querySelectorAll('#trip-tabs button').length===3);
  const labels=await page.locator('#trip-tabs button .trip-list-terminal').allTextContents();
  assert.deepEqual(labels,['新竹縣 → 桃機 T2','松山 → 新竹市','桃園市 → 新竹縣']);
- const names=await page.locator('#trip-tabs .trip-list-first').allTextContents();assert(names[0].includes('王*明')&&!names[0].includes('王小明'));assert(names[1].includes('李*美')&&!names[1].includes('李小美'));assert(names[2].includes('陳*仁'));
+ const names=await page.locator('#trip-tabs .trip-list-first').allTextContents();assert(names[0].includes('王*明')&&!names[0].includes('王小明')&&names[0].trim().endsWith('BR765'));assert(names[1].includes('李*美')&&!names[1].includes('李小美')&&names[1].trim().endsWith('B7501'));assert(names[2].includes('陳*仁'));
  await page.locator('#trip-tabs button').first().click();await page.locator('#manage').waitFor({state:'visible'});assert((await page.locator('#trip').innerText()).includes('王*明'));await page.locator('#overview-tab').click();
  assert(!(await page.locator('#trip-tabs').innerText()).includes('測試路'));
  await page.evaluate(async id=>{const r=await fetch('/api/driver/rides/'+id+'/details',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({details:{dropoff:'苗栗縣頭份市測試路99號',rider_name:'林怡君'}})});if(!r.ok)throw Error('edit '+r.status);},rides[1].id);

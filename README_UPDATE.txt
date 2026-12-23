@@ -1,2 +1,2 @@
-Easy Pickup 0.13.99
-Recognizes name + title, name followed by mobile phone label and phone; masked headings and list. No existing data changed. 11 focused tests and mobile-width browser test passed. Not deployed.
+Easy Pickup 0.14.0
+First row shows time, kind, masked name, payment note if any, flight number last. Existing route/status and data unchanged. Mobile-width browser test passed. Not deployed.
