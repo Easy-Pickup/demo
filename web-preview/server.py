@@ -806,8 +806,13 @@ DISPATCH_BODY_LIMIT = 80 * 1024
 CHARACTER_MAX_BYTES = 150 * 1024
 CHARACTER_BODY_LIMIT = 208 * 1024
 
+from ufirst_import import read_orders
+
 def dispatch_original(value):
     if not isinstance(value,str) or len(value)>6000 or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]',value):
+        return None
+    # The U.first signed access URL is not an original dispatch record.
+    if re.search(r'(?:https?://)?driver\.canlead\.com\.tw/orderdetail\.aspx\?',value,re.I):
         return None
     return value if value.strip() else ''
 
@@ -1287,11 +1292,20 @@ class Pickup:
             return 401, {'error':'請登入司機頁'},None
         if method == 'POST':
             limit=(PHOTO_BODY_LIMIT+DISPATCH_BODY_LIMIT if path=='/api/driver/rides' else
-                   DISPATCH_BODY_LIMIT if raw_route else CHARACTER_BODY_LIMIT if character_route else
+                   DISPATCH_BODY_LIMIT if raw_route or path=='/api/driver/import-ufirst' else CHARACTER_BODY_LIMIT if character_route else
                    PHOTO_BODY_LIMIT if photo_route or profile_route else 4096)
             status, data = self.body(env,limit)
             if status != 200:
                 return status, {'error':'資料格式不符'}, None
+        if path=='/api/driver/import-ufirst':
+            if method!='POST':return 404,notfound,None
+            if not signed_in:return 401, {'error':'請登入司機頁'},None
+            if set(data)!={'urls'}:return 400, {'error':'請貼上 U.first 派單明細連結'},None
+            try:orders=read_orders(data['urls'])
+            except ValueError:return 400, {'error':'一次最多 5 個有效 U.first 明細連結，請檢查格式。'},None
+            with self.lock:
+                if self.driver_sessions.get(ticket,now)<=self.now():return 401, {'error':'登入已過期'},None
+            return 200, {'orders':orders},None
         if raw_route:
             ident=raw_route.group(1)
             with self.lock:

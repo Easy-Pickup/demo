@@ -23,24 +23,28 @@ const legacy='12/24（10:30）送機\n桃園機場第二航廈\n\n測試科技\n
   await page.locator('#secret').fill('isolated-test-secret-20261223');await page.locator('#sign-in').click();
   await page.locator('#console').waitFor({state:'visible',timeout:10000});
   await page.locator('#new-ride > summary').click();
-  await page.locator('#dispatch-text').fill(a+'\n\n'+b);await page.locator('#parse-dispatch').click();
+  const url=k=>'https://driver.canlead.com.tw/orderdetail.aspx?tk='+('a'.repeat(12))+'.'+k.repeat(12)+'.'+('b'.repeat(12));
+  await page.locator('#dispatch-text').fill(url('a')+'\n'+url('c'));await page.locator('#parse-dispatch').click();
+  await page.waitForFunction(()=>document.querySelectorAll('#dispatch-options button').length===2);
+  assert(!(await page.locator('#dispatch-text').inputValue()).includes('tk='));
   assert.equal(await page.locator('#dispatch-options button').count(),2);
   await page.locator('#dispatch-options button').first().click();
   assert.equal(await page.locator('#ride-time').inputValue(),'05:00');assert.equal(await page.locator('#flight').inputValue(),'CI791');
-  assert.equal(await page.locator('#flight-day').inputValue(),'2026-12-24');assert.equal(await page.locator('#flight-scheduled-draft').inputValue(),'08:15');assert.equal(await page.locator('#name-draft').inputValue(),'甲*維');
+  assert.equal(await page.locator('#flight-day').inputValue(),'2026-12-24');assert.equal(await page.locator('#flight-scheduled-draft').inputValue(),'08:15');assert.equal(await page.locator('#name-draft').inputValue(),'測*甲');
   await page.locator('#book button').click();
   await page.waitForFunction(()=>document.querySelector('#flight').value==='CZ3096');
-  assert.equal(await page.locator('#ride-time').inputValue(),'16:00');assert.equal(await page.locator('#name-draft').inputValue(),'乙*安');assert((await page.locator('#dispatch-text').inputValue()).includes('CZ3096'));
+  assert.equal(await page.locator('#ride-time').inputValue(),'16:00');assert.equal(await page.locator('#name-draft').inputValue(),'測*乙');assert((await page.locator('#dispatch-text').inputValue()).includes('CZ3096'));
   assert(!(await page.locator('#dispatch-text').inputValue()).includes('CI791'));
   await page.locator('#book button').click();await page.locator('#manage').waitFor({state:'visible'});
   await page.locator('#overview-tab').click();await page.locator('#trip-tabs button').first().waitFor();
   await page.waitForFunction(()=>document.querySelectorAll('#trip-tabs button').length===2);
   await page.reload();await page.locator('#console').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelectorAll('#trip-tabs button').length===2);
+  assert.equal(await page.locator('#trip-tabs .trip-date-heading').count(),1);assert.deepEqual(await page.locator('#trip-tabs .trip-list-time').allTextContents(),['05:00','16:00']);
   const api=async(path)=>await page.evaluate(async path=>await (await fetch(path)).json(),path);
   let rides=(await api('/api/driver/rides?summary=1')).rides;
-  for(const [flight,time,name] of [['CI791','05:00','甲*維'],['CZ3096','16:00','乙*安']]){
+  for(const [flight,time,name] of [['CI791','05:00','測*甲'],['CZ3096','16:00','測*乙']]){
     const r=rides.find(x=>x.flight===flight);assert(r);assert.equal(r.dispatch_time,time);assert.equal(r.rider_name,name);assert.equal(r.flight_scheduled,flight==='CI791'?'08:15':'19:10');
-    const note=await api('/api/driver/rides/'+r.id+'/dispatch-original');assert(note.original.includes(flight));assert(!note.original.includes(flight==='CI791'?'CZ3096':'CI791'));
+    const note=await api('/api/driver/rides/'+r.id+'/dispatch-original');assert(note.original.includes(flight));assert(!note.original.includes(flight==='CI791'?'CZ3096':'CI791'));assert(!note.original.includes('tk='));
   }
   if(await page.locator('#overview-tab').isVisible())await page.locator('#overview-tab').click();
   if(!(await page.locator('#dispatch-text').isVisible()))await page.locator('#new-ride > summary').click();
@@ -75,12 +79,13 @@ const legacy='12/24（10:30）送機\n桃園機場第二航廈\n\n測試科技\n
   const live=await page.evaluate(async()=>await (await fetch('/api/driver/rides',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({day:'2026-12-23',flight:'',kind:'departure',dispatch_time:'17:55',plate:'TEST-123',phone:'0900123456',details:{pickup:'測試地點',dropoff:'桃園機場第一航廈',recipient:'0900000001',rider_name:'測試'}})})).json());
   assert(live.id);
   await page.locator('#overview-tab').click();await page.locator('#trip-tabs button').filter({hasText:'測試'}).click();
+  await page.evaluate(async()=>{const profile=await (await fetch('/api/driver/profile')).json();const r=await fetch('/api/driver/profile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:profile.revision,plate:'TEST-123',phone:'0900123456',line:'https://line.me/ti/p/fixture-test',photo:null})});if(!r.ok)throw Error('fixture profile save');});
   const passengerContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await passengerContext.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
   const passenger=await passengerContext.newPage();
   passenger.on('pageerror',e=>errors.push(String(e)));
   await passenger.goto(origin+'/p#'+live.passenger);await passenger.locator('#claim').waitFor({state:'visible'});await passenger.locator('#claim').click();
-  await passenger.locator('#text-driver').waitFor({state:'visible'});
+  await passenger.locator('#text-driver').waitFor({state:'visible'});await passenger.locator('#active-line').waitFor({state:'visible'});assert.equal(await passenger.locator('#active-line').getAttribute('href'),'https://line.me/ti/p/fixture-test');await passenger.waitForFunction(()=>document.querySelector('#active-line img').complete);assert.equal(await passenger.locator('#active-line img').evaluate(img=>img.naturalWidth>0),true);
   await passenger.locator('#text-driver').click();assert(await passenger.locator('#ride-chat').isVisible());assert.equal(await passenger.locator('#trip-payment-note').count(),0);
   assert.equal(await passenger.locator('#ride-chat').evaluate(el=>el.previousElementSibling.id),'driver-card-row');
   await page.locator('#text-rider').waitFor({state:'visible'});await page.locator('#text-rider').click();assert(await page.locator('#ride-chat').isVisible());

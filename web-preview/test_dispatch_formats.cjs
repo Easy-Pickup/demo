@@ -27,3 +27,10 @@ assert.equal(tsa.flight,'B7501');assert.equal(tsa.time,'13:10');assert.equal(tsa
 assert.equal(c.flightLine('T1','',false,'TSA'),'松山機場');
 const tsa2=c.parseDispatch(service('B7501','13:10','13:10','1','測試路1號','甲*維',true).replace('桃園機場 第1航廈','台北松山機場'),today).rows[0];assert.equal(tsa2.type,'接機');
 console.log('PASS: Songshan legacy and structured trips, no false Taoyuan label');
+
+const timeline=[{kind:'arrival',day:date,flight_time:{type:'estimated',at:'2026-12-24T06:20:00+08:00'}},{kind:'departure',day:date,flight_time:{type:'scheduled',at:'2026-12-24T19:10:00+08:00'}},{kind:'arrival',day:date},{kind:'arrival',day:date,flight_time:{type:'estimated',at:'2026-12-24T16:30:00+08:00'}}].map((r,i)=>c.tripTimeline(r,['09:00','10:30','13:10','08:00'][i])).sort((a,b)=>a.sort.localeCompare(b.sort));
+assert.deepEqual(Array.from(timeline,t=>t.time),['06:20','10:30','13:10','16:30']);
+assert.equal(c.tripTimeline({kind:'arrival',day:date,flight_time:{type:'estimated',at:'2026-12-25T00:05:00+08:00'}},'23:30').day,'2026-12-25');
+assert.equal(c.tripTimeline({kind:'departure',day:date},'').shownTime,'時間待確認');
+assert.equal(c.tripDateHeading(date),'12/24（四）');
+console.log('PASS: timeline ETA, actual pickup, fallback, date rollover');

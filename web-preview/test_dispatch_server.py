@@ -4,6 +4,16 @@ from wsgiref.simple_server import make_server
 from server import Pickup, Quiet,TW,LocalServer
 from ride_store import RideStore
 def main():
+    import ufirst_import
+    from test_ufirst_import import html_fixture
+    original_fetch=ufirst_import.fetch_order
+    def fake_import(url):
+        normalized=ufirst_import.normalize_url(url)
+        token=normalized.split('tk=')[1]
+        if '.'+('a'*12)+'.' in token:return ufirst_import.parse_detail(html_fixture())
+        if '.'+('c'*12)+'.' in token:return ufirst_import.parse_detail(html_fixture('CZ3096','16:00','2','測*乙','測試路2號','19:10'))
+        raise ValueError('fake expired')
+    ufirst_import.fetch_order=fake_import
     path=Path(sys.argv[1])
     clock=lambda:dt.datetime(2026,12,23,17,50,tzinfo=TW)
     def lookup(f,d):

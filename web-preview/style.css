@@ -398,3 +398,10 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 .trip-payment-note{color:#b91c1c;font-weight:800;white-space:nowrap}
 .trip-heading{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
 .trip-heading h2{margin:0;min-width:0}
+
+.trip-date-heading{font-weight:800;font-size:1.05rem;color:#164e45;padding:8px 0 2px;line-height:1.4}
+.trip-list-first{min-width:0;line-height:1.5}
+.trip-list-time{font-size:1.16rem;font-weight:850;font-variant-numeric:tabular-nums;white-space:nowrap}
+.trip-time-source{font-size:.83rem;color:#405b57;font-weight:600;white-space:nowrap}
+
+.line-brand-alt{display:inline-flex;align-items:center;justify-content:center;background:#06c755;color:#fff;border-radius:12px;width:44px;height:44px;font-size:12px;font-weight:850}
