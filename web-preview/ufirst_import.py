@@ -34,18 +34,40 @@ def clean(value,limit=140):
     if len(value)>limit or re.search(r'[\x00-\x1f\x7f]|https?://|(?:^|\b)tk=',value):raise ValueError('unsupported value')
     return value
 
+def mobile_number(value):
+    # Only a complete Taiwan mobile number, never a masked number or extension.
+    value=unicodedata.normalize('NFKC',value).strip()
+    if not re.fullmatch(r'[+\d() .-]+',value):return ''
+    number=re.sub(r'[() .-]','',value)
+    if re.fullmatch(r'\+8860?9[0-9]{8}',number):
+        number='0'+number[-9:]
+    return number if re.fullmatch(r'09[0-9]{8}',number) else ''
+
+
 class DetailParser(HTMLParser):
     VOID={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.capture=None;self.stack=[];self.values={};self.pending='';self.skip=0
+        self.capture=None;self.stack=[];self.values={};self.pending='';self.skip=0;self.contact_links=set();self.name_contact_depth=0
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
         if tag in ('script','style'):
             self.skip+=1
         if self.skip:return
         if self.capture is not None:
-            if tag=='br':self.capture[1].append(' ')
+            # U.first places the call link inside the passenger name content;
+            # some variants use an explicit contact telephone field instead.
+            # Never scan unrelated links (e.g. dispatch/office contact dialogs).
+            scoped=self.capture[0]=='text-content' and self.pending in ('乘客姓名','聯絡電話')
+            href=attrs.get('href') or ''
+            is_tel=tag=='a' and href.lower().startswith('tel:')
+            if scoped and is_tel:
+                number=mobile_number(href[4:])
+                if number:self.contact_links.add(number)
+            if scoped and self.pending=='乘客姓名' and not self.name_contact_depth and (
+                is_tel or 'tel-link' in (attrs.get('class') or '').split()):
+                if tag not in self.VOID:self.name_contact_depth=len(self.stack)+1
+            if tag=='br' and not self.name_contact_depth:self.capture[1].append(' ')
             if tag not in self.VOID:self.stack.append(tag)
             return
         classes=set(attrs.get('class','').split())
@@ -61,6 +83,7 @@ class DetailParser(HTMLParser):
             self.skip-=1;return
         if self.skip or self.capture is None or tag not in self.stack:return
         i=len(self.stack)-1-self.stack[::-1].index(tag);self.stack=self.stack[:i]
+        if self.name_contact_depth>len(self.stack):self.name_contact_depth=0
         if self.stack:return
         kind,chunks=self.capture;self.capture=None
         text=''.join(chunks).strip()
@@ -75,16 +98,23 @@ class DetailParser(HTMLParser):
             m=re.match(r'\s*(起點|終點)\s*[:：]\s*(.*)',text,re.S)
             if m and m.group(1) not in self.values:self.values[m.group(1)]=clean(m.group(2),120)
     def handle_data(self,data):
-        if self.capture is not None and not self.skip:self.capture[1].append(data)
+        if self.capture is not None and not self.skip and not self.name_contact_depth:self.capture[1].append(data)
 
 def parse_detail(source):
     if not isinstance(source,str) or len(source)>MAX_BYTES:raise ValueError('unsupported document')
     parser=DetailParser();parser.feed(source);fields=parser.values
     if fields.get('服務項目')!='機場接送' or not fields.get('起點') or not fields.get('終點') or not (fields.get('預定時間') or fields.get('表訂時間')):
         raise ValueError('no order')
-    # Allow only these structured fields. Omit masked/non-phone text rather than guessing.
-    if fields.get('聯絡電話') and not re.fullmatch(r'(?:\\+886\s*[- ]?0?9|09)[\d ()-]{8,15}',fields['聯絡電話']):
+    # Prefer the scoped call link over masked visible text. Conflicting links
+    # are intentionally left blank for the driver to verify manually.
+    if len(parser.contact_links)==1:
+        fields['聯絡電話']=next(iter(parser.contact_links))
+    elif len(parser.contact_links)>1:
         fields.pop('聯絡電話',None)
+    else:
+        phone=mobile_number(fields.get('聯絡電話',''))
+        if phone:fields['聯絡電話']=phone
+        else:fields.pop('聯絡電話',None)
     # No source URL or token is retained.
     return '\n'.join(label+'\n'+fields.get(label,'') for label in FIELDS if label in fields)
 

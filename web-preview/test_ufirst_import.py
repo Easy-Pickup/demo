@@ -17,6 +17,24 @@ class Ufirst(unittest.TestCase):
         t=parse_detail(html_fixture());self.assertIn('起點\n測試路1號',t);self.assertIn('航班編號\nCI791',t);self.assertIn('預定時間\n2026/12/24(四) 05:00',t);self.assertIn('乘客姓名\n測*甲',t)
         self.assertNotIn('evil.example',t);self.assertNotIn('never-read',t);self.assertNotIn('聯絡電話',t);self.assertNotIn('tk=',t)
         with self.assertRaises(ValueError):parse_detail('<html>login</html>')
+    def test_passenger_tel_inside_name_and_unrelated_dialog(self):
+        source=html_fixture().replace('測*甲</div></div>',
+            '測*甲<div class="tel-link text-blue"><a href="tel:0900000001" class="ms-1">09**-***-***</a></div></div></div>')
+        source=source.replace('</main>','<div class="confirm-out modal fade"><a href="tel:0900000099">office</a></div></main>')
+        text=parse_detail(source)
+        self.assertIn('乘客姓名\n測*甲\n聯絡電話\n0900000001',text)
+        self.assertNotIn('0900000099',text);self.assertNotIn('09**',text)
+    def test_explicit_phone_row_and_normalization(self):
+        source=html_fixture().replace('09**-***-***','<a href="tel:+886 900 000 002">09**</a>')
+        self.assertIn('聯絡電話\n0900000002',parse_detail(source))
+        self.assertIn('聯絡電話\n0900000003',parse_detail(html_fixture().replace('09**-***-***','0900-000-003')))
+    def test_invalid_unrelated_and_conflicting_phone_links(self):
+        bad=html_fixture().replace('09**-***-***','<a href="tel:0900000001;ext=99">09**</a>')
+        self.assertNotIn('聯絡電話',parse_detail(bad))
+        unrelated=html_fixture().replace('</main>','<a href="tel:0900000099">office</a></main>')
+        self.assertNotIn('聯絡電話',parse_detail(unrelated))
+        conflict=html_fixture().replace('09**-***-***','<a href="tel:0900000001">masked</a><a href="tel:0900000002">masked</a>')
+        self.assertNotIn('聯絡電話',parse_detail(conflict))
     def test_strict_allowlist(self):
         valid=link();self.assertEqual(normalize_url(valid),valid)
         for bad in (valid.replace('https:','http:'),valid.replace('driver.canlead.com.tw','127.0.0.1'),valid.replace('driver.canlead.com.tw','driver.canlead.com.tw.evil.example'),valid.replace('driver.canlead.com.tw','a@driver.canlead.com.tw'),valid.replace('orderdetail.aspx','orderlist.aspx'),valid+'&next=https://evil.example',valid+'#x',valid.replace('tk=','tk=bad')):

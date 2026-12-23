@@ -10,8 +10,8 @@ def main():
     def fake_import(url):
         normalized=ufirst_import.normalize_url(url)
         token=normalized.split('tk=')[1]
-        if '.'+('a'*12)+'.' in token:return ufirst_import.parse_detail(html_fixture())
-        if '.'+('c'*12)+'.' in token:return ufirst_import.parse_detail(html_fixture('CZ3096','16:00','2','測*乙','測試路2號','19:10'))
+        if '.'+('a'*12)+'.' in token:return ufirst_import.parse_detail(html_fixture().replace("測*甲</div></div>", '測*甲<div class="tel-link"><a href="tel:0900000001">09**</a></div></div></div>'))
+        if '.'+('c'*12)+'.' in token:return ufirst_import.parse_detail(html_fixture('CZ3096','16:00','2','測*乙','測試路2號','19:10').replace('09**-***-***', '<a href="tel:0900000002">09**</a>'))
         raise ValueError('fake expired')
     ufirst_import.fetch_order=fake_import
     path=Path(sys.argv[1])

@@ -1,0 +1,11 @@
+{
+  "version": "0.13.92",
+  "base": "5ff54fb",
+  "files": {
+    "web-preview/ufirst_import.py": "293bec15ff28fe77aca84ab98d2fea54b41e660aedb355ef9476a571268a2dd7",
+    "web-preview/test_ufirst_import.py": "13639e28fa3cec2772652867b5ff1f5368dc8107476c4f4748f7970afbbd1803",
+    "web-preview/test_dispatch_server.py": "52a8b625b99a9c5fd744a901df48ca2df92ca948c86171cef0b2fbf212532ac0",
+    "web-preview/test_dispatch_e2e.cjs": "b55bbeb2f52ebde5bfc264f3f1506a0d4941993c9900f1f5f649103f8977f81b"
+  },
+  "tests": "8 importer tests passed; real U.first structure and valid phone verified; mobile-width browser two-order import passed; 97/98 full suite passed after retry, one known Windows SQLite temp cleanup error."
+}

@@ -30,10 +30,10 @@ const legacy='12/24（10:30）送機\n桃園機場第二航廈\n\n測試科技\n
   assert.equal(await page.locator('#dispatch-options button').count(),2);
   await page.locator('#dispatch-options button').first().click();
   assert.equal(await page.locator('#ride-time').inputValue(),'05:00');assert.equal(await page.locator('#flight').inputValue(),'CI791');
-  assert.equal(await page.locator('#flight-day').inputValue(),'2026-12-24');assert.equal(await page.locator('#flight-scheduled-draft').inputValue(),'08:15');assert.equal(await page.locator('#name-draft').inputValue(),'測*甲');
+  assert.equal(await page.locator('#flight-day').inputValue(),'2026-12-24');assert.equal(await page.locator('#flight-scheduled-draft').inputValue(),'08:15');assert.equal(await page.locator('#name-draft').inputValue(),'測*甲');assert.equal(await page.locator('#recipient-draft').inputValue(),'0900000001');
   await page.locator('#book button').click();
   await page.waitForFunction(()=>document.querySelector('#flight').value==='CZ3096');
-  assert.equal(await page.locator('#ride-time').inputValue(),'16:00');assert.equal(await page.locator('#name-draft').inputValue(),'測*乙');assert((await page.locator('#dispatch-text').inputValue()).includes('CZ3096'));
+  assert.equal(await page.locator('#ride-time').inputValue(),'16:00');assert.equal(await page.locator('#name-draft').inputValue(),'測*乙');assert.equal(await page.locator('#recipient-draft').inputValue(),'0900000002');assert((await page.locator('#dispatch-text').inputValue()).includes('CZ3096'));
   assert(!(await page.locator('#dispatch-text').inputValue()).includes('CI791'));
   await page.locator('#book button').click();await page.locator('#manage').waitFor({state:'visible'});
   await page.locator('#overview-tab').click();await page.locator('#trip-tabs button').first().waitFor();
@@ -44,7 +44,7 @@ const legacy='12/24（10:30）送機\n桃園機場第二航廈\n\n測試科技\n
   let rides=(await api('/api/driver/rides?summary=1')).rides;
   for(const [flight,time,name] of [['CI791','05:00','測*甲'],['CZ3096','16:00','測*乙']]){
     const r=rides.find(x=>x.flight===flight);assert(r);assert.equal(r.dispatch_time,time);assert.equal(r.rider_name,name);assert.equal(r.flight_scheduled,flight==='CI791'?'08:15':'19:10');
-    const note=await api('/api/driver/rides/'+r.id+'/dispatch-original');assert(note.original.includes(flight));assert(!note.original.includes(flight==='CI791'?'CZ3096':'CI791'));assert(!note.original.includes('tk='));
+    const note=await api('/api/driver/rides/'+r.id+'/dispatch-original');assert(note.original.includes(flight));assert(!note.original.includes(flight==='CI791'?'CZ3096':'CI791'));assert(!note.original.includes('tk='));assert(note.original.includes(flight==='CI791'?'0900000001':'0900000002'));assert(!note.original.includes(flight==='CI791'?'0900000002':'0900000001'));
   }
   if(await page.locator('#overview-tab').isVisible())await page.locator('#overview-tab').click();
   if(!(await page.locator('#dispatch-text').isVisible()))await page.locator('#new-ride > summary').click();
