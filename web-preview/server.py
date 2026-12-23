@@ -78,7 +78,7 @@ def flight_match_key(value):
     return (m[1],int(m[2]),m[3]) if m else None
 
 
-def choose_flight(rows, flight, day, kind="arrival"):
+def choose_flight(rows, flight, day, kind="arrival", airport='TPE'):
     local, other, moment = (("DepartureAirportID","ArrivalAirportID","Departure") if kind=="departure" else ("ArrivalAirportID","DepartureAirportID","Arrival"))
     wanted=flight_match_key(flight)
     if wanted is None:
@@ -87,7 +87,7 @@ def choose_flight(rows, flight, day, kind="arrival"):
     for row in rows:
         if not isinstance(row, dict):
             continue
-        if str(row.get(local, '')).upper() != 'TPE' or row.get('IsCargo') is True:
+        if str(row.get(local, '')).upper() != airport or row.get('IsCargo') is True:
             continue
         number = str(row.get('FlightNumber') or '').strip().upper()
         carrier = str(row.get('AirlineID') or '').strip().upper()
@@ -113,12 +113,12 @@ def choose_flight(rows, flight, day, kind="arrival"):
         'state':'available', 'source':row.get('_source',CSV_ATTRIBUTION),
         'scheduled':scheduled, 'estimated':estimated, 'actual':actual,
         'terminal':str(row.get('Terminal') or '')[:20],
-        'airport':'TPE', 'other_end':str(row.get('_other_end') or row.get(other) or '')[:60],
+        'airport':airport, 'other_end':str(row.get('_other_end') or row.get(other) or '')[:60],
         'departure':str(row.get('DepartureAirportID') or '')[:60],
         'remark':str(row.get(moment+'Remark') or '')[:100],
         'source_updated':stamp(row.get('UpdateTime'))
     }
-    if kind=='arrival':result.update(arrival_capacity(row,rows,result))
+    if kind=='arrival' and airport=='TPE':result.update(arrival_capacity(row,rows,result))
     return result
 
 def flight_list_status(flight, now, kind="arrival"):
@@ -326,8 +326,10 @@ class TDXFeed:
             raise ValueError('TDX response too large')
         return json.loads(raw)
 
-    def __call__(self, flight=None):
+    def __call__(self, flight=None, *, airport='TPE'):
         self.last_bytes=0
+        if airport not in AIRPORT_NAMES:raise ValueError('Unsupported airport')
+        if airport!='TPE' and flight is None:raise ValueError('Filtered flight required')
         if time.monotonic()>=self.until:
             body=urllib.parse.urlencode(dict(grant_type='client_credentials',client_id=self.client_id,client_secret=self.secret)).encode()
             r=self._read_json(urllib.request.Request(TDX_TOKEN,data=body,headers={'Content-Type':'application/x-www-form-urlencoded'}),30000)
@@ -336,7 +338,7 @@ class TDXFeed:
                 raise ValueError('TDX token unavailable')
             self.token=token
             self.until=time.monotonic()+max(0, min(3600,int(r.get('expires_in',300)))-30)
-        endpoint=TDX_DEPARTURE_FIDS if self.kind=='departure' else TDX_FIDS
+        endpoint=(TDX_DEPARTURE_FIDS if self.kind=='departure' else TDX_FIDS).replace('/TPE?', '/'+airport+'?')
         if flight is not None:
             carrier, number, suffix = flight_match_key(flight)
             forms = {str(number).zfill(w)+suffix for w in range(len(str(number)),5)}
@@ -355,7 +357,7 @@ class TDXFeed:
         out=[]
         local, moment=('DepartureAirportID','Departure') if self.kind=='departure' else ('ArrivalAirportID','Arrival')
         for row in rows:
-            if isinstance(row,dict) and row.get(local)=='TPE' and stamp(row.get('Schedule'+moment+'Time')):
+            if isinstance(row,dict) and str(row.get(local,'')).upper()==airport and stamp(row.get('Schedule'+moment+'Time')):
                 out.append(dict(row,_source=TDX_ATTRIBUTION))
         if not out and flight is None:
             raise ValueError('TDX has no valid flight rows')
@@ -427,7 +429,7 @@ class AirportFeed:
             result['fetched_at']=fetched.isoformat()
             moment=result.get('estimated')
             if self.kind=='arrival' and moment and '已到' in result.get('remark','') and dt.datetime.fromisoformat(moment)>fetched+dt.timedelta(minutes=5):
-                result['remark']='來源回報已到，但與該筆時間不一致，請以桃機看板核對'
+                result['remark']='來源回報已到，但與該筆時間不一致，請以機場看板核對'
             if has_tpe_terminal(result.get('terminal')):
                 if tentative:
                     # When primary knows the flight but lacks a terminal, require
@@ -490,14 +492,15 @@ class TripFlightFeed:
             self.csv_snapshot=None;self.csv_due=time.monotonic()+30
             raise
 
-    def _load(self,kind,flight,day):
-        # Try the free official source first; never fetch an unfiltered TDX board.
+    def _load(self,kind,flight,day,airport='TPE'):
+        # Taoyuan free CSV cannot be used for other airports.
         tentative={'state':'unavailable'}
-        try:
-            tentative=choose_flight(self._public_rows(kind),flight,day,kind)
-            if tentative.get('state')=='ambiguous' or (tentative.get('state')=='available' and has_tpe_terminal(tentative.get('terminal'))):
-                return tentative
-        except AirportFeed.errors:pass
+        if airport=='TPE':
+            try:
+                tentative=choose_flight(self._public_rows(kind),flight,day,kind)
+                if tentative.get('state')=='ambiguous' or (tentative.get('state')=='available' and has_tpe_terminal(tentative.get('terminal'))):
+                    return tentative
+            except AirportFeed.errors:pass
         feed=self.tdx.get(kind)
         if not feed:return tentative
         now=self.clock()
@@ -516,8 +519,8 @@ class TripFlightFeed:
             self._save('flight:meta',m)
         LOG.info('TDX flight lookup start direction=%s month_attempt=%d',kind,m['calls'])
         try:
-            rows=feed(flight)
-            result=choose_flight(rows,flight,day,kind)
+            rows=feed(flight) if airport=='TPE' else feed(flight,airport=airport)
+            result=choose_flight(rows,flight,day,kind,airport)
             LOG.info('TDX flight lookup result direction=%s state=%s bytes=%d',kind,result.get('state'),feed.last_bytes)
             if tentative.get('state')=='available':
                 if result.get('state')!='available' or result.get('scheduled')!=tentative.get('scheduled') or str(result.get('other_end','')).casefold()!=str(tentative.get('other_end','')).casefold():
@@ -540,10 +543,10 @@ class TripFlightFeed:
                 m['bytes']+=feed.last_bytes
                 self._save('flight:meta',m)
 
-    def _refresh(self,key,kind,flight,day):
+    def _refresh(self,key,kind,flight,day,airport='TPE'):
         result={'state':'unavailable'}
         try:
-            result=self.loader(kind,flight,day)
+            result=self.loader(kind,flight,day) if airport=='TPE' else self.loader(kind,flight,day,airport)
             if not isinstance(result,dict):result={'state':'unavailable'}
         except Exception:
             LOG.warning('Scheduled flight lookup failed',exc_info=True)
@@ -558,9 +561,9 @@ class TripFlightFeed:
                     else:
                         if result.get('state')=='available':
                             result=dict(result,fetched_at=now.isoformat())
-                            if kind=='arrival':result['capacity_checked']=True
+                            if kind=='arrival' and airport=='TPE':result['capacity_checked']=True
                             if kind=='arrival' and result.get('estimated') and '已到' in result.get('remark','') and dt.datetime.fromisoformat(result['estimated'])>now+dt.timedelta(minutes=5):
-                                result['remark']='來源回報已到，但與該筆時間不一致，請以桃機看板核對'
+                                result['remark']='來源回報已到，但與該筆時間不一致，請以機場看板核對'
                         elif old.get('result',{}).get('state')=='available':
                             result=old['result']  # Keep last confirmed data with the original timestamp.
                         self._save(key,dict(result=result,attempted_at=now.isoformat()))
@@ -587,13 +590,16 @@ class TripFlightFeed:
                     self._save(key,dict(old,result=result))
                 finally:self.pending=False;self.pending_key=None
 
-    def __call__(self,kind,flight,day,dispatch_time='',*,allow=True):
+    def __call__(self,kind,flight,day,dispatch_time='',*,allow=True,airport='TPE'):
         now=self.clock()
         match=flight_match_key(flight)
-        if not match or not day:return {'state':'unavailable'}
+        if not match or not day or airport not in AIRPORT_NAMES:return {'state':'unavailable'}
         try:date=dt.date.fromisoformat(day)
         except (ValueError,TypeError):return {'state':'unavailable'}
-        key='flight:'+kind+':'+day+':'+match[0]+str(match[1])+match[2]
+        # Non-TPE live boards are same-day only.
+        if airport!='TPE' and date!=now.date():return {'state':'not_available_today','airport':airport}
+        # Preserve historical TPE cache keys; isolate other airports.
+        key='flight:'+(airport+':' if airport!='TPE' else '')+kind+':'+day+':'+match[0]+str(match[1])+match[2]
         with self.lock:
             item=self.cache.get(key,{})
             result=item.get('result',{'state':'unavailable'})
@@ -604,20 +610,26 @@ class TripFlightFeed:
             if deferred and now<dt.datetime.fromisoformat(deferred):return result
             locked=False
             if attempted:
-                if kind=='departure' or flight_list_status(result,now,kind) in ('已抵達','已取消'):
+                if flight_list_status(result,now,kind) in ('已抵達','已取消','已出發'):
+                    locked=True
+                elif airport!='TPE' and result.get('state')!='available':
+                    eta=stamp(day+'T'+dispatch_time) if kind=='arrival' and dispatch_time else None
+                    delay=FLIGHT_INTERVAL if eta and now>=dt.datetime.fromisoformat(eta) else dt.timedelta(hours=1)
+                    locked=now<dt.datetime.fromisoformat(attempted)+delay
+                elif kind=='departure':
                     locked=True
                 else:
                     eta=stamp(result.get('estimated')) or stamp(result.get('scheduled'))
                     if not eta and dispatch_time:eta=stamp(day+'T'+dispatch_time)
                     locked=not eta or now<dt.datetime.fromisoformat(eta) or now<dt.datetime.fromisoformat(attempted)+FLIGHT_INTERVAL
-            enrich=(locked and kind=='arrival' and result.get('state')=='available' and
+            enrich=(airport=='TPE' and locked and kind=='arrival' and result.get('state')=='available' and
                     not result.get('capacity_checked') and flight_list_status(result,now,kind)!='已取消')
             if locked and not enrich:return result
             if self.pending:
                 return result if result.get('state')=='available' else {'state':'refreshing'}
             self.pending=True
             self.pending_key=key
-        target,args=(self._enrich_cached_capacity,(key,flight,day)) if enrich else (self._refresh,(key,kind,flight,day))
+        target,args=(self._enrich_cached_capacity,(key,flight,day)) if enrich else (self._refresh,(key,kind,flight,day,airport))
         if self.background:
             threading.Thread(target=target,args=args,daemon=True,name='flight-order-refresh').start()
             return result if result.get('state')=='available' else {'state':'refreshing'}
@@ -629,19 +641,24 @@ DRIVER_COOKIE = 'ep_driver'
 DRIVER_SESSION_SECONDS = 8 * 60 * 60
 
 # Only these structured dispatch fields are eligible for driver sync.
+# Public airport selection; all supported codes are fixed, never free-form URL segments.
+AIRPORT_NAMES={'TPE':'桃園機場','TSA':'松山機場','RMQ':'臺中機場','KHH':'高雄機場','TNN':'臺南機場','CYI':'嘉義機場','HUN':'花蓮機場','TTT':'臺東機場','MZG':'澎湖機場','KNH':'金門機場','LZN':'南竿機場','MFK':'北竿機場','WOT':'望安機場','CMJ':'七美機場','HCN':'恆春機場','GNI':'綠島機場','KYD':'蘭嶼機場'}
+AIRPORT_ALIASES={'TPE':r'桃園(?:國際)?機場|桃機','TSA':r'(?:台北|臺北)?松山(?:國際)?機場','RMQ':r'(?:台中|臺中|清泉崗)(?:國際)?機場','KHH':r'(?:高雄|小港)(?:國際)?機場','TNN':r'(?:台南|臺南)機場','CYI':r'嘉義機場','HUN':r'花蓮機場','TTT':r'(?:台東|臺東|豐年)機場','MZG':r'(?:澎湖|馬公)機場','KNH':r'(?:金門|尚義)機場','LZN':r'(?:馬祖)?南竿機場','MFK':r'(?:馬祖)?北竿機場','WOT':r'望安機場','CMJ':r'七美機場','HCN':r'恆春機場','GNI':r'綠島機場','KYD':r'蘭嶼機場'}
+def airport_code(text):
+    for code,alias in AIRPORT_ALIASES.items():
+        if re.search(alias+r'|(?:^|[^A-Z0-9])'+code+r'(?![A-Z0-9])',str(text or ''),re.I):return code
+    return ''
+
 def dispatch_airport(ride):
     kind=ride.get('kind')
     if kind not in ('arrival','departure'):return ''
     key='dropoff' if kind=='departure' else 'pickup'
-    def code(text):
-        if re.search(r'(?:台北|臺北)?松山(?:國際)?機場|(?:^|[^A-Z0-9])TSA(?![A-Z0-9])',text,re.I):return 'TSA'
-        if re.search(r'桃園(?:國際)?機場|桃機|(?:^|[^A-Z0-9])TPE(?![A-Z0-9])',text,re.I):return 'TPE'
-        return ''
-    explicit=code(ride.get('details',{}).get(key,''))
+    explicit=airport_code(ride.get('details',{}).get(key,''))
     if explicit:return explicit
+    if ride.get('airport') in AIRPORT_NAMES:return ride['airport']
     # Existing imported LINE ride may have the airport only in its date-led header.
     first=next((line.strip() for line in ride.get('dispatch_original','').splitlines() if line.strip()),'')
-    return code(first) if re.match(r'^(?:20\d{2}[年/.-])?\d{1,2}[月/.-]\d{1,2}',first) else ''
+    return airport_code(first) if re.match(r'^(?:20\d{2}[年/.-])?\d{1,2}[月/.-]\d{1,2}',first) else ''
 
 
 def dispatch_terminal(ride):
@@ -649,6 +666,26 @@ def dispatch_terminal(ride):
     text=ride.get('details',{}).get(key,'')
     m=re.search(r'(?:桃園(?:國際)?機場|桃機)\s*(?:第([一二12])航[廈厦]|T([12]))',text,re.I)
     return ('T1' if (m.group(1) or m.group(2)) in ('一','1') else 'T2') if m else ''
+
+
+def dispatch_payment_note(ride):
+    # Driver-only prominent cash collection note. Never infer from fare/phone/date.
+    original=ride.get('dispatch_original','')
+    for raw in str(original).splitlines():
+        line=raw.strip()
+        if not line:continue
+        if re.match(r'^(?:已收|免收|不收|不用收|無須收|簽單|已付|已付款|車資已收)',line):continue
+        m=re.match(r'^(?:現場|現金|代)?收(?:款|費)?\s*[:：]?\s*(?:NT\$|NTD|新臺幣|新台幣)?\s*([0-9０-９][0-9０-９,，]*)\s*元?(?=\s|[，,。；;、]|$|附收據)',line,re.I)
+        if m:
+            amount=m.group(1).replace(',','').replace('，','')
+            try:n=int(amount)
+            except ValueError:continue
+            if not 0<n<=999999:continue
+            receipt=not bool(re.search(r'(?:不|免|無須|無需)(?:附|開|給)收據',line)) and (bool(re.search(r'附收據|開收據|給收據',line)) or any(re.match(r'^\s*(?:附|開|給)收據\s*[。！!]?$',v) for v in str(original).splitlines()))
+            if ride.get('kind')=='business' and len(re.findall(r'^\s*上車\s*(?:地點|地址|位置)',str(original),re.M))>1:
+                return '核對收款（共用派單）'
+            return '收 '+str(n)+' 元'+('，附收據' if receipt else '')
+    return ''
 
 
 def dispatch_fields(data):
@@ -985,14 +1022,16 @@ class Pickup:
 
     def ride_flight(self, ride):
         kind=ride['kind']
-        if kind=='business' or not ride.get('flight') or dispatch_airport(ride)=='TSA':return {'state':'unavailable'}
+        if kind=='business' or not ride.get('flight'):return {'state':'unavailable'}
+        airport=dispatch_airport(ride) or 'TPE'
         day=ride['day'] if kind=='arrival' else ride.get('flight_day','')
         if not day:return {'state':'unavailable'}
+        if airport!='TPE' and day!=self.now().date().isoformat():return {'state':'not_available_today','airport':airport}
         override=self.flight_lookup if kind=='arrival' else self.departure_lookup
         if override:return override(ride['flight'],day)
         expires=ride.get('expires')
         allow=not ride.get('link_expired',False) and (not expires or self.now()<expires)
-        return self.trip_flights(kind,ride['flight'],day,ride.get('dispatch_time',''),allow=allow)
+        return self.trip_flights(kind,ride['flight'],day,ride.get('dispatch_time',''),allow=allow,airport=airport)
 
     def save_ride(self, ident, ride, **options):
         if self.store is not None:
@@ -1358,7 +1397,7 @@ class Pickup:
                            rider_name=r.get('details',{}).get('rider_name',''),
                            flight_scheduled=r.get('details',{}).get('flight_scheduled','') if r['kind']=='departure' and r['flight'] else '',
                            pickup_until=r.get('details',{}).get('pickup_until','') if r['kind']=='business' else '',
-                           terminal=dispatch_terminal(r),airport=dispatch_airport(r),
+                           terminal=dispatch_terminal(r),airport=dispatch_airport(r),payment_note=dispatch_payment_note(r),
                            link_expired=now>=r['expires'],
                            flight_day=r.get('flight_day',''),
                            photo_version=visible_photo_version(r) if now<r['expires'] else '',
@@ -1371,9 +1410,9 @@ class Pickup:
             if env.get('QUERY_STRING')=='summary=1':
                 results={}
                 for r in rows:
-                    if r['link_expired'] or r['kind']=='business' or not r['flight'] or r.get('airport')=='TSA':
+                    if r['link_expired'] or r['kind']=='business' or not r['flight']:
                         continue
-                    flight=(r['kind'],r['flight'],r['flight_day'] if r['kind']=='departure' else r['day'])
+                    flight=(r['airport'] or 'TPE',r['kind'],r['flight'],r['flight_day'] if r['kind']=='departure' else r['day'])
                     if flight not in results:
                         try:
                             results[flight]=self.ride_flight(r)
@@ -1466,7 +1505,7 @@ class Pickup:
                 self.rides[ident]=ride
                 self.by_hash[hashed] = ident
                 return 201, {'id':ident,'day':date,'flight':f,'kind':kind,'passenger':passenger,
-                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':details,'photo_version':visible_photo_version(ride),'photo_auto':can_auto_photo(ride)},None
+                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':details,'payment_note':dispatch_payment_note(ride),'photo_version':visible_photo_version(ride),'photo_auto':can_auto_photo(ride)},None
         dm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/details',path)
         if dm:
             ident=dm.group(1)

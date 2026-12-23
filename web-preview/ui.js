@@ -47,18 +47,18 @@ function dispatchTerminal(value){
   const m=String(value||'').normalize('NFKC').match(/(?:桃園(?:國際)?機場|桃機)\s*(?:第([一二12])航[廈厦]|T([12]))/i);
   return m?(['一','1'].includes(m[1]||m[2])?'T1':'T2'):'';
 }
+const airportNames={TPE:'桃園機場',TSA:'松山機場',RMQ:'臺中機場',KHH:'高雄機場',TNN:'臺南機場',CYI:'嘉義機場',HUN:'花蓮機場',TTT:'臺東機場',MZG:'澎湖機場',KNH:'金門機場',LZN:'南竿機場',MFK:'北竿機場',WOT:'望安機場',CMJ:'七美機場',HCN:'恆春機場',GNI:'綠島機場',KYD:'蘭嶼機場'};
+const airportAliases={TPE:'桃園(?:國際)?機場|桃機',TSA:'(?:台北|臺北)?松山(?:國際)?機場',RMQ:'(?:台中|臺中|清泉崗)(?:國際)?機場',KHH:'(?:高雄|小港)(?:國際)?機場',TNN:'(?:台南|臺南)機場',CYI:'嘉義機場',HUN:'花蓮機場',TTT:'(?:台東|臺東|豐年)機場',MZG:'(?:澎湖|馬公)機場',KNH:'(?:金門|尚義)機場',LZN:'(?:馬祖)?南竿機場',MFK:'(?:馬祖)?北竿機場',WOT:'望安機場',CMJ:'七美機場',HCN:'恆春機場',GNI:'綠島機場',KYD:'蘭嶼機場'};
 function dispatchAirport(value){
   const text=String(value||'').normalize('NFKC');
-  if(/(?:台北|臺北)?松山(?:國際)?機場|(?:^|[^A-Z0-9])TSA(?![A-Z0-9])/i.test(text))return 'TSA';
-  if(/桃園(?:國際)?機場|桃機|(?:^|[^A-Z0-9])TPE(?![A-Z0-9])/i.test(text))return 'TPE';
-  return '';
+  return Object.entries(airportAliases).find(([code,alias])=>new RegExp(alias+'|(?:^|[^A-Z0-9])'+code+'(?![A-Z0-9])','i').test(text))?.[0]||'';
 }
 function rideAirport(ride){
   return dispatchAirport(ride?.kind==='departure'?ride?.details?.dropoff:ride?.details?.pickup)||ride?.airport||'';
 }
 function flightLine(terminal,status='',full=false,airportCode=''){
   const t=terminalLabel(terminal);
-  const airport=airportCode==='TSA'?'松山機場':t?'桃園機場・'+(full?(t==='T1'?'第一航廈 ':'第二航廈 '):'')+t:airportCode==='TPE'?'桃園機場':'';
+  const airport=airportCode&&airportCode!=='TPE'?(airportNames[airportCode]||''):t?'桃園機場・'+(full?(t==='T1'?'第一航廈 ':'第二航廈 '):'')+t:airportCode==='TPE'?'桃園機場':'';
   return [airport,status].filter(Boolean).join('｜');
 }
 function flightTimeParts(change,kind,time,referenceDay=''){
@@ -228,18 +228,28 @@ function makeRideChat(side, group, callId, toggleId, postStatus){
   const box=$('ride-chat'), toggle=$(toggleId), log=$('chat-log'), input=$('chat-input');
   const send=$('chat-send'), sms=$('chat-sms'), call=$(callId);
   const line=side==='passenger'?$('active-line'):null;
-  let path='', key=null, epoch=0, revision='', running=null, ack=0, stamp='', nonce='', nonceText='', nonceRevision='';
+  let path='', key=null, scope='', epoch=0, revision='', running=null, ack=0, stamp='', nonce='', nonceText='', nonceRevision='', phoneFallback=false;
   const visible=()=>!document.hidden&&!document.prerendering&&!box.hidden;
   const available=()=>Boolean(path);
   function contact(){
     $(group).hidden=call.hidden&&toggle.hidden&&(!line||line.hidden);
   }
-  function setPhone(value){
+  function syncChatMode(){
+    const web=available();
+    toggle.hidden=!(web||phoneFallback);
+    $('chat-form').hidden=!web;log.hidden=!web;
+    const hint=$('chat-unavailable');if(hint)hint.hidden=web||!phoneFallback;
+    if(!web&&!phoneFallback){box.hidden=true;toggle.setAttribute('aria-expanded','false');}
+    toggle.setAttribute('aria-label',web?'行程訊息':'手機簡訊');
+    toggle.title=web?'行程訊息':'手機簡訊';
+  }
+  function setPhone(value,allowFallback=false){
     const phone=normalizeRecipient(value);
+    phoneFallback=side==='driver'&&allowFallback&&!!phone;
     call.hidden=sms.hidden=!phone;
     if(phone){call.href='tel:'+phone;sms.href='sms:'+phone;}
     else {call.removeAttribute('href');sms.removeAttribute('href');}
-    contact();
+    syncChatMode();contact();
   }
   let lastBadge=null;
   function setBadge(unread){
@@ -258,17 +268,17 @@ function makeRideChat(side, group, callId, toggleId, postStatus){
       lastBadge=count;
     }
     shown('chat-unread',count?String(count):'');
-    toggle.setAttribute('aria-label',count?'行程訊息，'+count+' 則未讀':'行程訊息');
+    toggle.setAttribute('aria-label',count?'行程訊息，'+count+' 則未讀':available()?'行程訊息':'手機簡訊');
   }
   function controls(){
     send.disabled=!available()||!revision||Boolean(running)||!input.value.trim();
   }
-  function configure(next='',nextKey=null){
-    if(next===path&&nextKey===key)return;
-    path=next;key=nextKey;epoch++;revision='';ack=0;running=null;stamp='';
+  function configure(next='',nextKey=null,nextScope=''){
+    if(next===path&&nextKey===key&&nextScope===scope)return;
+    path=next;key=nextKey;scope=nextScope;epoch++;revision='';ack=0;running=null;stamp='';
     nonce='';nonceText='';nonceRevision='';
     input.value='';log.replaceChildren();
-    box.hidden=true;toggle.hidden=!available();toggle.setAttribute('aria-expanded','false');
+    box.hidden=true;toggle.setAttribute('aria-expanded','false');syncChatMode();
     setBadge(0);lastBadge=null;postStatus('chat','');controls();contact();
   }
   function render(state){
@@ -327,7 +337,7 @@ function makeRideChat(side, group, callId, toggleId, postStatus){
     setBadge(unread);
   }
   toggle.onclick=()=>{
-    if(!available())return;
+    if(!available()&&!phoneFallback)return;
     box.hidden=!box.hidden;toggle.setAttribute('aria-expanded',String(!box.hidden));
     if(!box.hidden){if(side==='driver')$('ep-companion-reaction')?.classList.remove('ep-hop');stamp='';request();}
   };
@@ -519,10 +529,10 @@ function parseLegacyDispatch(input,today) {
     if(seen.has(dedup))continue;
     seen.add(dedup);
     const addresses=dispatchAddresses(rawOrder);
-    const printedAirport=dispatchAirport(line)||lines.slice(index+1,boundary).map(v=>v.trim()).filter(v=>/^(?:台北|臺北)?松山(?:國際)?機場$|^桃園(?:國際)?機場(?:\s*(?:第[一二12]航[廈厦]|T[12]))?$/i.test(v)).map(dispatchAirport).find(Boolean);
-    if(printedAirport==='TSA'){
+    const printedAirport=dispatchAirport(line)||lines.slice(index+1,boundary).map(v=>v.trim()).filter(v=>v.length<=30&&/(?:機場|^[A-Z]{3}$)/.test(v)).map(dispatchAirport).find(Boolean);
+    if(printedAirport&&printedAirport!=='TPE'){
       const key=type==='接機'?'pickup':'dropoff';
-      if(!addresses[key])addresses[key]='松山機場';
+      if(!addresses[key])addresses[key]=airportNames[printedAirport]||'';
     }else if(printedAirport==='TPE'&&type==='接機'&&!addresses.pickup){
       addresses.pickup='桃園機場';
     }
@@ -968,7 +978,7 @@ if (document.body.dataset.role === 'passenger') {
   function paintRecipient(id) {
     const number=id?recipientOf(id):'';
     $('recipient').value=number;
-    driverChat.setPhone(number);
+    driverChat.setPhone(number,Boolean(id&&current?.id===id&&!current.link_expired&&current.day>taipeiYmd()));
     syncSmsLink(id);
   }
   function syncSmsLink(id=current?.id){
@@ -1070,6 +1080,7 @@ if (document.body.dataset.role === 'passenger') {
   }
   function paintDetails(r){
     paintRecipient(r.id);paintRoute(r);
+    shown('trip-payment-note',r.payment_note||'');
     $('approach-form').hidden=r.kind!=='arrival'||isLocal(r)||r.link_expired;
     tell('trip',[r.flight,rideKindLabel(r.kind),r.day.slice(5).replace('-','/'),r.details?.rider_name||r.rider_name||''].filter(Boolean).join('　'));if(r.kind!=='arrival')paintPickupTime(r);
     if(!$('approach-minutes').matches?.(':focus'))$('approach-minutes').value=r.details?.approach_minutes||'';
@@ -1482,8 +1493,11 @@ if (document.body.dataset.role === 'passenger') {
       const pillar=current.kind==='arrival'&&status.passenger_status_kind!=='progress'&&meeting?.number?meeting.number+' 號柱':'';
       paintRiderProgress(pillar?null:progress);paintRiderLocation(point);
       paintRiderPresence(current,status);
-      if(status.chat_open===false)driverChat.configure();
-      else if(!$('manage').hidden)driverChat.poll(status.chat_unread);
+      if(status.chat_open===false)driverChat.configure('',null,id);
+      else if(!$('manage').hidden){
+        if(status.chat_open===true&&!current.link_expired&&current.day===taipeiYmd())driverChat.configure('/api/driver/rides/'+id+'/chat',null,id);
+        driverChat.poll(status.chat_unread);
+      }
       if($('meeting-driver').textContent!==pillar)tell('meeting-driver',pillar);
       $('meeting-driver').hidden=!pillar;
       tell('passenger-point',point&&!point.map_allowed?point.lat+', '+point.lon:'');
@@ -1688,7 +1702,7 @@ if (document.body.dataset.role === 'passenger') {
   const feedback=e=>driverStatus.set('feedback',e.message||'操作失敗');
   function setTab(id){
     if(id===null||$('manage').hidden){resetDispatchNote();shareHint='';driverStatus.clear();}
-    driverChat.configure(id&&current?.id===id&&!isLocal(current)&&!current.link_expired&&current.day===today?'/api/driver/rides/'+id+'/chat':'');
+    driverChat.configure(id&&current?.id===id&&!isLocal(current)&&!current.link_expired&&current.day===taipeiYmd()?'/api/driver/rides/'+id+'/chat':'',null,id||'');
     if(id===null)mascotWaits.get('trip-detail-loading')?.();
     else if($('trip-end-mascot'))$('trip-end-mascot').hidden=true;
     $('overview').hidden=id!==null;
@@ -1735,6 +1749,7 @@ if (document.body.dataset.role === 'passenger') {
       const change=flightTimeParts(r.flight_change,r.kind,r.flight_time,r.flight_day||r.day)||
         (r.kind==='departure'&&r.flight&&r.flight_scheduled?{label:'派單表訂起飛',after:r.flight_scheduled}:null);
       route.textContent=[r.day.replaceAll('-','/').slice(5),change&&r.kind==='arrival'?'':timeOf(r)+(r.kind==='business'&&r.pickup_until?'–'+r.pickup_until:''),rideKindLabel(r.kind),r.flight,r.rider_name||''].filter(Boolean).join('　');
+      if(r.payment_note){const cash=document.createElement('strong');cash.className='trip-payment-note';cash.textContent=r.payment_note;route.append('　',cash);}
       const summary=flightLine(r.terminal,'',false,r.airport||'');
       const pillar=r.kind==='arrival'&&r.passenger_status_kind!=='progress'&&Number.isInteger(r.meeting_number)&&r.meeting_number>=1&&r.meeting_number<=99?r.meeting_number+' 號柱':'';
       status.textContent=r.link_expired?'已逾期':pillar||stageLabels[r.passenger_stage]||(r.opened_at?'乘客已開啟':'');
@@ -1763,7 +1778,7 @@ if (document.body.dataset.role === 'passenger') {
       b.onclick=()=>openRide(r);return b;
     });
     const list=$('trip-tabs');
-    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.rider_name,r.pickup_until,r.link_expired,r.active,timeOf(r),r.passenger_stage,r.meeting_number,r.passenger_status_kind,r.opened_at,r.flight_label,r.terminal,r.airport,r.flight_day,r.flight_change,r.flight_time,r.flight_scheduled]));
+    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.rider_name,r.pickup_until,r.link_expired,r.active,timeOf(r),r.passenger_stage,r.meeting_number,r.passenger_status_kind,r.opened_at,r.flight_label,r.terminal,r.airport,r.flight_day,r.flight_change,r.flight_time,r.flight_scheduled,r.payment_note]));
     if(list.dataset.signature!==signature){list.replaceChildren(...buttons);list.dataset.signature=signature;}
     return rides;
   };
@@ -1810,7 +1825,14 @@ if (document.body.dataset.role === 'passenger') {
   }
   let flightRevision=0;
   const driverFlight=async(id)=>{
-    if(current?.id!==id||!current.flight||rideAirport(current)==='TSA')return;
+    if(current?.id!==id||!current.flight)return;
+    const airport=rideAirport(current)||'TPE';
+    const day=current.kind==='departure'?current.flight_day:current.day;
+    if(airport!=='TPE'&&day!==taipeiYmd()){
+      shown('driver-flight-note',day>taipeiYmd()?'當日更新航班':'');
+      if(day>taipeiYmd())flightTimer=setTimeout(()=>driverFlight(id),60000);
+      return;
+    }
     const revision=++flightRevision;
     try {
       const f=await api('/api/driver/rides/'+id+'/flight',null);
@@ -1820,8 +1842,8 @@ if (document.body.dataset.role === 'passenger') {
       paintDriverLoad(current);
       paintDriverTerminal(f.terminal,f.flight_label,f.flight_change,current.kind,f.flight_time);
       const note=f.state!=='available'?
-        ({refreshing:'',unavailable:'暫時讀不到航班資訊',not_found:'查無符合航班',ambiguous:'有多筆符合，請核對官方看板'})[f.state]??'暫時讀不到航班資訊':
-        !terminalLabel(f.terminal)?'未提供航廈':'';
+        ({refreshing:'',not_available_today:'當日更新航班',unavailable:'暫時讀不到航班資訊',not_found:'查無符合航班',ambiguous:'有多筆符合，請核對官方看板'})[f.state]??'暫時讀不到航班資訊':
+        airport==='TPE'&&!terminalLabel(f.terminal)?'未提供航廈':'';
       shown('driver-flight-note',note);
     } catch {
       if(current?.id!==id||revision!==flightRevision)return;
@@ -1860,7 +1882,7 @@ if (document.body.dataset.role === 'passenger') {
     resetDispatchNote(true);
     paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind,r.flight_time);
     paintDriverLoad(r);
-    clearTimeout(flightTimer);if(r.kind!=='business'&&r.flight&&rideAirport(r)!=='TSA'&&!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
+    clearTimeout(flightTimer);if(r.kind!=='business'&&r.flight&&!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
     $('driver-location').open=Boolean(r.active&&!r.link_expired);
     paintDriverSharing();driverStatus.set('gps','');
     paintRiderPresence(r,{opened_at:r.opened_at});

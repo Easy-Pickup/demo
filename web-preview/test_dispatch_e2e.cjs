@@ -49,10 +49,11 @@ const legacy='12/24（10:30）送機\n桃園機場第二航廈\n\n測試科技\n
   assert.equal(await page.locator('#dropoff-draft').inputValue(),'桃園機場第二航廈');assert.equal(await page.locator('#recipient-draft').inputValue(),'0900123456');
   assert.equal(await page.locator('#flight').getAttribute('required'),null);assert.equal(await page.locator('#departure-flight-day').isVisible(),false);
   await page.locator('#book button').click();await page.locator('#manage').waitFor({state:'visible'});
-  rides=(await api('/api/driver/rides?summary=1')).rides;const r=rides.find(x=>!x.flight);assert.equal(rides.length,3);assert(r);assert.equal(r.flight_day,'');assert.equal(r.rider_name,'甲先生');assert.equal(r.terminal,'T2');
+  rides=(await api('/api/driver/rides?summary=1')).rides;const r=rides.find(x=>!x.flight);assert.equal(rides.length,3);assert(r);assert.equal(r.flight_day,'');assert.equal(r.rider_name,'甲先生');assert.equal(r.terminal,'T2');assert.equal(r.payment_note,'收 1200 元，附收據');assert.equal(await page.locator('#trip-payment-note').textContent(),'收 1200 元，附收據');
   assert((await page.locator('#message').inputValue()).includes('10:30'));assert(!(await page.locator('#message').inputValue()).includes('班機'));
   assert.equal((await api('/api/driver/rides/'+r.id+'/flight')).state,'unavailable');
   assert.equal(await page.locator('#edit-flight-day').isVisible(),false);
+  assert(await page.locator('#text-rider').isVisible());await page.locator('#text-rider').click();assert(await page.locator('#ride-chat').isVisible());assert.equal(await page.locator('#chat-sms').getAttribute('href'),'sms:0900123456');assert(!(await page.locator('#chat-form').isVisible()));await page.locator('#text-rider').click();
   assert.equal((await api('/api/driver/rides/'+r.id+'/dispatch-original')).original,legacy);
   assert.equal(await page.locator('#ride-chat').evaluate(el=>el.previousElementSibling.classList.contains('route-actions')),true);
   const tsaRaw='12/24 松山機場 B7501—13:10)接機\n測試公司\n甲先生0900-123-456\n下車地點\n測試路315號\n來來簽單';
@@ -64,7 +65,7 @@ const legacy='12/24（10:30）送機\n桃園機場第二航廈\n\n測試科技\n
   await page.locator('#book button').click();await page.locator('#manage').waitFor({state:'visible'});
   assert.equal(await page.locator('#driver-terminal').textContent(),'松山機場');
   const tsa=(await api('/api/driver/rides?summary=1')).rides.find(x=>x.flight==='B7501');
-  assert.equal(tsa.airport,'TSA');assert.equal((await api('/api/driver/rides/'+tsa.id+'/flight')).state,'unavailable');
+  assert.equal(tsa.airport,'TSA');assert.equal((await api('/api/driver/rides/'+tsa.id+'/flight')).state,'not_available_today');
   assert(!output.includes('LOOKUP B7501'),'TSA must never query TPE flight provider');
   await page.reload();await page.locator('#manage').waitFor({state:'visible'});
   assert.equal(await page.locator('#driver-terminal').textContent(),'松山機場');
@@ -80,7 +81,7 @@ const legacy='12/24（10:30）送機\n桃園機場第二航廈\n\n測試科技\n
   passenger.on('pageerror',e=>errors.push(String(e)));
   await passenger.goto(origin+'/p#'+live.passenger);await passenger.locator('#claim').waitFor({state:'visible'});await passenger.locator('#claim').click();
   await passenger.locator('#text-driver').waitFor({state:'visible'});
-  await passenger.locator('#text-driver').click();assert(await passenger.locator('#ride-chat').isVisible());
+  await passenger.locator('#text-driver').click();assert(await passenger.locator('#ride-chat').isVisible());assert.equal(await passenger.locator('#trip-payment-note').count(),0);
   assert.equal(await passenger.locator('#ride-chat').evaluate(el=>el.previousElementSibling.id),'driver-card-row');
   await page.locator('#text-rider').waitFor({state:'visible'});await page.locator('#text-rider').click();assert(await page.locator('#ride-chat').isVisible());
   await passenger.locator('#chat-input').fill('測試訊息');await passenger.locator('#chat-send').click();

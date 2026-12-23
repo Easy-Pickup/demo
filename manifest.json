@@ -1,32 +1,14 @@
 {
-  "baseline": "bca637769d6175023d561fc7e54db5af4875fff1",
-  "version": "0.13.88-dispatch1",
-  "runtime_files": {
-    "web-preview/ui.js": {
-      "before_sha256": "70f8096875284618a1367c2b68bda8db656958dc010f1f364e88926b25370576",
-      "after_sha256": "6666675b613f48232b852ed865addaa449ce8f90555aa01172f0c41fb5423727",
-      "bytes": 130225
-    },
-    "web-preview/server.py": {
-      "before_sha256": "049c4f71a59cad44732673c79c426b34bf3ff8f288e88b428dae80cec7e35d8e",
-      "after_sha256": "abfe639b20af1d0d921339298957bd42fe76d8ce7c788851bfe252958e1f7c72",
-      "bytes": 98304
-    },
-    "web-preview/driver.html": {
-      "before_sha256": "fb1293b9aab65606894ef96d8e21fc6894eaa2bf21937dc8a20d1404b6b19431",
-      "after_sha256": "31f79dca6dc58f9af1c6b1f6a93a7400babd7fc01f9df03cdc9cc9c1ae3580b3",
-      "bytes": 15545
-    },
-    "web-preview/passenger.html": {
-      "before_sha256": "f6e6acc41e9a768015b60a5394d17692bb0cde5c7eabb5e97154580cd0277e25",
-      "after_sha256": "1d802d7f3a53e17ba1125695454199dc001e983e0b2a38cb534b6ecf0f1e17a7",
-      "bytes": 6269
-    }
-  },
-  "tests": {
-    "web-preview/test_dispatch_formats.cjs": "45e0a68276e6a93d35eb4374d2a96e344ac32b1e21eb4ffe1e184ad3d63383ee",
-    "web-preview/test_dispatch_e2e.cjs": "8fb06d82dc3346e9a6c883742ac84dff44d85353654e651bf56798445a07d45e",
-    "web-preview/test_dispatch_server.py": "57e16eeb2c45a33df8337aa29a801aad5bb203efc476f92b18b2e38306d4864e"
-  },
-  "deployed": false
+  "baseline": "6ec620a5c412ae1b4848d2b51309b07cf2aff12d",
+  "version": "0.13.90-tdx-airport1",
+  "deployed": false,
+  "files": {
+    "web-preview/ui.js": "2989d161cf441e0695236246e1a5f8d95044e4c9dd12f97c92bb7011c74c2c0e",
+    "web-preview/server.py": "2b81f2fab7159d845ea721820280ca604cdbb60f8bf5252fdaf18a06f0ba0048",
+    "web-preview/driver.html": "e71efe913500cc548062ee6ec25379ac4fca740efe17d703cb5469bdbec1f12e",
+    "web-preview/passenger.html": "ec9591d57ed01ae7bd02bd26ab59854a79568a1b248f73afd661781ff2aef8e6",
+    "web-preview/style.css": "9d7ec44953b42b6b9dcea82bddaa799024059bd4af5368b77651ab398837e7c6",
+    "web-preview/test_dispatch_e2e.cjs": "3da0e724e0e39f40501931b188968a1c1baa2755780f36b15873dd030603b4c6",
+    "web-preview/test_dispatch_airport.py": "96ebc4e1a4dec48ff1e5e63d243d568ee84c5829f870533bf3f7b72d1e6f5057"
+  }
 }

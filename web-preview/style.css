@@ -393,3 +393,8 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 
 .flight-load{font-size:.85rem;line-height:1.6;margin:4px 0;color:#41545a;font-variant-numeric:tabular-nums}
 .flight-load div{overflow-wrap:anywhere}
+
+/* Explicit collection notice is driver-only, beside the trip heading. */
+.trip-payment-note{color:#b91c1c;font-weight:800;white-space:nowrap}
+.trip-heading{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.trip-heading h2{margin:0;min-width:0}
