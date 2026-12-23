@@ -807,7 +807,8 @@ CHARACTER_MAX_BYTES = 150 * 1024
 CHARACTER_BODY_LIMIT = 208 * 1024
 
 from ufirst_import import read_orders
-from trip_history import archive_ride, normalized as normalize_history, valid_date, redact_dispatch, summarize
+from trip_history import archive_ride, normalized as normalize_history, valid_date, redact_dispatch, summarize, route_area
+from driver_contacts import normalize_contact
 
 def dispatch_original(value):
     if not isinstance(value,str) or len(value)>6000 or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]',value):
@@ -1299,6 +1300,35 @@ class Pickup:
             status, data = self.body(env,limit)
             if status != 200:
                 return status, {'error':'資料格式不符'}, None
+        if path=='/api/driver/contacts' or path.startswith('/api/driver/contacts/'):
+            if not signed_in:return 401,{'error':'請登入司機頁'},None
+            if not self.store:return 409,{'error':'未設定永久資料庫，聯絡簿無法安全儲存'},None
+            with self.lock:
+                if self.driver_sessions.get(ticket,now)<=self.now():return 401,{'error':'登入已過期'},None
+                rows=self.store.load_contacts()
+                if path=='/api/driver/contacts':
+                    if method=='GET':return 200,{'contacts':rows},None
+                    try:contact=normalize_contact(data)
+                    except ValueError as e:return 400,{'error':str(e)},None
+                    if len(rows)>=1000:return 409,{'error':'聯絡簿已達 1000 筆'},None
+                    ident=secrets.token_urlsafe(12)
+                    if not self.store.create_contact(ident,contact):return 409,{'error':'車牌已存在，請編輯原聯絡人'},None
+                    return 201,dict(contact,id=ident,revision=1),None
+                cm=re.fullmatch(r'/api/driver/contacts/([A-Za-z0-9_-]{16})',path)
+                if not cm or method!='POST':return 404,notfound,None
+                old=next((r for r in rows if r['id']==cm.group(1)),None)
+                if old is None:return 404,notfound,None
+                if type(data.get('revision')) is not int or data['revision']!=old['revision']:
+                    return 409,{'error':'其他裝置已更新，請重新載入'},None
+                action=data.get('action')
+                if action=='delete' and set(data)=={'action','revision'}:new=None
+                elif action=='edit':
+                    try:new=normalize_contact({k:v for k,v in data.items() if k not in ('action','revision')})
+                    except ValueError as e:return 400,{'error':str(e)},None
+                else:return 400,{'error':'操作格式錯誤'},None
+                if not self.store.change_contact(old['id'],old['revision'],new):
+                    return 409,{'error':'車牌重複或資料已更新，請重新載入'},None
+                return 200,{'updated':True},None
         if path=='/api/driver/history' or path.startswith('/api/driver/history/'):
             if not signed_in:return 401,{'error':'請登入司機頁'},None
             with self.lock:
@@ -1314,6 +1344,18 @@ class Pickup:
                 if path=='/api/driver/history/import' and method=='POST':
                     if not self.store:return 409,{'error':'未設定永久資料庫，無法安全匯入歷史'},None
                     records=data.get('records')
+                    if data.get('mode')=='locations':
+                        if set(data)!={'mode','records'} or not isinstance(records,list) or not 1<=len(records)<=100:return 400,{'error':'起訖地區補登格式錯誤'},None
+                        updates=[]
+                        for patch in records:
+                            if not isinstance(patch,dict) or set(patch)!={'id','old_pickup','old_dropoff','pickup_city','dropoff_city'} or not all(isinstance(v,str) for v in patch.values()):
+                                return 400,{'error':'起訖地區補登格式錯誤'},None
+                            old=next((r for r in rows if r['id']==patch['id']),None)
+                            if not old or (old['pickup_city'],old['dropoff_city'])!=(patch['old_pickup'],patch['old_dropoff']):continue
+                            new=normalize_history(dict(old,pickup_city=patch['pickup_city'],dropoff_city=patch['dropoff_city'],revision=old['revision']+1))
+                            if (new['pickup_city'],new['dropoff_city'])!=(old['pickup_city'],old['dropoff_city']):updates.append((old,new))
+                        added=sum(self.store.change_history(old['id'],old,new) for old,new in updates)
+                        return 200,{'added':added,'skipped':len(records)-added,'locations':True},None
                     if set(data)!={'records'} or not isinstance(records,list) or not 1<=len(records)<=100:return 400,{'error':'一次可匯入 1 至 100 筆'},None
                     try:
                         incoming=[normalize_history(r) for r in records]
@@ -1331,9 +1373,13 @@ class Pickup:
                     action=data.get('action')
                     if action=='delete' and set(data)=={'revision','action'}:new=None
                     elif action=='edit':
-                        editable={'day','kind','dispatch_time','flight','start_at','end_at','pay','count'}
+                        editable={'day','kind','dispatch_time','flight','start_at','end_at','pay','count','pickup_city','dropoff_city'}
                         if set(data)-editable-{'revision','action'}:return 400,{'error':'欄位格式錯誤'},None
-                        try:new=normalize_history(dict(old,**{k:data[k] for k in editable if k in data},revision=old['revision']+1))
+                        try:
+                            kind=data.get('kind',old['kind'])
+                            for k in ('pickup_city','dropoff_city'):
+                                if k in data and data[k] and not route_area(data[k],kind):raise ValueError('請輸入有效縣市或地區')
+                            new=normalize_history(dict(old,**{k:data[k] for k in editable if k in data},revision=old['revision']+1))
                         except (ValueError,TypeError) as error:return 400,{'error':str(error)},None
                     else:return 400,{'error':'操作格式錯誤'},None
                     if self.store:
@@ -1730,7 +1776,12 @@ class Pickup:
                 # count=0 allows cancelled/no-pay records without inflating statistics.
                 count=data.get('history_count',1)
                 if type(count) is not int or not 0<=count<=20:return 400,{'error':'請核對計薪單數'},None
-                history=archive_ride(ident,ride,now,count)
+                archive_candidate=dict(ride,details=dict(ride.get('details',{})))
+                code=dispatch_airport(ride)
+                if code:
+                    airport_field='pickup' if ride['kind']=='arrival' else 'dropoff'
+                    if not archive_candidate['details'].get(airport_field):archive_candidate['details'][airport_field]=AIRPORT_NAMES[code]
+                history=archive_ride(ident,archive_candidate,now,count)
                 until=min(ride['expires'],now+dt.timedelta(hours=24))
                 show_thanks=bool(ride['viewer'] and now < until)
                 if show_thanks:

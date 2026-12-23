@@ -1781,26 +1781,75 @@ if (document.body.dataset.role === 'passenger') {
   const historyBox=$('trip-history'),historyKinds={arrival:'接機',departure:'送機',business:'商務'};
   $('history-from').value=taipeiYmd().slice(0,7)+'-01';$('history-to').value=taipeiYmd();
   let historyRev=0,historyBusy=false;
+  const contactBook=$('driver-contacts'),contactForm=$('contact-form');
+  let contacts=[],contactEditing=null,contactLoadRevision=0,contactBusy=false;
+  function clearContactForm(){contactForm.reset();contactEditing=null;contactForm.hidden=true;tell('contact-save','儲存');}
+  function editContact(c){
+    contactEditing=c||null;contactForm.hidden=false;
+    $('contact-plate').value=c?.plate||'';$('contact-name').value=c?.name||'';$('contact-phone').value=c?.phone||'';
+    tell('contact-save','儲存');$('contact-plate').focus();
+  }
+  function drawContacts(){
+    const list=$('contact-list');list.replaceChildren();
+    const q=$('contact-search').value.normalize('NFKC').toUpperCase().replace(/[\s-]/g,'');
+    const filtered=contacts.filter(c=>[c.plate_key,c.name,c.phone].some(v=>String(v||'').normalize('NFKC').toUpperCase().replace(/[\s-]/g,'').includes(q)));
+    if(!filtered.length){list.append(historyNode('p',contacts.length?'沒有符合的司機':'尚未新增司機','history-note'));return;}
+    for(const c of filtered){
+      const row=historyNode('div',undefined,'contact-book-row'),identity=historyNode('div',undefined,'contact-book-identity');
+      identity.append(historyNode('strong',c.plate+(c.name?'｜'+c.name:'')));
+      if(c.phone)identity.append(historyNode('small',c.phone));
+      const actions=historyNode('div',undefined,'contact-book-actions');
+      if(c.phone){const call=historyNode('a','電話','button quiet');call.href='tel:'+c.phone;call.setAttribute('aria-label','撥打 '+(c.name||c.plate));actions.append(call);}
+      const edit=historyNode('button','編輯','quiet');edit.type='button';edit.onclick=()=>editContact(c);
+      const del=historyNode('button','刪除','quiet');del.type='button';del.onclick=async()=>{
+        if(!confirm('刪除這位司機的聯絡資料？不影響已建立的行程。'))return;
+        del.disabled=true;try{await api('/api/driver/contacts/'+c.id,null,{action:'delete',revision:c.revision});if(contactEditing?.id===c.id)clearContactForm();await loadContacts();historyStatus('聯絡人已刪除');}
+        catch(e){historyStatus(e.message);}finally{del.disabled=false;}
+      };
+      actions.append(edit,del);row.append(identity,actions);list.append(row);
+    }
+  }
+  async function loadContacts(){
+    if(!contactBook.open)return;const rev=++contactLoadRevision;$('contact-refresh').disabled=true;
+    try{const r=await api('/api/driver/contacts');if(rev!==contactLoadRevision||!contactBook.open)return;contacts=r.contacts||[];drawContacts();}
+    catch(e){if(rev===contactLoadRevision)historyStatus(e.message);}
+    finally{if(rev===contactLoadRevision)$('contact-refresh').disabled=false;}
+  }
+  function clearContacts(){
+    contactLoadRevision++;contacts=[];$('contact-list').replaceChildren();$('contact-search').value='';clearContactForm();$('contact-refresh').disabled=false;
+  }
+  contactBook.addEventListener('toggle',()=>{if(contactBook.open)loadContacts();else clearContacts();});
+  $('contact-search').oninput=drawContacts;$('contact-refresh').onclick=loadContacts;$('contact-new').onclick=()=>editContact(null);$('contact-cancel').onclick=clearContactForm;
+  contactForm.onsubmit=async e=>{
+    e.preventDefault();if(contactBusy)return;contactBusy=true;$('contact-save').disabled=true;
+    const fields={plate:$('contact-plate').value.trim(),name:$('contact-name').value.trim(),phone:$('contact-phone').value.trim()};
+    try{if(contactEditing)await api('/api/driver/contacts/'+contactEditing.id,null,{action:'edit',revision:contactEditing.revision,...fields});
+        else await api('/api/driver/contacts',null,fields);
+      clearContactForm();$('contact-search').value='';await loadContacts();historyStatus('聯絡人已儲存');
+    }catch(e){historyStatus(e.message);}finally{contactBusy=false;$('contact-save').disabled=false;}
+  };
+
   const historyStatus=msg=>driverStatus.set('feedback',msg||'');
   function historyNode(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;}
   function historyEdit(r,manual=false){
     const box=historyNode('details',undefined,'history-row');
     const head=historyNode('summary');
-    head.append(historyNode('span',(r.day||'')+' '+(r.dispatch_time||'時間待補')+'｜'+(historyKinds[r.kind]||'商務')+(r.flight?' '+r.flight:'')),
-                historyNode('span',r.start_at&&r.end_at?'已記工時':'待補工時'));
+    const headingText=historyNode('span',(r.day||'')+' '+(r.dispatch_time||'時間待補')+'｜'+(historyKinds[r.kind]||'商務')+(r.flight?' '+r.flight:''));
+    headingText.append(historyNode('span',(r.pickup_city||'待補')+' → '+(r.dropoff_city||'待補'),'history-route'));
+    head.append(headingText,historyNode('span',r.start_at&&r.end_at?'已記工時':'待補工時'));
     box.append(head);const form=historyNode('form',undefined,'history-edit');box.append(form);
     const fields=[['day','派單日期','date'],['kind','行程類型','select'],['dispatch_time','派單時間','time'],['flight','航班','text'],
                   ['start_at','實際開始（台灣時間）','datetime-local'],['end_at','實際結束（台灣時間）','datetime-local'],
-                  ['count','計薪單數','number'],['pay','本單薪資（元）','number']];
+                  ['pickup_city','起點地區','text'],['dropoff_city','終點地區','text'],['count','計薪單數','number'],['pay','本單薪資（元）','number']];
     const inputs={};
     for(const [key,title,type] of fields){const label=historyNode('label',title);let el=historyNode(type==='select'?'select':'input');
       if(type==='select'){for(const [value,name] of Object.entries(historyKinds)){const op=historyNode('option',name);op.value=value;el.append(op);}}
       else el.type=type;el.value=r[key]??'';if(key==='day')el.required=true;
       if(type==='number'){el.min='0';el.max=key==='count'?'20':'9999999';el.step='1';if(key==='count')el.required=true;}
       if(key==='flight')el.maxLength=7;
+      if(key==='pickup_city'||key==='dropoff_city'){el.maxLength=20;el.placeholder=r.kind==='business'?'縣市，例如 新竹市':'地區，例如 竹北、桃機';}
       inputs[key]=el;label.append(el);form.append(label);}
-    const route=[r.pickup_city,r.dropoff_city].filter(Boolean).join(' → ');
-    if(route)form.append(historyNode('p',route,'history-note'));
+
     if(r.original){const original=historyNode('details',undefined,'history-original');original.append(historyNode('summary','原始派單（已遮蔽）'),historyNode('pre',r.original,'history-original'));form.append(original);}
     const buttons=historyNode('div',undefined,'history-buttons'),save=historyNode('button','儲存'),remove=historyNode('button',manual?'取消':'刪除','quiet');
     save.type='submit';remove.type='button';buttons.append(save,remove);form.append(buttons);
@@ -1842,8 +1891,8 @@ if (document.body.dataset.role === 'passenger') {
     if(file.size>256*1024){historyStatus('檔案超過 256 KB');return;}
     historyBusy=true;$('history-import').disabled=true;
     try{const payload=JSON.parse(await file.text());if(!Array.isArray(payload.records))throw Error('歷史檔案格式錯誤');
-      const r=await api('/api/driver/history/import',null,{records:payload.records});$('history-file').value='';
-      await loadHistory();historyStatus('已匯入 '+r.added+' 筆，略過 '+r.skipped+' 筆重複');}
+      const r=await api('/api/driver/history/import',null,payload.mode==='locations'?{mode:'locations',records:payload.records}:{records:payload.records});$('history-file').value='';
+      await loadHistory();historyStatus((r.locations?'起訖地區已更新 ':'已匯入 ')+r.added+' 筆，略過 '+r.skipped+' 筆');}
     catch(e){historyStatus(e.message||'無法匯入');}finally{historyBusy=false;$('history-import').disabled=false;}
   };
 
@@ -2332,7 +2381,7 @@ if (document.body.dataset.role === 'passenger') {
       logoutRequested=true;driverStatus.paint();return;
     }
     logoutRequested=false;driverStatus.paint();
-    historyBox.open=false;$('history-list').replaceChildren();$('history-summary').replaceChildren();$('history-file').value='';
+    historyBox.open=false;contactBook.open=false;clearContacts();$('history-list').replaceChildren();$('history-summary').replaceChildren();$('history-file').value='';
     $('sign-out').disabled=true;forgetLocationResume();
     try{
       // This sign-out only closes the local session. Never pause the trip from here.

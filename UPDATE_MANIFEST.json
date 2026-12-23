@@ -1,15 +1,16 @@
 {
-  "version": "0.13.93",
-  "base": "a27d2f0",
+  "version": "0.13.94",
+  "base": "f4545ed",
   "files": {
-    "web-preview/trip_history.py": "e24483c48be518f38947322c9bb28e7335be8853ec96269bdda4f716512c209c",
-    "web-preview/ride_store.py": "e6e8615387bcbd1f4a23753adcfd3a9b0f7557425a04bcec042c8958ff418a84",
-    "web-preview/server.py": "0352e19e0083527eafd5b25ecaec6cf49f2cdc07aefed8b5d63573fdc31e155f",
-    "web-preview/driver.html": "bdc04af88ca6e4604e85c7a79e0ae3864b464555f807614a441c11bef8dcf98e",
-    "web-preview/style.css": "18deb07f1f7ec73b7ff9bf3629f444c29090fc65a9b99d93f9ffb1cf6213776e",
-    "web-preview/ui.js": "87f43397a61815218f4effae58aacc850c5074f4fbb707ed69d88a60c0d14c37",
-    "web-preview/test_trip_history.py": "eab87412138fbbe668fd5193dc1b190661d31da741a203458fbd03154af7d204",
-    "web-preview/test_history_e2e.cjs": "9cb632440059f9e6802ff16760f283fe745e2fe36b84061c611f0b05ccf7f285"
+    "web-preview/driver_contacts.py": "b409b6d20e7d6f36ef74faf28430d0c9ceed9c0d43575ac6e45cf5904cc2cb31",
+    "web-preview/trip_history.py": "4b3c629515c84e2e84a66594293f82840131a822c34170cb01b862746429e1ce",
+    "web-preview/ride_store.py": "dbb5f3ac05dccf7ff847ec4b9bc5355312a94301081efc68df0302f88ebf2612",
+    "web-preview/server.py": "6ffb2149de2e6f26a99372ecce088c98c58ba891ffd30b2b7a08175af55127f4",
+    "web-preview/driver.html": "8bf78d1e9ea264067977cdd9b38306fccd15cdc294214345b6a99a48757d9753",
+    "web-preview/style.css": "5a025a31dec8596a04f117c3a743eef4c11a65bbf3566bdb9635c0262300152d",
+    "web-preview/ui.js": "d381e18c2968a172d917eb068f510b366c296033e1a930a209e120dcc93229e9",
+    "web-preview/test_driver_contacts.py": "15e1ca270cd143e5dde6764a8b0835b9b01b7e1f175a9d961616ae676ba84b00",
+    "web-preview/test_contacts_e2e.cjs": "2bdb9822cf8ee4ddef95d598f813fa91a83203b31cbda5dbeac2ef1deb7a5e82"
   },
-  "tests": "3 new history cases passed; mobile history e2e passed; 100/101 overall including retry; one pre-existing Windows SQLite temp cleanup error. PostgreSQL live and iPhone pending."
+  "tests": "5 focused API and history tests pass; mobile contact CRUD/search/reload and history E2E pass; 102/103 full regression including retry, one known Windows SQLite temp cleanup error. Render PostgreSQL/iPhone pending."
 }

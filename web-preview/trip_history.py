@@ -23,6 +23,26 @@ def place(value):
     if '香山' in s:return '新竹市'
     return ''
 
+# Only named public districts / airports; no street, door number or raw GPS.
+DISTRICTS=('竹北','竹東','竹南','頭份','新豐','湖口','新埔','關西','寶山','芎林','橫山','北埔','峨眉','尖石','五峰','香山','觀音','中壢','平鎮','八德','大溪','龜山','蘆竹','大園','楊梅','新屋','龍潭','復興','板橋','三重','新莊','新店','土城','樹林','林口','淡水','汐止','永和','中和','五股','泰山','鶯歌','三峽','八里','蘆洲','松山','內湖','南港','北投','士林','信義','大安','文山','萬華','大同','中山','中正','西屯','北屯','南屯','太平','大里','豐原','清水','沙鹿','梧棲','大雅','潭子','烏日','霧峰','后里','東勢','大甲','彰化','員林','鹿港','和美','草屯','埔里','斗六','虎尾','新營','善化','新市','永康','安平','左營','鼓山','鳳山','小港','前鎮','岡山','楠梓','三民','屏東','潮州','羅東','頭城','礁溪','花蓮','吉安','臺東','台東','苗栗','銅鑼','公館','苑裡','通霄','後龍')
+def route_area(value,kind):
+    s=unicodedata.normalize('NFKC',str(value or '')).strip()
+    if kind=='business':
+        for city in CITIES:
+            if city in s:return city
+        value=place(s)
+        airport_cities={'桃園機場':'桃園市','松山機場':'台北市','台中機場':'台中市','臺中機場':'臺中市','高雄機場':'高雄市','臺南機場':'臺南市','台南機場':'台南市','花蓮機場':'花蓮縣'}
+        return airport_cities.get(value,value)
+    if '桃機' in s or '桃園機場' in s or '桃園國際機場' in s:return '桃機'
+    if '松山機場' in s or '臺北松山機場' in s or '台北松山機場' in s:return '松山'
+    airport=next((a for a in AIRPORTS if a in s),'')
+    if airport:return airport
+    # Prefer explicit administrative district, not a similarly named street.
+    for d in DISTRICTS:
+        if s==d or re.search(re.escape(d)+r'(?:市|區|鎮|鄉)',s):return d
+    if s in ('新竹','臺北','台北','臺中','台中','桃園','高雄','臺南','台南','基隆','嘉義','宜蘭','花蓮','彰化','南投','雲林','屏東','苗栗'):return s
+    return place(s)
+
 def masked_phone(value):
     number=re.sub(r'[^0-9]','',value)
     if number.startswith('886'):number='0'+number[3:].lstrip('0')
@@ -121,14 +141,14 @@ def normalized(record):
     revision=record.get('revision',1)
     if type(revision) is not int or revision<1:raise ValueError('版本錯誤')
     return dict(id=ident,day=day,kind=kind,dispatch_time=t,flight=f,
-                start_at=start,end_at=end,pay=pay,count=count,pickup_city=place(record.get('pickup_city','')),
-                dropoff_city=place(record.get('dropoff_city','')),original=raw,revision=revision)
+                start_at=start,end_at=end,pay=pay,count=count,pickup_city=route_area(record.get('pickup_city',''),kind),
+                dropoff_city=route_area(record.get('dropoff_city',''),kind),original=raw,revision=revision)
 
 def archive_ride(ident,ride,now,count=1):
     d=ride.get('details',{})
     return normalized(dict(id=ident,day=ride['day'],kind=ride['kind'],dispatch_time=ride.get('dispatch_time',''),
         flight=ride.get('flight',''),start_at=ride.get('work_start_at',''),end_at=now.strftime('%Y-%m-%dT%H:%M'),
-        pickup_city=place(d.get('pickup')),dropoff_city=place(d.get('dropoff')),
+        pickup_city=d.get('pickup',''),dropoff_city=d.get('dropoff',''),
         original=redact_dispatch(ride.get('dispatch_original',''),d),count=count))
 
 def summarize(rows):

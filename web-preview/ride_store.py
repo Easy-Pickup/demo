@@ -27,6 +27,7 @@ class RideStore:
             self.mark='%s'
         with self.db() as db:
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_record (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS ep_driver_contact (id TEXT PRIMARY KEY, plate_key TEXT NOT NULL UNIQUE, revision BIGINT NOT NULL, body TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_history (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_completion (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS ep_driver_profile (id TEXT PRIMARY KEY, revision BIGINT NOT NULL, body TEXT NOT NULL)')
@@ -151,4 +152,26 @@ class RideStore:
             else:
                 result=db.execute(f'UPDATE ep_trip_history SET body={self.mark} WHERE id={self.mark} AND body={self.mark}',
                                   (json.dumps(new,ensure_ascii=False),ident,row[0]))
+            return result.rowcount==1
+
+    def load_contacts(self):
+        with self.db() as db:
+            return [dict(json.loads(body),id=ident,revision=rev) for ident,rev,body in
+                    db.execute('SELECT id,revision,body FROM ep_driver_contact ORDER BY plate_key')]
+
+    def create_contact(self,ident,body):
+        m=self.mark
+        with self.db() as db:
+            result=db.execute(f'INSERT INTO ep_driver_contact VALUES ({m},{m},1,{m}) ON CONFLICT DO NOTHING',
+                              (ident,body['plate_key'],json.dumps(body,ensure_ascii=False)))
+            return result.rowcount==1
+
+    def change_contact(self,ident,revision,body):
+        m=self.mark
+        with self.db() as db:
+            if body is None:
+                result=db.execute(f'DELETE FROM ep_driver_contact WHERE id={m} AND revision={m}',(ident,revision))
+            else:
+                result=db.execute(f'UPDATE ep_driver_contact SET plate_key={m},revision=revision+1,body={m} WHERE id={m} AND revision={m} AND NOT EXISTS (SELECT 1 FROM ep_driver_contact WHERE plate_key={m} AND id<>{m})',
+                                  (body['plate_key'],json.dumps(body,ensure_ascii=False),ident,revision,body['plate_key'],ident))
             return result.rowcount==1

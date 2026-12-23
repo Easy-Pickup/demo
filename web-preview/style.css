@@ -423,3 +423,13 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 .history-original{white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;background:#f5f7f9;color:#27343d;padding:.6rem;border-radius:8px;font:inherit;font-size:.84rem}
 .history-buttons{display:flex;gap:.5rem;flex-wrap:wrap}
 .history-import{margin-top:.8rem;padding-top:.6rem;border-top:1px solid var(--line,#d8dfe5)}
+
+.contact-book-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.4rem;align-items:center;margin:.75rem 0}
+.contact-book-toolbar input{width:100%;min-width:0}
+.contact-book-row{display:flex;gap:.5rem;align-items:center;justify-content:space-between;padding:.6rem 0;border-top:1px solid var(--line,#d8dfe5)}
+.contact-book-identity{min-width:0;overflow-wrap:anywhere}
+.contact-book-identity strong{display:block}
+.contact-book-identity small{display:block;font-size:.86rem}
+.contact-book-actions{display:flex;gap:.35rem;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.contact-book-actions a,.contact-book-actions button{margin:0;white-space:nowrap}
+.history-route{display:block;font-weight:500;font-size:.9rem;margin:.25rem 0}
