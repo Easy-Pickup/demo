@@ -1,5 +1,17 @@
 const $ = (id) => document.getElementById(id);
 const tell = (id, text) => { $(id).textContent = text; };
+function maskedTripName(value){
+  if(typeof value!=='string'||!value.trim())return '';
+  return value.normalize('NFKC').split(/[、,，;；\/／]/).map(part=>{
+    const name=part.trim().replace(/(?:資深工程師|資深專員|工程師|專員|副理|經理|先生|小姐|女士)$/u,'').trim();
+    if(!name)return '***';
+    if(/^[㐀-鿿]\*+[㐀-鿿]?$/u.test(name))return name;
+    if(/^[㐀-鿿]{2,4}$/u.test(name))return name[0]+'*'+(name.length>2?name.slice(-1):'');
+    if(/^[A-Za-z][A-Za-z .'-]*[A-Za-z]$/.test(name))return name[0]+'*'+(name.length>2?name.slice(-1):'');
+    return '***';
+  }).join('、');
+}
+
 const taipei = new Intl.DateTimeFormat('zh-TW', {
   timeZone:'Asia/Taipei', month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
 });
@@ -1109,7 +1121,7 @@ if (document.body.dataset.role === 'passenger') {
     paintRecipient(r.id);paintRoute(r);
     shown('trip-payment-note',r.payment_note||'');
     $('approach-form').hidden=r.kind!=='arrival'||isLocal(r)||r.link_expired;
-    tell('trip',[r.flight,rideKindLabel(r.kind),r.day.slice(5).replace('-','/'),r.details?.rider_name||r.rider_name||''].filter(Boolean).join('　'));if(r.kind!=='arrival')paintPickupTime(r);
+    tell('trip',[r.flight,rideKindLabel(r.kind),r.day.slice(5).replace('-','/'),maskedTripName(r.details?.rider_name||r.rider_name||'')].filter(Boolean).join('　'));if(r.kind!=='arrival')paintPickupTime(r);
     if(!$('approach-minutes').matches?.(':focus'))$('approach-minutes').value=r.details?.approach_minutes||'';
     paintDetailControls(r);
   }
@@ -1942,7 +1954,7 @@ if (document.body.dataset.role === 'passenger') {
         (r.kind==='departure'&&r.flight&&r.flight_scheduled?{label:'派單表訂起飛',after:r.flight_scheduled}:null);
       route.className='trip-list-first';
       const clock=document.createElement('strong');clock.className='trip-list-time';clock.textContent=timeline.shownTime;route.append(clock,'　');
-      route.append([rideKindLabel(r.kind),r.flight,r.rider_name||''].filter(Boolean).join('　'));
+      route.append([rideKindLabel(r.kind),r.flight,maskedTripName(r.rider_name)].filter(Boolean).join('　'));
       if(r.payment_note){const cash=document.createElement('strong');cash.className='trip-payment-note';cash.textContent=r.payment_note;route.append('　',cash);}
       let from=r.route_from||'',to=r.route_to||'';
       const terminal=terminalLabel(r.terminal);
@@ -2083,7 +2095,7 @@ if (document.body.dataset.role === 'passenger') {
     $('flight-day-value').value=r.flight_day||r.day;
     $('enable-link').hidden=!local||r.link_expired;
     clearTimeout(riderTimer);riderRevision++;resetRiderMap();paintRiderProgress(null);tell('meeting-driver','');tell('passenger-point','');if(!local&&!r.link_expired)riderPoint(r.id);
-    tell('trip',[r.flight,rideKindLabel(r.kind),r.day.slice(5).replace('-','/'),r.details?.rider_name||r.rider_name||''].filter(Boolean).join('　'));
+    tell('trip',[r.flight,rideKindLabel(r.kind),r.day.slice(5).replace('-','/'),maskedTripName(r.details?.rider_name||r.rider_name||'')].filter(Boolean).join('　'));
     $('edit-pickup-time').open=false;driverStatus.set('pickup-time-status','');paintPickupTime(r);
     resetDispatchNote(true);
     paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind,r.flight_time);
