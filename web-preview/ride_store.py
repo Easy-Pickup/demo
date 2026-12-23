@@ -27,6 +27,7 @@ class RideStore:
             self.mark='%s'
         with self.db() as db:
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_record (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS ep_trip_history (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_completion (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS ep_driver_profile (id TEXT PRIMARY KEY, revision BIGINT NOT NULL, body TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_setting (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
@@ -47,6 +48,7 @@ class RideStore:
     def record_body(self, ride):
         record={key:ride[key] for key in ('day','flight','kind','vehicle','invite_version','dispatch_time')}
         record['opened_at']=ride.get('opened_at','')
+        if ride.get('work_start_at'):record['work_start_at']=ride['work_start_at']
         if ride.get('line'):record['line']=ride['line']
         if ride.get('vehicle_photo_opt_out'):
             record['vehicle_photo_opt_out']=True
@@ -110,7 +112,7 @@ class RideStore:
         with self.db() as db:
             db.execute(f'DELETE FROM ep_trip_completion WHERE id = {self.mark}',(ident,))
 
-    def complete(self, ident, invite_hash, until, viewer, line):
+    def complete(self, ident, invite_hash, until, viewer, line, history=None):
         # Replace, not archive: only a short-lived, browser-bound receipt remains.
         body=json.dumps(dict(invite_hash=invite_hash.hex(),
                              until=until.isoformat(),viewer=viewer.hex(),line=line))
@@ -119,7 +121,34 @@ class RideStore:
             if removed.rowcount!=1:
                 raise RuntimeError('Ride is no longer stored')
             db.execute(f'INSERT INTO ep_trip_completion VALUES ({self.mark}, {self.mark})',(ident,body))
+            if history is not None:self._insert_history(db,history)
 
-    def delete(self, ident):
+    def delete(self, ident, history=None):
         with self.db() as db:
-            db.execute(f'DELETE FROM ep_trip_record WHERE id = {self.mark}', (ident,))
+            removed=db.execute(f'DELETE FROM ep_trip_record WHERE id = {self.mark}', (ident,))
+            if history is not None:
+                if removed.rowcount!=1:raise RuntimeError('Ride is no longer stored')
+                self._insert_history(db,history)
+
+    def _insert_history(self,db,record):
+        return db.execute(f'INSERT INTO ep_trip_history VALUES ({self.mark},{self.mark}) ON CONFLICT (id) DO NOTHING',
+                          (record['id'],json.dumps(record,ensure_ascii=False))).rowcount
+
+    def load_history(self):
+        with self.db() as db:
+            return [json.loads(body) for (body,) in db.execute('SELECT body FROM ep_trip_history')]
+
+    def insert_history(self,records):
+        with self.db() as db:
+            return sum(self._insert_history(db,r) for r in records)
+
+    def change_history(self,ident,old,new):
+        with self.db() as db:
+            row=db.execute(f'SELECT body FROM ep_trip_history WHERE id={self.mark}',(ident,)).fetchone()
+            if not row or json.loads(row[0])!=old:return False
+            if new is None:
+                result=db.execute(f'DELETE FROM ep_trip_history WHERE id={self.mark} AND body={self.mark}',(ident,row[0]))
+            else:
+                result=db.execute(f'UPDATE ep_trip_history SET body={self.mark} WHERE id={self.mark} AND body={self.mark}',
+                                  (json.dumps(new,ensure_ascii=False),ident,row[0]))
+            return result.rowcount==1

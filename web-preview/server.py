@@ -807,6 +807,7 @@ CHARACTER_MAX_BYTES = 150 * 1024
 CHARACTER_BODY_LIMIT = 208 * 1024
 
 from ufirst_import import read_orders
+from trip_history import archive_ride, normalized as normalize_history, valid_date, redact_dispatch, summarize
 
 def dispatch_original(value):
     if not isinstance(value,str) or len(value)>6000 or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]',value):
@@ -939,6 +940,7 @@ class Pickup:
         self.trip_flights = TripFlightFeed(self.now,store)
         self.lock = threading.RLock()
         self.rides, self.by_hash, self.completed = {}, {}, {}
+        self.history={}
         self.driver_sessions = {}
         self.store = store
         self.invite_key = store.invite_key if store else secrets.token_bytes(32)
@@ -1291,12 +1293,55 @@ class Pickup:
         if (raw_route or character_route) and not signed_in:
             return 401, {'error':'請登入司機頁'},None
         if method == 'POST':
-            limit=(PHOTO_BODY_LIMIT+DISPATCH_BODY_LIMIT if path=='/api/driver/rides' else
+            limit=(256*1024 if path.startswith('/api/driver/history') else PHOTO_BODY_LIMIT+DISPATCH_BODY_LIMIT if path=='/api/driver/rides' else
                    DISPATCH_BODY_LIMIT if raw_route or path=='/api/driver/import-ufirst' else CHARACTER_BODY_LIMIT if character_route else
                    PHOTO_BODY_LIMIT if photo_route or profile_route else 4096)
             status, data = self.body(env,limit)
             if status != 200:
                 return status, {'error':'資料格式不符'}, None
+        if path=='/api/driver/history' or path.startswith('/api/driver/history/'):
+            if not signed_in:return 401,{'error':'請登入司機頁'},None
+            with self.lock:
+                if self.driver_sessions.get(ticket,now)<=self.now():return 401,{'error':'登入已過期'},None
+                rows=self.store.load_history() if self.store else list(self.history.values())
+                if path=='/api/driver/history' and method=='GET':
+                    query=urllib.parse.parse_qs(env.get('QUERY_STRING',''))
+                    start=valid_date(query.get('from',[now.date().replace(day=1).isoformat()])[0])
+                    end=valid_date(query.get('to',[now.date().isoformat()])[0])
+                    if end<start:return 400,{'error':'請核對日期區間'},None
+                    items=sorted((r for r in rows if start<=r['day']<=end),key=lambda r:(r['day'],r['dispatch_time'],r['id']),reverse=True)
+                    return 200,{'records':items,'summary':summarize(items),'persistent':self.store is not None},None
+                if path=='/api/driver/history/import' and method=='POST':
+                    if not self.store:return 409,{'error':'未設定永久資料庫，無法安全匯入歷史'},None
+                    records=data.get('records')
+                    if set(data)!={'records'} or not isinstance(records,list) or not 1<=len(records)<=100:return 400,{'error':'一次可匯入 1 至 100 筆'},None
+                    try:
+                        incoming=[normalize_history(r) for r in records]
+                        if len({r['id'] for r in incoming})!=len(incoming):raise ValueError('重複識別碼')
+                        for r in incoming:
+                            r['original']=redact_dispatch(r['original']);r['revision']=1
+                    except (ValueError,TypeError):return 400,{'error':'歷史資料格式錯誤，請檢查檔案'},None
+                    added=self.store.insert_history(incoming)
+                    return 200,{'added':added,'skipped':len(incoming)-added},None
+                hm=re.fullmatch(r'/api/driver/history/([A-Za-z0-9_-]{16,64})',path)
+                if hm and method=='POST':
+                    old=next((r for r in rows if r['id']==hm.group(1)),None)
+                    if old is None:return 404,notfound,None
+                    if data.get('revision')!=old['revision']:return 409,{'error':'其他裝置已更新，請重新載入'},None
+                    action=data.get('action')
+                    if action=='delete' and set(data)=={'revision','action'}:new=None
+                    elif action=='edit':
+                        editable={'day','kind','dispatch_time','flight','start_at','end_at','pay','count'}
+                        if set(data)-editable-{'revision','action'}:return 400,{'error':'欄位格式錯誤'},None
+                        try:new=normalize_history(dict(old,**{k:data[k] for k in editable if k in data},revision=old['revision']+1))
+                        except (ValueError,TypeError) as error:return 400,{'error':str(error)},None
+                    else:return 400,{'error':'操作格式錯誤'},None
+                    if self.store:
+                        if not self.store.change_history(old['id'],old,new):return 409,{'error':'資料已變更，請重新載入'},None
+                    elif new is None:self.history.pop(old['id'],None)
+                    else:self.history[old['id']]=new
+                    return 200,{'updated':True},None
+                return 404,notfound,None
         if path=='/api/driver/import-ufirst':
             if method!='POST':return 404,notfound,None
             if not signed_in:return 401, {'error':'請登入司機頁'},None
@@ -1646,7 +1691,7 @@ class Pickup:
                 snapshot=dict(ride)
             f=self.ride_flight(snapshot)
             return 200, dict(f,**driver_flight_labels(f,now,snapshot['kind'])),None
-        m = re.fullmatch(r'/api/driver/rides/([\w-]{16})/(start|resume-location|point|pause|end|renew)',path)
+        m = re.fullmatch(r'/api/driver/rides/([\w-]{16})/(start|resume-location|point|pause|end|renew|nav-start)',path)
         if not m or method != 'POST':
             return 404, notfound, None
         ident, command = m.groups()
@@ -1655,6 +1700,14 @@ class Pickup:
             ride = self.rides.get(ident)
             if not ride:
                 return 404, notfound, None
+            if command=='nav-start':
+                if not signed_in:return 401,{'error':'請登入司機頁'},None
+                if ride['day']!=now.date().isoformat() or now>=ride['expires']:
+                    return 409,{'error':'行程當日才記錄工時'},None
+                if not ride.get('work_start_at'):
+                    candidate=dict(ride,work_start_at=now.strftime('%Y-%m-%dT%H:%M'))
+                    self.save_ride(ident,candidate);ride.update(candidate)
+                return 200,{'start_at':ride['work_start_at']},None
             if command == 'renew':
                 if now>=ride['expires']:return 409, {'error':'乘客連結已到期'},None
                 version=secrets.token_urlsafe(16)
@@ -1673,17 +1726,23 @@ class Pickup:
                 line=followup_line(self.passenger_line if self.passenger_line is not None else data.get('line',ride.get('line','')))
                 if line is None:
                     return 400, {'error':'請使用 LINE 分享連結'},None
+                # Archive only payroll fields in the same transaction as ending the live ride.
+                # count=0 allows cancelled/no-pay records without inflating statistics.
+                count=data.get('history_count',1)
+                if type(count) is not int or not 0<=count<=20:return 400,{'error':'請核對計薪單數'},None
+                history=archive_ride(ident,ride,now,count)
                 until=min(ride['expires'],now+dt.timedelta(hours=24))
                 show_thanks=bool(ride['viewer'] and now < until)
                 if show_thanks:
-                    if self.store is not None:self.store.complete(ident,ride['hash'],until,ride['viewer'],line)
+                    if self.store is not None:self.store.complete(ident,ride['hash'],until,ride['viewer'],line,history=history)
                     self.completed[ride['hash']]=(ident,until,ride['viewer'],line)
                 elif self.store is not None:
-                    self.store.delete(ident)
+                    self.store.delete(ident,history=history)
+                if self.store is None:self.history[ident]=history
                 self.by_hash.pop(ride['hash'],None)
                 del self.rides[ident]
                 receipt='line_shared' if show_thanks and line else 'no_viewer' if line and not show_thanks else ''
-                return 200, {'sharing':False,'receipt':receipt},None
+                return 200, {'sharing':False,'receipt':receipt,'historical':True},None
             if command == 'pause':
                 ride.update(active=False,latest=None,last_location=None,stream=None)
                 return 200, {'sharing':False},None

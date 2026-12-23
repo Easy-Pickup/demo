@@ -1,11 +1,15 @@
 {
-  "version": "0.13.92",
-  "base": "5ff54fb",
+  "version": "0.13.93",
+  "base": "a27d2f0",
   "files": {
-    "web-preview/ufirst_import.py": "293bec15ff28fe77aca84ab98d2fea54b41e660aedb355ef9476a571268a2dd7",
-    "web-preview/test_ufirst_import.py": "13639e28fa3cec2772652867b5ff1f5368dc8107476c4f4748f7970afbbd1803",
-    "web-preview/test_dispatch_server.py": "52a8b625b99a9c5fd744a901df48ca2df92ca948c86171cef0b2fbf212532ac0",
-    "web-preview/test_dispatch_e2e.cjs": "b55bbeb2f52ebde5bfc264f3f1506a0d4941993c9900f1f5f649103f8977f81b"
+    "web-preview/trip_history.py": "e24483c48be518f38947322c9bb28e7335be8853ec96269bdda4f716512c209c",
+    "web-preview/ride_store.py": "e6e8615387bcbd1f4a23753adcfd3a9b0f7557425a04bcec042c8958ff418a84",
+    "web-preview/server.py": "0352e19e0083527eafd5b25ecaec6cf49f2cdc07aefed8b5d63573fdc31e155f",
+    "web-preview/driver.html": "bdc04af88ca6e4604e85c7a79e0ae3864b464555f807614a441c11bef8dcf98e",
+    "web-preview/style.css": "18deb07f1f7ec73b7ff9bf3629f444c29090fc65a9b99d93f9ffb1cf6213776e",
+    "web-preview/ui.js": "87f43397a61815218f4effae58aacc850c5074f4fbb707ed69d88a60c0d14c37",
+    "web-preview/test_trip_history.py": "eab87412138fbbe668fd5193dc1b190661d31da741a203458fbd03154af7d204",
+    "web-preview/test_history_e2e.cjs": "9cb632440059f9e6802ff16760f283fe745e2fe36b84061c611f0b05ccf7f285"
   },
-  "tests": "8 importer tests passed; real U.first structure and valid phone verified; mobile-width browser two-order import passed; 97/98 full suite passed after retry, one known Windows SQLite temp cleanup error."
+  "tests": "3 new history cases passed; mobile history e2e passed; 100/101 overall including retry; one pre-existing Windows SQLite temp cleanup error. PostgreSQL live and iPhone pending."
 }

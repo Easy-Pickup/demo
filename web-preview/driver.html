@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.91-ufirst1"><script type="module" src="/ui.js?v=0.13.91-ufirst1"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.13.93-history1"><script type="module" src="/ui.js?v=0.13.93-history1"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden>
@@ -21,6 +21,14 @@
 <div class="row-heading"><h2>行程</h2><div class="driver-list-actions"><button id="refresh" type="button" class="quiet">更新</button><button id="sign-out" type="button" class="quiet">登出</button></div></div>
 <p id="storage-warning" hidden>重啟後行程將清空。</p><p id="trip-list-loading" class="ep-mascot-wait" role="status" hidden><span>載入中</span></p><p id="trip-empty" hidden>沒有行程</p><div id="trip-tabs" class="trip-list"></div><p id="trip-end-mascot" class="ep-trip-done" role="status" hidden><span>行程已結束</span></p>
 </section>
+<details id="trip-history" class="card"><summary>歷史紀錄與工時</summary>
+  <div class="history-filters"><label>起日<input id="history-from" type="date"></label><label>迄日<input id="history-to" type="date"></label><button id="history-refresh" type="button" class="quiet">查詢</button></div>
+  <div class="history-stats" id="history-summary" aria-live="polite"></div>
+  <p id="history-work-note" class="history-note" hidden></p>
+  <div id="history-list"></div>
+  <details class="history-import"><summary>補登／匯入歷史</summary><p class="history-note">選擇歷史 JSON 檔，同一紀錄重複匯入不會新增，也不覆蓋已編輯資料。計薪單數可改為 0（取消或重複計薪）。每日工時以最早開始至最晚結束計算；缺時間的單須補填。</p>
+  <input id="history-file" type="file" accept=".json,application/json"><button type="button" id="history-import" class="quiet">匯入歷史</button><button type="button" id="history-add" class="quiet">手動補登</button></details>
+</details>
 <details id="new-ride" class="card"><summary>新增行程</summary>
 <div id="dispatch-entry">
 <label for="dispatch-text" class="sr-only">派單訊息</label><textarea id="dispatch-text" rows="4" maxlength="6000" autocomplete="off" placeholder="貼上派單訊息或 U.first 派單連結"></textarea>

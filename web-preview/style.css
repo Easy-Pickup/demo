@@ -405,3 +405,21 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 .trip-time-source{font-size:.83rem;color:#405b57;font-weight:600;white-space:nowrap}
 
 .line-brand-alt{display:inline-flex;align-items:center;justify-content:center;background:#06c755;color:#fff;border-radius:12px;width:44px;height:44px;font-size:12px;font-weight:850}
+
+/* Driver payroll history: compact, consistent, no passenger-facing changes. */
+.history-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:.5rem;align-items:end;margin:.75rem 0}
+.history-filters input{min-width:0;width:100%}
+.history-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;margin:.7rem 0}
+.history-stat{border:1px solid var(--line,#d8dfe5);border-radius:10px;padding:.55rem .45rem;text-align:center}
+.history-stat strong{display:block;font-size:1.35rem}
+.history-note{font-size:.85rem;line-height:1.45;overflow-wrap:anywhere}
+.history-row{border-top:1px solid var(--line,#d8dfe5);padding:.55rem 0}
+.history-row summary{display:flex;justify-content:space-between;align-items:center;gap:.4rem;font-weight:600;cursor:pointer}
+.history-row summary span{min-width:0;overflow-wrap:anywhere}
+.history-edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.7rem 0}
+.history-edit label{min-width:0}
+.history-edit input,.history-edit select{width:100%;min-width:0}
+.history-edit .history-buttons,.history-original{grid-column:1/-1}
+.history-original{white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;background:#f5f7f9;color:#27343d;padding:.6rem;border-radius:8px;font:inherit;font-size:.84rem}
+.history-buttons{display:flex;gap:.5rem;flex-wrap:wrap}
+.history-import{margin-top:.8rem;padding-top:.6rem;border-top:1px solid var(--line,#d8dfe5)}

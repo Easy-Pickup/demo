@@ -1501,6 +1501,18 @@ if (document.body.dataset.role === 'passenger') {
   $('rider-nav').onclick=e=>{
     if(Date.now()>=riderMapUntil){e.preventDefault();markRiderLocationStale();}
   };
+  const navRecorded=new Set(),navPending=new Set();
+  for(const id of ['route-link','rider-nav','business-stop-nav','business-dropoff-nav']){
+    $(id).addEventListener('click',e=>{
+      const r=current;
+      if(e.defaultPrevented||!r||isLocal(r)||r.link_expired||r.day!==taipeiYmd()||!$(id).getAttribute('href')||navRecorded.has(r.id)||navPending.has(r.id))return;
+      navPending.add(r.id);
+      fetch('/api/driver/rides/'+r.id+'/nav-start',{method:'POST',credentials:'same-origin',cache:'no-store',keepalive:true,headers:{'Content-Type':'application/json'},body:'{}'})
+        .then(async res=>{const data=await res.json();if(!res.ok)throw Error(data.error||'工時未記錄');navRecorded.add(r.id);if(current?.id===r.id)driverStatus.set('feedback','工時已開始');})
+        .catch(()=>{if(current?.id===r.id)driverStatus.set('feedback','開始時間未確認，結束後可補填');})
+        .finally(()=>navPending.delete(r.id));
+    });
+  }
   document.addEventListener?.('visibilitychange',paintRiderMap);
   document.addEventListener?.('prerenderingchange',paintRiderMap);
   function paintRiderProgress(progress){
@@ -1766,6 +1778,75 @@ if (document.body.dataset.role === 'passenger') {
     try{if(id===null)sessionStorage.removeItem('ep-open-ride');else sessionStorage.setItem('ep-open-ride',id);}catch{}
   }
   $('overview-tab').onclick=()=>{setTab(null);refresh().catch(feedback);};
+  const historyBox=$('trip-history'),historyKinds={arrival:'接機',departure:'送機',business:'商務'};
+  $('history-from').value=taipeiYmd().slice(0,7)+'-01';$('history-to').value=taipeiYmd();
+  let historyRev=0,historyBusy=false;
+  const historyStatus=msg=>driverStatus.set('feedback',msg||'');
+  function historyNode(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;}
+  function historyEdit(r,manual=false){
+    const box=historyNode('details',undefined,'history-row');
+    const head=historyNode('summary');
+    head.append(historyNode('span',(r.day||'')+' '+(r.dispatch_time||'時間待補')+'｜'+(historyKinds[r.kind]||'商務')+(r.flight?' '+r.flight:'')),
+                historyNode('span',r.start_at&&r.end_at?'已記工時':'待補工時'));
+    box.append(head);const form=historyNode('form',undefined,'history-edit');box.append(form);
+    const fields=[['day','派單日期','date'],['kind','行程類型','select'],['dispatch_time','派單時間','time'],['flight','航班','text'],
+                  ['start_at','實際開始（台灣時間）','datetime-local'],['end_at','實際結束（台灣時間）','datetime-local'],
+                  ['count','計薪單數','number'],['pay','本單薪資（元）','number']];
+    const inputs={};
+    for(const [key,title,type] of fields){const label=historyNode('label',title);let el=historyNode(type==='select'?'select':'input');
+      if(type==='select'){for(const [value,name] of Object.entries(historyKinds)){const op=historyNode('option',name);op.value=value;el.append(op);}}
+      else el.type=type;el.value=r[key]??'';if(key==='day')el.required=true;
+      if(type==='number'){el.min='0';el.max=key==='count'?'20':'9999999';el.step='1';if(key==='count')el.required=true;}
+      if(key==='flight')el.maxLength=7;
+      inputs[key]=el;label.append(el);form.append(label);}
+    const route=[r.pickup_city,r.dropoff_city].filter(Boolean).join(' → ');
+    if(route)form.append(historyNode('p',route,'history-note'));
+    if(r.original){const original=historyNode('details',undefined,'history-original');original.append(historyNode('summary','原始派單（已遮蔽）'),historyNode('pre',r.original,'history-original'));form.append(original);}
+    const buttons=historyNode('div',undefined,'history-buttons'),save=historyNode('button','儲存'),remove=historyNode('button',manual?'取消':'刪除','quiet');
+    save.type='submit';remove.type='button';buttons.append(save,remove);form.append(buttons);
+    remove.onclick=async()=>{if(manual){box.remove();return;}if(!confirm('刪除這筆歷史紀錄？統計與薪資將不再包含本單。'))return;
+      remove.disabled=true;try{await api('/api/driver/history/'+r.id,null,{action:'delete',revision:r.revision});await loadHistory();historyStatus('歷史已刪除');}catch(e){historyStatus(e.message);}finally{remove.disabled=false;}};
+    form.onsubmit=async e=>{e.preventDefault();if(save.disabled)return;save.disabled=true;
+      const values=Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,key==='count'?Number(input.value):key==='flight'?input.value.trim().toUpperCase():input.value]));
+      try{if(manual){await api('/api/driver/history/import',null,{records:[{...r,...values}]});}
+          else await api('/api/driver/history/'+r.id,null,{action:'edit',revision:r.revision,...values});
+        await loadHistory();historyStatus('歷史已儲存');}catch(e){historyStatus(e.message);}finally{save.disabled=false;}};
+    return box;
+  }
+  async function loadHistory(){
+    if(!historyBox.open)return;
+    const revision=++historyRev;const from=$('history-from').value,to=$('history-to').value;
+    if(!from||!to||from>to){historyStatus('請核對日期區間');return;}
+    $('history-refresh').disabled=true;
+    try{
+      const result=await api('/api/driver/history?from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to));
+      if(revision!==historyRev||!historyBox.open)return;
+      const summary=result.summary,stats=$('history-summary');stats.replaceChildren();
+      for(const [kind,label] of Object.entries(historyKinds)){const card=historyNode('div',undefined,'history-stat');card.append(historyNode('span',label),historyNode('strong',String(summary.counts[kind])+' 單'));stats.append(card);}
+      const hours=Math.floor(summary.minutes/60),minutes=summary.minutes%60;
+      $('history-work-note').hidden=false;tell('history-work-note',
+        '已填工時 '+hours+' 小時 '+minutes+' 分｜薪資 NT$'+summary.pay.toLocaleString('zh-TW')+
+        (summary.incomplete?'｜'+summary.incomplete+' 筆工時待補':'')+(summary.unpaid?'｜'+summary.unpaid+' 筆薪資待補':'')+
+        (result.persistent?'':'｜尚未設定永久資料庫，重啟會清空'));
+      const list=$('history-list');list.replaceChildren();
+      if(!result.records.length)list.append(historyNode('p','此區間沒有紀錄','history-note'));
+      for(const r of result.records)list.append(historyEdit(r));
+    }catch(e){if(revision===historyRev)historyStatus(e.message);}
+    finally{if(revision===historyRev)$('history-refresh').disabled=false;}
+  }
+  historyBox.addEventListener('toggle',()=>{if(historyBox.open)loadHistory();else{historyRev++;$('history-refresh').disabled=false;$('history-list').replaceChildren();$('history-summary').replaceChildren();$('history-work-note').hidden=true;}});
+  $('history-refresh').onclick=loadHistory;
+  $('history-add').onclick=()=>{const id='manual-'+(globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2));const row=historyEdit({id,day:taipeiYmd(),kind:'business',count:1,dispatch_time:'',flight:'',start_at:'',end_at:'',pay:'',original:''},true);$('history-list').prepend(row);row.open=true;};
+  $('history-import').onclick=async()=>{
+    if(historyBusy)return;const file=$('history-file').files?.[0];if(!file){historyStatus('請先選擇歷史 JSON');return;}
+    if(file.size>256*1024){historyStatus('檔案超過 256 KB');return;}
+    historyBusy=true;$('history-import').disabled=true;
+    try{const payload=JSON.parse(await file.text());if(!Array.isArray(payload.records))throw Error('歷史檔案格式錯誤');
+      const r=await api('/api/driver/history/import',null,{records:payload.records});$('history-file').value='';
+      await loadHistory();historyStatus('已匯入 '+r.added+' 筆，略過 '+r.skipped+' 筆重複');}
+    catch(e){historyStatus(e.message||'無法匯入');}finally{historyBusy=false;$('history-import').disabled=false;}
+  };
+
   function openRide(r){
     if(gpsStarting||gpsStopping)return;
     if(current?.id===r.id&&Boolean(current.link_expired)!==Boolean(r.link_expired)){stopWatch();show(r);return;}
@@ -2251,6 +2332,7 @@ if (document.body.dataset.role === 'passenger') {
       logoutRequested=true;driverStatus.paint();return;
     }
     logoutRequested=false;driverStatus.paint();
+    historyBox.open=false;$('history-list').replaceChildren();$('history-summary').replaceChildren();$('history-file').value='';
     $('sign-out').disabled=true;forgetLocationResume();
     try{
       // This sign-out only closes the local session. Never pause the trip from here.
@@ -2469,7 +2551,7 @@ if (document.body.dataset.role === 'passenger') {
   for(const action of ['pause','end']) $(''+action).onclick=async()=>{
     if(!current||renewingId===current.id||gpsStarting||gpsStopping||(action==='pause'&&remoteSharing()))return;
     const local=isLocal(current);
-    if(action==='end'&&!confirm(local?'結束這筆送機？':'結束後會移除原始派單，並停止位置與對話分享。要結束嗎？'))return;
+    if(action==='end'&&!confirm(local?'結束這筆送機？':'結束後會將已遮蔽派單及工時存入歷史，並停止位置與對話分享。要結束嗎？'))return;
     gpsStopping=true;stopWatch();paintDriverSharing();
     try{
       let result;
@@ -2478,7 +2560,7 @@ if (document.body.dataset.role === 'passenger') {
       current.active=false;
       paintDriverSharing();driverStatus.set('gps','');
       if(action==='end'){stopStandby();tripUpdates.delete(current.id);saveAddress(current.id,'','');saveRecipient(current.id,'');paintRecipient(null);saveDispatchNote(current.id,'');resetDispatchNote();dispatchTimes.delete(current.id);try{sessionStorage.removeItem('ep-dispatch-time-'+current.id);}catch{}clearTimeout(flightTimer);clearTimeout(riderTimer);resetRiderMap();setTab(null);current=null;token='';driverStatus.set('feedback','');}
-      if(action==='end')showDoneMascot();
+      if(action==='end'){showDoneMascot();if(historyBox.open)await loadHistory();}
       if(result?.receipt==='line_shared')driverStatus.set('feedback','感謝頁已附 LINE');
       if(result?.receipt==='no_viewer')driverStatus.set('feedback','乘客端未保留 LINE');
       await refresh();
