@@ -629,8 +629,15 @@ DRIVER_COOKIE = 'ep_driver'
 DRIVER_SESSION_SECONDS = 8 * 60 * 60
 
 # Only these structured dispatch fields are eligible for driver sync.
+def dispatch_terminal(ride):
+    key='dropoff' if ride.get('kind')=='departure' else 'pickup' if ride.get('kind')=='arrival' else ''
+    text=ride.get('details',{}).get(key,'')
+    m=re.search(r'(?:桃園(?:國際)?機場|桃機)\s*(?:第([一二12])航[廈厦]|T([12]))',text,re.I)
+    return ('T1' if (m.group(1) or m.group(2)) in ('一','1') else 'T2') if m else ''
+
+
 def dispatch_fields(data):
-    limits={'recipient':16,'pickup':120,'dropoff':120,'note':300,'approach_minutes':3,'stop':120,'rider_name':60,'pickup_until':5,'dropoff_pending':1}
+    limits={'recipient':16,'pickup':120,'dropoff':120,'note':300,'approach_minutes':3,'stop':120,'rider_name':60,'pickup_until':5,'dropoff_pending':1,'flight_scheduled':5}
     if not isinstance(data,dict) or data.keys()-limits.keys():
         return None
     fields={}
@@ -642,7 +649,7 @@ def dispatch_fields(data):
             return None
         if key=='approach_minutes' and value and (not re.fullmatch(r'[1-9][0-9]{0,2}',value) or int(value)>180):
             return None
-        if key=='pickup_until' and value and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',value):
+        if key in ('pickup_until','flight_scheduled') and value and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',value):
             return None
         if key=='dropoff_pending' and value not in ('','1'):
             return None
@@ -963,7 +970,7 @@ class Pickup:
 
     def ride_flight(self, ride):
         kind=ride['kind']
-        if kind=='business':return {'state':'unavailable'}
+        if kind=='business' or not ride.get('flight'):return {'state':'unavailable'}
         day=ride['day'] if kind=='arrival' else ride.get('flight_day','')
         if not day:return {'state':'unavailable'}
         override=self.flight_lookup if kind=='arrival' else self.departure_lookup
@@ -1333,7 +1340,10 @@ class Pickup:
                 self.cleanup(now)
                 rows=[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'],
                            dispatch_time=r['dispatch_time'],
-                           **({'rider_name':r.get('details',{}).get('rider_name',''),'pickup_until':r.get('details',{}).get('pickup_until','')} if r['kind']=='business' else {}),
+                           rider_name=r.get('details',{}).get('rider_name',''),
+                           flight_scheduled=r.get('details',{}).get('flight_scheduled','') if r['kind']=='departure' and r['flight'] else '',
+                           pickup_until=r.get('details',{}).get('pickup_until','') if r['kind']=='business' else '',
+                           terminal=dispatch_terminal(r),
                            link_expired=now>=r['expires'],
                            flight_day=r.get('flight_day',''),
                            photo_version=visible_photo_version(r) if now<r['expires'] else '',
@@ -1346,7 +1356,7 @@ class Pickup:
             if env.get('QUERY_STRING')=='summary=1':
                 results={}
                 for r in rows:
-                    if r['link_expired'] or r['kind']=='business':
+                    if r['link_expired'] or r['kind']=='business' or not r['flight']:
                         continue
                     flight=(r['kind'],r['flight'],r['flight_day'] if r['kind']=='departure' else r['day'])
                     if flight not in results:
@@ -1356,7 +1366,7 @@ class Pickup:
                             results[flight]={}
                     info=results[flight]
                     if info.get('state')=='available':
-                        r['terminal']=info.get('terminal','')
+                        r['terminal']=info.get('terminal') or r.get('terminal','')
                     r.update(driver_flight_labels(info,now,r['kind']))
             return 200, {'persistent':self.store is not None,'rides':rows,
                          'wait_page':os.getenv('PICKUP_WAIT_PAGE')=='1'}, None
@@ -1382,7 +1392,7 @@ class Pickup:
                 return 400, {'error':'請核對抵達日'},None
             if day.isoformat() != date or not 0 <= (day - now.date()).days <= 1:
                 return 400, {'error':'抵達日限今天或明天（台灣）'},None
-            if kind!='business' and not FLIGHT.fullmatch(f):
+            if (kind=='arrival' or (kind=='departure' and f)) and not FLIGHT.fullmatch(f):
                 return 400, {'error':'請填機票上的航班，例如 5J310'},None
             plate=data.get('plate','')
             phone=data.get('phone','')
@@ -1407,7 +1417,7 @@ class Pickup:
                     return 400, {'error':'車照無法使用，請重新選取或移除。'},None
                 snapshot={'jpeg':jpeg,'plate':plate,'version':secrets.token_urlsafe(12)}
             if kind=='business':f=''
-            flight_day=data.get('flight_day','') if kind=='departure' else date if kind=='arrival' else ''
+            flight_day=data.get('flight_day','') if kind=='departure' and f else date if kind=='arrival' else ''
             if flight_day and flight_day not in (date,(day+dt.timedelta(days=1)).isoformat()):
                 return 400, {'error':'請核對起飛日'},None
             if not isinstance(flight_day,str):

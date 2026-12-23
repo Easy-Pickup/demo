@@ -11,8 +11,12 @@ async function api(path, key, data) {
   if (data !== undefined) {
     options.method='POST';h['Content-Type']='application/json';options.body=JSON.stringify(data);
   }
-  const res = await fetch(path, options);
-  const payload = await res.json();
+  let res,payload;
+  try{res=await fetch(path,options);payload=await res.json();}
+  catch(e){
+    const error=new Error(data===undefined?'重新連線中':'連線中斷，請確認後重試');
+    error.network=true;throw error;
+  }
   if(res.status===401&&path.startsWith('/api/driver/')&&path!=='/api/driver/session')onDriverUnauthorized();
   if (!res.ok) throw Object.assign(new Error(payload.error || '連線失敗'),{status:res.status,code:payload.code,opensAt:payload.opens_at,remainingMs:payload.remaining_ms,followupLine:payload.code==='trip_completed'?cleanFollowupLine(payload.line):''});
   return payload;
@@ -38,6 +42,10 @@ function terminalLabel(raw){
   if(/^(?:T?1|第[一1]航[廈厦])$/.test(value))return 'T1';
   if(/^(?:T?2|第[二2]航[廈厦])$/.test(value))return 'T2';
   return '';
+}
+function dispatchTerminal(value){
+  const m=String(value||'').normalize('NFKC').match(/(?:桃園(?:國際)?機場|桃機)\s*(?:第([一二12])航[廈厦]|T([12]))/i);
+  return m?(['一','1'].includes(m[1]||m[2])?'T1':'T2'):'';
 }
 function flightLine(terminal,status='',full=false){
   const t=terminalLabel(terminal);
@@ -443,7 +451,7 @@ function parseBusinessDispatch(input,today) {
   }
   return rows.slice(0,20);
 }
-function parseDispatch(input,today) {
+function parseLegacyDispatch(input,today) {
   const base=Date.parse(today+'T00:00:00Z'), year=Number(today.slice(0,4));
   const seen=new Set(), rows=[];
   const original=input.slice(0,6000).split(/\r?\n/);
@@ -486,8 +494,9 @@ function parseDispatch(input,today) {
     }).filter(value=>value!==null);
     const times=[...new Set(labeled)];
     const headerTime=dispatchClock(tail);
-    const time=times.length===1?times[0]:type==='接機'&&!times.length?headerTime:'';
-    const checkTime=times.length>1||times.includes('')||(type==='送機'&&!time&&!!headerTime);
+    const headerPickup=type==='送機'&&!flights.length&&headerTime;
+    const time=times.length===1?times[0]:!times.length&&(type==='接機'||headerPickup)?headerTime:'';
+    const checkTime=times.length>1||times.includes('')||(type==='送機'&&!times.length&&!!headerTime);
     const suffix='-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
     const dates=(m[1]?[Number(m[1])]:[year,year-1,year+1]).map(y=>y+suffix).filter(d=>{
       const n=Date.parse(d+'T00:00:00Z');return Number.isFinite(n)&&new Date(n).toISOString().slice(0,10)===d;
@@ -496,14 +505,76 @@ function parseDispatch(input,today) {
     const delta=(Date.parse(date)-base)/86400000;
     const flight=flights.length===1?flights[0]:'';
     const reason=!date?'日期無效':flights.length>1?'請核對航班':
-      !flight?'找不到航班號':delta!==0&&delta!==1?'非今日或明日':'';
+      !flight&&type==='接機'?'找不到航班號':delta!==0&&delta!==1?'非今日或明日':'';
     const dedup=rawOrder;
     if(seen.has(dedup))continue;
-    seen.add(dedup);rows.push({date,time,checkTime,type,flight,reason,eligible:!reason,rawOrder,...dispatchAddresses(rawOrder)});
+    seen.add(dedup);
+    const addresses=dispatchAddresses(rawOrder);
+    if(type==='送機'&&!addresses.dropoff){
+      const terminalLine=lines.slice(index+1,boundary).map(x=>x.trim()).find(x=>/^桃園(?:國際)?機場\s*(?:第[一二12]航[廈厦]|T[12])$/i.test(x));
+      if(terminalLine)addresses.dropoff=terminalLine.slice(0,120);
+    }
+    const nameLine=lines.slice(index+1,boundary).map(x=>x.trim()).find(x=>/^.{1,60}?(?:\+886[- ()]*0?9|09)(?:[- ()]*\d){8}\s*[:：]?$/i.test(x));
+    const rider_name=nameLine?nameLine.replace(/(?:\+886[- ()]*0?9|09)(?:[- ()]*\d){8}\s*[:：]?$/,'').trim().slice(0,60):'';
+    rows.push({date,time,checkTime,type,flight,reason,eligible:!reason,rawOrder,rider_name,...addresses});
     if(rows.length>=20)break;
   }
   return {rows:[...rows,...parseBusinessDispatch(input,today)].slice(0,20)};
 }
+
+function dispatchTimestamp(value){
+  const v=String(value||'').normalize('NFKC');
+  const m=v.match(/(20\d{2})[\/-](\d{1,2})[\/-](\d{1,2})(?!\d)/);
+  if(!m)return {date:'',time:''};
+  const date=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+  const n=Date.parse(date+'T00:00:00Z');
+  return Number.isFinite(n)&&new Date(n).toISOString().slice(0,10)===date?{date,time:dispatchClock(v.slice(m.index+m[0].length))}:{date:'',time:''};
+}
+function parseServiceOrder(rawOrder,today){
+  const lines=rawOrder.split(/\r?\n/).map(v=>v.normalize('NFKC').trim());
+  const re=/^(服務項目|起點|終點|航班編號|預定時間|表訂時間|抵達時間|車型|乘客姓名|聯絡電話|手機|電話)\s*:?\s*(.*)$/;
+  const fields={};
+  for(let i=0;i<lines.length;i++){
+    const m=lines[i].match(re);if(!m)continue;
+    const next=(lines[i+1]||'').trim();
+    fields[m[1]]=m[2]||(!re.test(next)?next:'');
+  }
+  if(!/機場接送/.test(fields['服務項目']||''))return null;
+  const pickup=(fields['起點']||'').slice(0,120),dropoff=(fields['終點']||'').slice(0,120);
+  const airport=v=>/^(?:臺灣)?(?:桃園(?:國際)?機場|桃機)(?:\s|第|T[12]|$)/i.test(v);
+  const fromAirport=airport(pickup),toAirport=airport(dropoff);
+  const type=fromAirport&&!toAirport?'接機':toAirport&&!fromAirport?'送機':'';
+  const flight=String(fields['航班編號']||'').toUpperCase().replace(/[\s-]/g,'');
+  const validFlight=/^(?:[A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])\d{1,4}[A-Z]?$/.test(flight);
+  const pickupAt=dispatchTimestamp(fields['預定時間']), scheduled=dispatchTimestamp(fields['表訂時間']), arrived=dispatchTimestamp(fields['抵達時間']);
+  const chosen=type==='送機'?pickupAt:arrived.date?arrived:scheduled.date?scheduled:pickupAt;
+  const date=chosen.date,time=chosen.time;
+  const delta=(Date.parse(date)-Date.parse(today))/86400000;
+  const flight_day=type==='送機'?(scheduled.date||date):date;
+  const reason=!type?'請核對起訖與接送類型':!pickup||!dropoff?'請核對起訖地址':!date?'日期無效':
+    delta!==0&&delta!==1?'非今日或明日':flight&&!validFlight?'請核對航班':type==='接機'&&!validFlight?'找不到航班號':
+    type==='送機'&&validFlight&&![date,new Date(Date.parse(date)+86400000).toISOString().slice(0,10)].includes(flight_day)?'請核對起飛日':'';
+  const name=(fields['乘客姓名']||'').slice(0,60);
+  return {date,time,type,flight:validFlight?flight:'',flight_day:validFlight?flight_day:'',scheduled_time:scheduled.time,
+    checkTime:!time,reason,eligible:!reason,rawOrder,pickup,dropoff,rider_name:name};
+}
+function parseDispatch(input,today){
+  const original=input.slice(0,6000).split(/\r?\n/);
+  const starts=original.flatMap((line,i)=>/^服務項目(?:\s*[:：]|\s*$)/.test(line.trim())?[i]:[]);
+  if(!starts.length)return parseLegacyDispatch(input,today);
+  const rows=[];
+  if(starts[0])rows.push(...parseLegacyDispatch(original.slice(0,starts[0]).join('\n'),today).rows);
+  for(const [j,start] of starts.entries()){
+    const end=starts[j+1]??original.length;
+    const legacy=original.findIndex((line,i)=>i>start&&i<end&&/^(?:(?:20\d{2})[年/.-])?\d{1,2}[月/.-]\d{1,2}.*(?:接機|送機|商務接送)/.test(line.trim()));
+    const raw=original.slice(start,legacy>=0?legacy:end).join('\n').trim();
+    const row=parseServiceOrder(raw,today);
+    if(row)rows.push(row);
+    if(legacy>=0)rows.push(...parseLegacyDispatch(original.slice(legacy,end).join('\n'),today).rows);
+  }
+  return {rows:rows.slice(0,20)};
+}
+
 function updateState(){return {seen:new Map(),pending:new Map()};}
 function trackUpdate(state,type,version,label,acknowledged){
   if(!version){state.pending.delete(type);return;}
@@ -561,7 +632,7 @@ if (document.body.dataset.role === 'passenger') {
       passengerPhotoReady=true;paintCarIdentity();
     }catch{if(request===passengerPhotoRequest)passengerPhotoVersion='';}
   }
-  let point=null, driverMapUntil=0, driverMapDay='', expiryTimer=null, isDeparture=false;
+  let point=null, driverMapUntil=0, driverMapDay='', lastTripDay='', expiryTimer=null, isDeparture=false;
   const driverUpdates=updateState();
   const paintDriverUpdates=()=>renderUpdate('driver-panel','driver',driverUpdates);
   $('driver-update-seen').onclick=async()=>{
@@ -769,7 +840,7 @@ if (document.body.dataset.role === 'passenger') {
     const requestedEpoch=reportEpoch;
     try {
       const d = await api('/api/passenger/state',key);
-      $('claim').hidden=true;passengerNotice();
+      $('claim').hidden=true;passengerNotice();lastTripDay=d.day||'';passengerStatus.set('connection');
       const departure=d.kind!=='arrival';isDeparture=departure;
       document.title='Easy Pickup｜'+rideKindLabel(d.kind)+'進度';
       $('arrival-report').hidden=departure;
@@ -794,10 +865,17 @@ if (document.body.dataset.role === 'passenger') {
       }else clearLocation();
       reportOpened();
     } catch(e) {
-      if((!e.status||e.status===429||e.status>=500)&&point&&driverMapDay===taipeiYmd()){
-        driverMapUntil=0;clearTimeout(expiryTimer);paintMap();
+      if(!e.status||e.status===429||e.status>=500){
+        if(lastTripDay===taipeiYmd()){
+          driverMapUntil=0;clearTimeout(expiryTimer);paintMap();
+          passengerStatus.set('connection','重新連線中');
+        }else{
+          clearLocation();passengerChat.configure();driverPanel();$('rider').hidden=true;
+          passengerNotice('重新連線中');
+        }
         setTimeout(update,10000);return;
       }
+      lastTripDay='';
       document.title='Easy Pickup｜接送行程';
       clearLocation();
       passengerStatus.clear();paintLatestReport();paintDriverTitle();passengerPhoto();passengerChat.configure();showContact();driverPanel();
@@ -941,10 +1019,10 @@ if (document.body.dataset.role === 'passenger') {
   }
   $('route-form').onsubmit=async e=>{
     e.preventDefault();if(!current)return;
-    const r=current, patch={pickup:$('route-pickup').value.trim(),dropoff:$('route-dropoff').value.trim()};
+    const r=current, patch={pickup:$('route-pickup').value.trim(),dropoff:$('route-dropoff').value.trim(),rider_name:$('route-rider-name').value.trim()};
     if(r.kind==='business')Object.assign(patch,{stop:$('route-stop').value.trim(),rider_name:$('route-rider-name').value.trim(),dropoff_pending:$('route-dropoff-pending').checked?'1':''});
     if(isLocal(r)){saveAddress(r.id,patch.pickup,patch.dropoff);paintRoute(r);return;}
-    if(await writeDetails(r,patch)&&current===r){paintRoute(r);if(r.kind==='business')paintDetails(r);}
+    if(await writeDetails(r,patch)&&current===r){paintDetails(r);}
   };
   $('route-pickup').oninput=$('route-dropoff').oninput=()=>{
     $('route-preview').hidden=true;$('route-link').hidden=true;$('route-link').removeAttribute('href');
@@ -977,7 +1055,7 @@ if (document.body.dataset.role === 'passenger') {
   function paintDetails(r){
     paintRecipient(r.id);paintRoute(r);
     $('approach-form').hidden=r.kind!=='arrival'||isLocal(r)||r.link_expired;
-    if(r.kind==='business'){tell('trip',[rideKindLabel(r.kind),r.day.slice(5).replace('-','/'),r.details?.rider_name||r.rider_name||''].filter(Boolean).join('　'));paintPickupTime(r);}
+    tell('trip',[r.flight,rideKindLabel(r.kind),r.day.slice(5).replace('-','/'),r.details?.rider_name||r.rider_name||''].filter(Boolean).join('　'));if(r.kind!=='arrival')paintPickupTime(r);
     if(!$('approach-minutes').matches?.(':focus'))$('approach-minutes').value=r.details?.approach_minutes||'';
     paintDetailControls(r);
   }
@@ -1059,7 +1137,7 @@ if (document.body.dataset.role === 'passenger') {
     $('edit-pickup-time').hidden=!(departure||business);
     $('pickup-until-edit').hidden=!business;$('pickup-until-label').hidden=!business;
     $('pickup-until-edit').value=r.details?.pickup_until||'';
-    const dateHint=departure&&!isLocal(r)&&!r.link_expired?
+    const dateHint=departure&&r.flight&&!isLocal(r)&&!r.link_expired?
       (!r.flight_day?' · 起飛日待確認':r.flight_day!==r.day?' · 隔日起飛':''):'';
     tell('pickup-time-summary',(time?'上車時間 '+time+(business&&r.details?.pickup_until?'–'+r.details.pickup_until:''):'設定上車時間')+dateHint);
     $('pickup-time-edit').value=time;
@@ -1091,13 +1169,18 @@ if (document.body.dataset.role === 'passenger') {
     tell('date-label',isDeparture||business?'上車日':'抵達日');
     tell('time-label',timeLabel(isDeparture||business));
     $('ride-time').required=isDeparture||business;
-    $('flight-field').hidden=business;$('flight').required=!business;
+    $('flight-field').hidden=business;$('flight').required=!business&&!isDeparture;
+    tell('flight-label',isDeparture?'航班（選填）':'航班');
     $('business-fields').hidden=!business;
-    $('departure-flight-day').hidden=!isDeparture;
-    $('flight-day').required=isDeparture;
-    if(isDeparture&&!$('flight-day').value)$('flight-day').value=$('day').value;
+    syncDraftFlightDay();
   };
-  $('day').onchange=()=>{if($('ride-kind').value==='departure')$('flight-day').value=$('day').value;};
+  function syncDraftFlightDay(){
+    const need=$('ride-kind').value==='departure'&&!!$('flight').value.trim();
+    $('departure-flight-day').hidden=!need;$('flight-day').required=need;$('flight-scheduled-draft').disabled=!need;
+    if(need&&!$('flight-day').value)$('flight-day').value=$('day').value;
+  }
+  $('flight').oninput=syncDraftFlightDay;
+  $('day').onchange=()=>{if($('ride-kind').value==='departure')$('flight-day').value=$('day').value;syncDraftFlightDay();};
   $('ride-kind').addEventListener('change',()=>{
     $('ride-time').value='';driverStatus.set('time-check');
   });
@@ -1196,15 +1279,16 @@ if (document.body.dataset.role === 'passenger') {
     if(!note.trim()){driverStatus.set('restore-dispatch-status','請先貼上原始派單。');return;}
     await syncDispatchNote(note);
   };
-  let draftOriginal='';
+  let draftOriginal='',draftRow=null,dispatchCandidates=[];
   function dispatchStatus(message=''){
     driverStatus.set('dispatch-result',message);
   }
   function showDraft(r){
+    draftRow=r||null;
     const departure=r?.type==='送機';
     $('ride-kind').value=r?.type==='商務接送'?'business':departure?'departure':'arrival';$('ride-kind').onchange();
     $('day').value=r?.date||today;$('flight').value=r?.flight||'';
-    $('flight-day').value=departure?$('day').value:'';
+    $('flight-day').value=departure&&r?.flight?(r.flight_day||$('day').value):'';$('flight-scheduled-draft').value=departure&&r?.flight?(r.scheduled_time||''):'';syncDraftFlightDay();
     $('ride-time').value=r?.time?r.time.padStart(5,'0'):'';
 
     $('pickup-draft').value=r?.pickup||'';$('dropoff-draft').value=r?.dropoff||'';
@@ -1268,7 +1352,7 @@ if (document.body.dataset.role === 'passenger') {
       const v=syncedProfile?savedDriverVehicle():driverContact(),photo=photoForPlate(v.plate);
       const result=await api('/api/driver/rides',null,{business_batch:rows,batch_nonce:businessNonce,dispatch_original:businessOriginal,
         line:savedFollowupLine(),...v,...(photo?{photo_jpeg:photo}:{})});
-      $('dispatch-text').value='';hideDraft();$('new-ride').open=false;
+      $('dispatch-text').value='';dispatchCandidates=[];hideDraft();$('new-ride').open=false;
       dispatchStatus('已新增 '+result.rides.length+' 筆行程');await refresh().catch(()=>{});
     }catch(err){dispatchStatus(err.message||'未確認儲存，請重試。');}
     finally{businessBusy=false;controls.forEach(c=>c.disabled=false);}
@@ -1276,15 +1360,20 @@ if (document.body.dataset.role === 'passenger') {
   function hideDraft(){
     $('business-batch').hidden=true;$('business-rows').replaceChildren();businessOriginal='';businessNonce='';
     $('book').hidden=true;$('dispatch-review').hidden=true;$('dispatch-review').open=false;
-    tell('dispatch-note','');draftOriginal='';
+    tell('dispatch-note','');draftOriginal='';draftRow=null;
   }
   $('dispatch-text').oninput=()=>{
-    hideDraft();$('dispatch-options').replaceChildren();$('dispatch-options').hidden=true;dispatchStatus();
+    hideDraft();dispatchCandidates=[];$('dispatch-options').replaceChildren();$('dispatch-options').hidden=true;dispatchStatus();
   };
-  $('manual-dispatch').onclick=()=>{hideDraft();$('dispatch-options').replaceChildren();$('dispatch-options').hidden=true;showDraft(null);};
+  $('manual-dispatch').onclick=()=>{hideDraft();dispatchCandidates=[];$('dispatch-options').replaceChildren();$('dispatch-options').hidden=true;showDraft(null);};
   $('parse-dispatch').onclick=()=>{
     hideDraft();
     const parsed=parseDispatch($('dispatch-text').value,today);
+    dispatchCandidates=parsed.rows;
+    renderDispatchCandidates();
+  };
+  function renderDispatchCandidates(){
+    const parsed={rows:dispatchCandidates};
     const eligible=parsed.rows.filter(r=>r.eligible);
     const options=$('dispatch-options');options.replaceChildren();options.hidden=true;
     if(parsed.rows.length>0&&parsed.rows.every(r=>r.type==='商務接送'&&r.eligible)&&new Set(parsed.rows.map(r=>r.rawOrder)).size===1){showBusinessBatch(parsed.rows);return;}
@@ -1297,7 +1386,7 @@ if (document.body.dataset.role === 'passenger') {
       b.disabled=!r.eligible;b.onclick=()=>showDraft(r);li.append(b);return li;
     }));
     options.hidden=!parsed.rows.length;
-  };
+  }
   let riderTimer=null, riderRevision=0, riderUrl=null, riderMapUntil=0, riderMapTimer=null, remoteSharingTimer=null;
   function paintRiderMap() {
     const active=riderUrl&&!document.hidden&&!document.prerendering&&!$('manage').hidden;
@@ -1371,6 +1460,7 @@ if (document.body.dataset.role === 'passenger') {
       const status=await api('/api/driver/rides/'+id+'/passenger-point',null);
       const {meeting,progress}=status, point=status.point||status.last_point;
       if(current?.id!==id||revision!==riderRevision)return;
+      driverStatus.set('rider-connection');
       if(typeof status.driver_sharing==='boolean'&&watch===null&&!gpsStarting&&!gpsStopping)current.active=status.driver_sharing;
       setRemoteSharing(current,status.remote_location_ttl_ms);
       const pillar=current.kind==='arrival'&&status.passenger_status_kind!=='progress'&&meeting?.number?meeting.number+' 號柱':'';
@@ -1391,8 +1481,12 @@ if (document.body.dataset.role === 'passenger') {
       if(current?.id!==id||revision!==riderRevision)return;
       if(e.status===404){driverChat.configure();setRemoteSharing(current,0);}
       tell('rider-opened','暫時讀不到乘客狀態');shown('rider-map-state','');
-      if((!e.status||e.status===429||e.status>=500)&&riderUrl&&current.day===taipeiYmd()){
-        clearTimeout(riderMapTimer);markRiderLocationStale();riderTimer=setTimeout(()=>riderPoint(id),5000);return;
+      if(!e.status||e.status===429||e.status>=500){
+        driverStatus.set('rider-connection','重新連線中');
+        if(current.day===taipeiYmd()){
+          if(riderUrl){clearTimeout(riderMapTimer);markRiderLocationStale();}
+          riderTimer=setTimeout(()=>riderPoint(id),5000);return;
+        }
       }
       resetRiderMap();
       $('arrival-progress').hidden=true;
@@ -1622,8 +1716,9 @@ if (document.body.dataset.role === 'passenger') {
       const b=document.createElement('button');b.type='button';b.className='quiet';
       const route=document.createElement('span');
       const status=document.createElement('span');status.className='trip-list-status';
-      const change=flightTimeParts(r.flight_change,r.kind,r.flight_time,r.flight_day||r.day);
-      route.textContent=[r.day.replaceAll('-','/').slice(5),change&&r.kind==='arrival'?'':timeOf(r)+(r.kind==='business'&&r.pickup_until?'–'+r.pickup_until:''),rideKindLabel(r.kind),r.flight,r.kind==='business'?r.rider_name:''].filter(Boolean).join('　');
+      const change=flightTimeParts(r.flight_change,r.kind,r.flight_time,r.flight_day||r.day)||
+        (r.kind==='departure'&&r.flight&&r.flight_scheduled?{label:'派單表訂起飛',after:r.flight_scheduled}:null);
+      route.textContent=[r.day.replaceAll('-','/').slice(5),change&&r.kind==='arrival'?'':timeOf(r)+(r.kind==='business'&&r.pickup_until?'–'+r.pickup_until:''),rideKindLabel(r.kind),r.flight,r.rider_name||''].filter(Boolean).join('　');
       const summary=flightLine(r.terminal);
       const pillar=r.kind==='arrival'&&r.passenger_status_kind!=='progress'&&Number.isInteger(r.meeting_number)&&r.meeting_number>=1&&r.meeting_number<=99?r.meeting_number+' 號柱':'';
       status.textContent=r.link_expired?'已逾期':pillar||stageLabels[r.passenger_stage]||(r.opened_at?'乘客已開啟':'');
@@ -1652,7 +1747,7 @@ if (document.body.dataset.role === 'passenger') {
       b.onclick=()=>openRide(r);return b;
     });
     const list=$('trip-tabs');
-    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.rider_name,r.pickup_until,r.link_expired,r.active,timeOf(r),r.passenger_stage,r.meeting_number,r.passenger_status_kind,r.opened_at,r.flight_label,r.terminal,r.flight_day,r.flight_change,r.flight_time]));
+    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.rider_name,r.pickup_until,r.link_expired,r.active,timeOf(r),r.passenger_stage,r.meeting_number,r.passenger_status_kind,r.opened_at,r.flight_label,r.terminal,r.flight_day,r.flight_change,r.flight_time,r.flight_scheduled]));
     if(list.dataset.signature!==signature){list.replaceChildren(...buttons);list.dataset.signature=signature;}
     return rides;
   };
@@ -1681,10 +1776,11 @@ if (document.body.dataset.role === 'passenger') {
     panel.hidden=!parts.length&&!context;
   }
   function paintDriverTerminal(raw,status='',change=null,kind='arrival',flightTime=null){
-    const summary=flightLine(raw);
+    const summary=flightLine(raw||dispatchTerminal(kind==='departure'?current?.details?.dropoff:current?.details?.pickup));
     const manual=kind==='arrival'&&current&&status!=='已取消'&&!['已抵達','已出發'].includes(status)?rideTime(current):'';
+    const pastedSchedule=kind==='departure'&&current?.flight&&status!=='已取消'&&!['已抵達','已出發'].includes(status)?current.details?.flight_scheduled:'';
     let time=flightTimeParts(change,kind,flightTime,current?.flight_day||current?.day)||
-      (manual?{label:'派單預估',after:manual}:null);
+      (manual?{label:'派單預估',after:manual}:pastedSchedule?{label:'派單表訂起飛',after:pastedSchedule}:null);
     if(time&&flightTime?.type==='actual'&&
       (kind==='arrival'&&status==='已抵達'||kind==='departure'&&status==='已出發')){
       time={...time,label:status};status='';
@@ -1698,7 +1794,7 @@ if (document.body.dataset.role === 'passenger') {
   }
   let flightRevision=0;
   const driverFlight=async(id)=>{
-    if(current?.id!==id)return;
+    if(current?.id!==id||!current.flight)return;
     const revision=++flightRevision;
     try {
       const f=await api('/api/driver/rides/'+id+'/flight',null);
@@ -1739,16 +1835,16 @@ if (document.body.dataset.role === 'passenger') {
     $('arrival-progress').hidden=true;drawRiderUpdates(riderUpdates(r.id));
     $('meeting-driver').hidden=true;
     const local=isLocal(r);
-    $('edit-flight-day').hidden=!departure||local||r.link_expired;
+    $('edit-flight-day').hidden=!departure||!r.flight||local||r.link_expired;
     $('flight-day-value').value=r.flight_day||r.day;
     $('enable-link').hidden=!local||r.link_expired;
     clearTimeout(riderTimer);riderRevision++;resetRiderMap();paintRiderProgress(null);tell('meeting-driver','');tell('passenger-point','');if(!local&&!r.link_expired)riderPoint(r.id);
-    tell('trip',[r.flight,rideKindLabel(r.kind),r.day.slice(5).replace('-','/'),r.kind==='business'?r.rider_name:''].filter(Boolean).join('　'));
+    tell('trip',[r.flight,rideKindLabel(r.kind),r.day.slice(5).replace('-','/'),r.details?.rider_name||r.rider_name||''].filter(Boolean).join('　'));
     $('edit-pickup-time').open=false;driverStatus.set('pickup-time-status','');paintPickupTime(r);
     resetDispatchNote(true);
     paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind,r.flight_time);
     paintDriverLoad(r);
-    clearTimeout(flightTimer);if(r.kind!=='business'&&!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
+    clearTimeout(flightTimer);if(r.kind!=='business'&&r.flight&&!local&&!r.link_expired&&(!departure||r.flight_day))driverFlight(r.id);
     $('driver-location').open=Boolean(r.active&&!r.link_expired);
     paintDriverSharing();driverStatus.set('gps','');
     paintRiderPresence(r,{opened_at:r.opened_at});
@@ -2065,9 +2161,10 @@ if (document.body.dataset.role === 'passenger') {
   };
   resumeDriver().catch(err=>showLogin(err.status===401?'':err.message));
   $('refresh').onclick=()=>Promise.all([refresh(),refreshVehicleProfile(),refreshPersonalArt()]).catch(feedback);
+  let bookingBusy=false;
   $('book').onsubmit=async(e)=>{
     e.preventDefault();
-    if($('book').hidden)return;
+    if($('book').hidden||bookingBusy)return;
     if(watch!==null){driverStatus.set('feedback','先暫停位置分享。');return;}
     try{
       if(profileSaving){driverStatus.set('feedback','車輛儲存中');return;}
@@ -2078,29 +2175,40 @@ if (document.body.dataset.role === 'passenger') {
       if(rawRecipient&&!recipient){driverStatus.set('feedback','請核對聯絡電話。');return;}
       const kind=$('ride-kind').value, departure=kind==='departure',business=kind==='business', day=$('day').value, flight=business?'':$('flight').value.trim().toUpperCase();
       if(departure&&(day!==today&&day!==tomorrow)){driverStatus.set('feedback','上車日限今天或明天。');return;}
-      if(departure&&(!time||!/^([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])\d{1,4}[A-Z]?$/.test(flight))){driverStatus.set('feedback','請核對時間與航班。');return;}
+      if(departure&&(!time||flight&&!/^([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])\d{1,4}[A-Z]?$/.test(flight))){driverStatus.set('feedback','請核對時間與航班。');return;}
       const details={
         pickup:$('pickup-draft').value.trim(),dropoff:$('dropoff-draft').value.trim(),
-        recipient
+        recipient,rider_name:$('name-draft').value.trim(),
+        ...(departure&&flight&&$('flight-scheduled-draft').value?{flight_scheduled:$('flight-scheduled-draft').value}:{})
       };
       if(business){
         const until=clock24($('until-draft').value);if(!time||!details.pickup||(until&&until<time)){dispatchStatus('請核對上車時間與地址');return;}
         Object.assign(details,{rider_name:$('name-draft').value.trim(),stop:$('stop-draft').value.trim(),pickup_until:until,dropoff_pending:$('pending-draft').checked?'1':''});
       }
       const photo=photoForPlate(v.plate), line=savedFollowupLine();
-      const r=await api('/api/driver/rides',null,{line,day,flight,details,kind,dispatch_time:time,flight_day:departure?$('flight-day').value:business?'':day,...v,...(photo?{photo_jpeg:photo}:{}),...(note.trim()?{dispatch_original:note}:{})});
+      bookingBusy=true;$('book').querySelector('button').disabled=true;
+      const r=await api('/api/driver/rides',null,{line,day,flight,details,kind,dispatch_time:time,flight_day:departure?(flight?$('flight-day').value:''):business?'':day,...v,...(photo?{photo_jpeg:photo}:{}),...(note.trim()?{dispatch_original:note}:{})});
       $('pickup-draft').value='';$('dropoff-draft').value='';
       if(time){
         dispatchTimes.set(r.id,time);
         try{sessionStorage.setItem('ep-dispatch-time-'+r.id,time);}catch{}
       }
       $('recipient-draft').value='';$('recipient-options').replaceChildren();
-      $('dispatch-text').value='';hideDraft();
-      $('ride-time').value='';
+      const selected=draftRow;
+      dispatchCandidates=selected?dispatchCandidates.filter(row=>row!==selected):[];
+      hideDraft();$('ride-time').value='';
       $('dispatch-options').replaceChildren();$('dispatch-options').hidden=true;
-      dispatchStatus();
-      show(r,r.passenger);driverStatus.set('feedback','');await refresh();
+      if(dispatchCandidates.length){
+        $('dispatch-text').value=[...new Set(dispatchCandidates.map(row=>row.rawOrder))].join('\n\n');
+        renderDispatchCandidates();
+        dispatchStatus('已新增 1 筆，請確認其餘行程');
+        await refresh().catch(()=>{});
+      }else{
+        $('dispatch-text').value='';dispatchStatus();
+        show(r,r.passenger);driverStatus.set('feedback','');await refresh();
+      }
     }catch(err){feedback(err);}
+    finally{bookingBusy=false;$('book').querySelector('button').disabled=false;}
   };
   $('enable-link').onclick=async()=>{
     const old=current;
@@ -2182,6 +2290,11 @@ if (document.body.dataset.role === 'passenger') {
         }catch(err){
           if(seq===session){
             if(autoUntilFirst){failedResume();return;}
+            if(!err.status||err.status===429||err.status>=500){
+              driverGPSUpdated=0;clearTimeout(gpsFreshTimer);paintDriverSharing();
+              if(current?.id===id)driverStatus.set('gps','重新連線中');
+              return;
+            }
             if(err.status===409){
               stopWatch();paintDriverSharing();
               try{
