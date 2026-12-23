@@ -55,6 +55,21 @@ const legacy='12/24（10:30）送機\n桃園機場第二航廈\n\n測試科技\n
   assert.equal(await page.locator('#edit-flight-day').isVisible(),false);
   assert.equal((await api('/api/driver/rides/'+r.id+'/dispatch-original')).original,legacy);
   assert.equal(await page.locator('#ride-chat').evaluate(el=>el.previousElementSibling.classList.contains('route-actions')),true);
+  const tsaRaw='12/24 松山機場 B7501—13:10)接機\n測試公司\n甲先生0900-123-456\n下車地點\n測試路315號\n來來簽單';
+  await page.locator('#overview-tab').click();
+  if(!(await page.locator('#dispatch-text').isVisible()))await page.locator('#new-ride > summary').click();
+  await page.locator('#dispatch-text').fill(tsaRaw);await page.locator('#parse-dispatch').click();
+  assert.equal(await page.locator('#flight').inputValue(),'B7501');
+  assert.equal(await page.locator('#pickup-draft').inputValue(),'松山機場');
+  await page.locator('#book button').click();await page.locator('#manage').waitFor({state:'visible'});
+  assert.equal(await page.locator('#driver-terminal').textContent(),'松山機場');
+  const tsa=(await api('/api/driver/rides?summary=1')).rides.find(x=>x.flight==='B7501');
+  assert.equal(tsa.airport,'TSA');assert.equal((await api('/api/driver/rides/'+tsa.id+'/flight')).state,'unavailable');
+  assert(!output.includes('LOOKUP B7501'),'TSA must never query TPE flight provider');
+  await page.reload();await page.locator('#manage').waitFor({state:'visible'});
+  assert.equal(await page.locator('#driver-terminal').textContent(),'松山機場');
+  console.log('PASS: Songshan imported, saved, reopened, shown on driver page; zero TPE lookup for TSA');
+
   // New independent same-day fictional ride, no flight. Browser-only geolocation fixture.
   const live=await page.evaluate(async()=>await (await fetch('/api/driver/rides',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({day:'2026-12-23',flight:'',kind:'departure',dispatch_time:'17:55',plate:'TEST-123',phone:'0900123456',details:{pickup:'測試地點',dropoff:'桃園機場第一航廈',recipient:'0900000001',rider_name:'測試'}})})).json());
   assert(live.id);

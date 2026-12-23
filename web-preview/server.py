@@ -629,6 +629,21 @@ DRIVER_COOKIE = 'ep_driver'
 DRIVER_SESSION_SECONDS = 8 * 60 * 60
 
 # Only these structured dispatch fields are eligible for driver sync.
+def dispatch_airport(ride):
+    kind=ride.get('kind')
+    if kind not in ('arrival','departure'):return ''
+    key='dropoff' if kind=='departure' else 'pickup'
+    def code(text):
+        if re.search(r'(?:台北|臺北)?松山(?:國際)?機場|(?:^|[^A-Z0-9])TSA(?![A-Z0-9])',text,re.I):return 'TSA'
+        if re.search(r'桃園(?:國際)?機場|桃機|(?:^|[^A-Z0-9])TPE(?![A-Z0-9])',text,re.I):return 'TPE'
+        return ''
+    explicit=code(ride.get('details',{}).get(key,''))
+    if explicit:return explicit
+    # Existing imported LINE ride may have the airport only in its date-led header.
+    first=next((line.strip() for line in ride.get('dispatch_original','').splitlines() if line.strip()),'')
+    return code(first) if re.match(r'^(?:20\d{2}[年/.-])?\d{1,2}[月/.-]\d{1,2}',first) else ''
+
+
 def dispatch_terminal(ride):
     key='dropoff' if ride.get('kind')=='departure' else 'pickup' if ride.get('kind')=='arrival' else ''
     text=ride.get('details',{}).get(key,'')
@@ -970,7 +985,7 @@ class Pickup:
 
     def ride_flight(self, ride):
         kind=ride['kind']
-        if kind=='business' or not ride.get('flight'):return {'state':'unavailable'}
+        if kind=='business' or not ride.get('flight') or dispatch_airport(ride)=='TSA':return {'state':'unavailable'}
         day=ride['day'] if kind=='arrival' else ride.get('flight_day','')
         if not day:return {'state':'unavailable'}
         override=self.flight_lookup if kind=='arrival' else self.departure_lookup
@@ -1343,7 +1358,7 @@ class Pickup:
                            rider_name=r.get('details',{}).get('rider_name',''),
                            flight_scheduled=r.get('details',{}).get('flight_scheduled','') if r['kind']=='departure' and r['flight'] else '',
                            pickup_until=r.get('details',{}).get('pickup_until','') if r['kind']=='business' else '',
-                           terminal=dispatch_terminal(r),
+                           terminal=dispatch_terminal(r),airport=dispatch_airport(r),
                            link_expired=now>=r['expires'],
                            flight_day=r.get('flight_day',''),
                            photo_version=visible_photo_version(r) if now<r['expires'] else '',
@@ -1356,7 +1371,7 @@ class Pickup:
             if env.get('QUERY_STRING')=='summary=1':
                 results={}
                 for r in rows:
-                    if r['link_expired'] or r['kind']=='business' or not r['flight']:
+                    if r['link_expired'] or r['kind']=='business' or not r['flight'] or r.get('airport')=='TSA':
                         continue
                     flight=(r['kind'],r['flight'],r['flight_day'] if r['kind']=='departure' else r['day'])
                     if flight not in results:

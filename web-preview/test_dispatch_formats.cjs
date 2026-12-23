@@ -22,3 +22,8 @@ assert.equal(c.parseDispatch(a.replace('2026-12-24(四) 05:00','2026-12-30(三) 
 assert(c.smsDraft({...r,kind:'departure',day:date,dispatchTime:r.time},'https://example.test').includes('12/24 10:30'));
 assert(!c.smsDraft({...r,kind:'departure',day:date,dispatchTime:r.time},'').includes('班機'));
 console.log('PASS: 2 structured orders, separate source, missing flight, header time, terminal, contact/name, mixed, arrival, next-day flight, invalid fields, SMS');
+const tsa=c.parseDispatch('12/24 松山機場  B7501—13:10)接機\n測試公司\n甲先生0900-123-456\n下車地點\n測試路315號\n來來簽單',today).rows[0];
+assert.equal(tsa.flight,'B7501');assert.equal(tsa.time,'13:10');assert.equal(tsa.pickup,'松山機場');assert.equal(tsa.dropoff,'測試路315號');assert(tsa.eligible);
+assert.equal(c.flightLine('T1','',false,'TSA'),'松山機場');
+const tsa2=c.parseDispatch(service('B7501','13:10','13:10','1','測試路1號','甲*維',true).replace('桃園機場 第1航廈','台北松山機場'),today).rows[0];assert.equal(tsa2.type,'接機');
+console.log('PASS: Songshan legacy and structured trips, no false Taoyuan label');
