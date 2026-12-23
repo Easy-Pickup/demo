@@ -740,7 +740,7 @@ def inferred_dispatch_name(ride):
     lines=[unicodedata.normalize('NFKC',x).strip() for x in raw.splitlines() if x.strip() and not re.fullmatch(r'[=\-—* ]+',x.strip())]
     phone=re.compile(r'(?:\+886[ ()-]*0?9|09)(?:[ ()-]*\d){8}')
     label=re.compile(r'^(乘客姓名|乘客名稱|乘客|姓名|搭乘人|聯絡人)\s*:?\s*(.*)$')
-    titles=r'(?:資深工程師|資深專員|資深經理|工程師|專員|副理|經理|主任|先生|小姐|女士|老師)?'
+    titles=r'(?:資深工程師|資深專員|資深經理|工程師|專員|副理|經理|副處長|處長|課長|組長|部長|廠長|總監|總經理|董事長|主任|先生|小姐|女士|老師)?'
     def clean_name(value):
         value=value.strip(' :：,，')
         if not value or len(value)>60 or re.search(r'公司|科技|企業|集團|飯店|酒店|機場|地點|地址|電話|手機|簽單|上車|下車|聯絡|乘客|航班|服務|預定|抵達|轉乘|確認|道路|樓層',value):return ''
@@ -768,7 +768,14 @@ def inferred_dispatch_name(ride):
         ph=phone.search(line)
         if not ph:continue
         before=line[:ph.start()].strip(' :：')
-        if not before and i:before=lines[i-1]
+        # A separate phone label can occur between the name and number,
+        # or directly before the number. Walk back only over phone labels.
+        phone_label=lambda v:bool(re.fullmatch(r'(?:行動電話|聯絡電話|乘客電話|行動手機|手機號碼|手機|電話號碼|電話)\s*:?',v))
+        if not before or phone_label(before):
+            j=i-1
+            while j>=0 and phone_label(lines[j]):j-=1
+            before=lines[j] if j>=0 else ''
+
         tag=label.match(before)
         if tag:before=tag[2]
         n=clean_name(before)

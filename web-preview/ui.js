@@ -3,7 +3,7 @@ const tell = (id, text) => { $(id).textContent = text; };
 function maskedTripName(value){
   if(typeof value!=='string'||!value.trim())return '';
   return value.normalize('NFKC').split(/[、,，;；\/／]/).map(part=>{
-    const name=part.trim().replace(/(?:資深工程師|資深專員|工程師|專員|副理|經理|先生|小姐|女士)$/u,'').trim();
+    const name=part.trim().replace(/(?:資深工程師|資深專員|資深經理|工程師|專員|副理|經理|副處長|處長|課長|組長|部長|廠長|總監|總經理|董事長|主任|先生|小姐|女士|老師)$/u,'').trim();
     if(!name)return '***';
     if(/^[㐀-鿿]\*+[㐀-鿿]?$/u.test(name))return name;
     if(/^[㐀-鿿]{2,4}$/u.test(name))return name[0]+'*'+(name.length>2?name.slice(-1):'');

@@ -19,6 +19,12 @@ class TestNameRecovery(unittest.TestCase):
   self.check('乘客姓名\n王小明','陳怡君',{'rider_name':'陳怡君'})
   self.check('測試科技\n0900000001','')
   self.check('乘客姓名\n聯絡電話\n0900000001','')
+ def test_title_and_labeled_mobile(self):
+  self.check('12/24 MU5001—16:30接機 MU5001\n測試科技\n\n陳小明處長 0900-000001\n下車地點\n測試路99號','陳小明處長')
+  self.check('12/24(13:30)接機BR169\n測試科技\n 黃小凱\n行動電話\n0900000002\n下車地點\n測試路99號','黃小凱')
+  self.check('黃小凱\n行動電話：0900000002','黃小凱')
+  self.check('測試科技\n行動電話\n0900000002','')
+  self.check('陳小明處長 0900000001','陳小明處長',{'rider_name':'陳小明處長'})
  def test_no_original(self):
   self.check('','')
 if __name__=='__main__':unittest.main()

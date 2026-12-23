@@ -1,9 +1,11 @@
 {
-  "version": "0.13.98",
-  "base": "65bad41",
+  "version": "0.13.99",
+  "base": "755984a",
   "files": {
-    "web-preview/server.py": "d372603cc28571dd13748c9b0f19e8c7a22bb85a5e43a35aaf3c83dd3872eb16",
-    "web-preview/test_name_recovery.py": "cebe3ad31188b7fbfa28de92477b83c343cd1b83593c9236585e054d5e01dd41",
-    "web-preview/test_route_list_e2e.cjs": "26cd0bcc34417f4cc468b1f408e10a0fe6009e8919f10fec9a8a180b3a8a69f0"
+    "web-preview/server.py": "eb50466e50de7e26a48cd139b8267515fecd2bfb689919894291e38e0a210d4f",
+    "web-preview/ui.js": "214ffb19010977425cb1bbc17fa708980b5d30aceb46ca20ee9fda2482a860ee",
+    "web-preview/driver.html": "ee9862b35e8e74d067445a775b0473dc43f3d21f826ae2b04996ea42cff42fb5",
+    "web-preview/test_name_recovery.py": "9c1fd56bcdaabf23f2e0da62571d78f76c314d353f3d8c1428a0cdc7fb41a02e",
+    "web-preview/test_route_list_e2e.cjs": "538f6b6355bf2d4989f35ca2e1bee002fed7e585adbad0e879a049711396d70f"
   }
 }
