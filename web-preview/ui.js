@@ -1939,7 +1939,13 @@ if (document.body.dataset.role === 'passenger') {
       const clock=document.createElement('strong');clock.className='trip-list-time';clock.textContent=timeline.shownTime;route.append(clock,'　');
       route.append([rideKindLabel(r.kind),r.flight,r.rider_name||''].filter(Boolean).join('　'));
       if(r.payment_note){const cash=document.createElement('strong');cash.className='trip-payment-note';cash.textContent=r.payment_note;route.append('　',cash);}
-      const summary=flightLine(r.terminal,'',false,r.airport||'');
+      let from=r.route_from||'',to=r.route_to||'';
+      const terminal=terminalLabel(r.terminal);
+      if(terminal&&(!r.airport||r.airport==='TPE')){
+        if(r.kind==='arrival'&&(from==='機場'||from==='桃機'))from='桃機 '+terminal;
+        if(r.kind==='departure'&&(to==='機場'||to==='桃機'))to='桃機 '+terminal;
+      }
+      const summary=from||to?(from||'待確認')+' → '+(to||'待確認'):flightLine(r.terminal,'',false,r.airport||'');
       const pillar=r.kind==='arrival'&&r.passenger_status_kind!=='progress'&&Number.isInteger(r.meeting_number)&&r.meeting_number>=1&&r.meeting_number<=99?r.meeting_number+' 號柱':'';
       status.textContent=r.link_expired?'已逾期':pillar||stageLabels[r.passenger_stage]||(r.opened_at?'乘客已開啟':'');
       status.hidden=!status.textContent;
@@ -1970,7 +1976,7 @@ if (document.body.dataset.role === 'passenger') {
       b.onclick=()=>openRide(r);buttons.push(b);
     }
     const list=$('trip-tabs');
-    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.rider_name,r.pickup_until,r.link_expired,r.active,timeOf(r),r.passenger_stage,r.meeting_number,r.passenger_status_kind,r.opened_at,r.flight_label,r.terminal,r.airport,r.flight_day,r.flight_change,r.flight_time,r.flight_scheduled,r.payment_note]));
+    const signature=JSON.stringify(rides.map((r,i)=>[r.id,r.kind,r.rider_name,r.pickup_until,r.link_expired,r.active,timeOf(r),r.passenger_stage,r.meeting_number,r.passenger_status_kind,r.opened_at,r.flight_label,r.terminal,r.airport,r.flight_day,r.flight_change,r.flight_time,r.flight_scheduled,r.payment_note,r.route_from,r.route_to]));
     if(list.dataset.signature!==signature){list.replaceChildren(...buttons);list.dataset.signature=signature;}
     return rides;
   };

@@ -1,16 +1,13 @@
 {
-  "version": "0.13.94",
-  "base": "f4545ed",
+  "version": "0.13.95",
+  "base": "43d0b75",
   "files": {
-    "web-preview/driver_contacts.py": "b409b6d20e7d6f36ef74faf28430d0c9ceed9c0d43575ac6e45cf5904cc2cb31",
-    "web-preview/trip_history.py": "4b3c629515c84e2e84a66594293f82840131a822c34170cb01b862746429e1ce",
-    "web-preview/ride_store.py": "dbb5f3ac05dccf7ff847ec4b9bc5355312a94301081efc68df0302f88ebf2612",
-    "web-preview/server.py": "6ffb2149de2e6f26a99372ecce088c98c58ba891ffd30b2b7a08175af55127f4",
-    "web-preview/driver.html": "8bf78d1e9ea264067977cdd9b38306fccd15cdc294214345b6a99a48757d9753",
-    "web-preview/style.css": "5a025a31dec8596a04f117c3a743eef4c11a65bbf3566bdb9635c0262300152d",
-    "web-preview/ui.js": "d381e18c2968a172d917eb068f510b366c296033e1a930a209e120dcc93229e9",
-    "web-preview/test_driver_contacts.py": "15e1ca270cd143e5dde6764a8b0835b9b01b7e1f175a9d961616ae676ba84b00",
-    "web-preview/test_contacts_e2e.cjs": "2bdb9822cf8ee4ddef95d598f813fa91a83203b31cbda5dbeac2ef1deb7a5e82"
+    "web-preview/server.py": "968dff8a2464e03a4ae44de3835d55f36cab474fb483b6fb3b0f76747183b64f",
+    "web-preview/ui.js": "d50a040074c55864c95193d8cfcd36d2671786e148de999476cb7e162a47cdc9",
+    "web-preview/driver.html": "eb33a1dcf2d3af69f4ac91eb02a49fc6b95bb10f5ea805f7acc9a9fae091a755",
+    "web-preview/style.css": "de3c6f8b234a7e14e4a176a1d879ab19d783caa40f6692e7b6e6d70bf557d7ab",
+    "web-preview/test_route_list.py": "3060a33faff6b6701439a041ee7f9b46dfa4e54077863a028f36c1c458d5a1e1",
+    "web-preview/test_route_list_e2e.cjs": "4bc4af836e85d5f2476b0c7495a51d083dc0c06588c30acd4e9ae71e5efceb59"
   },
-  "tests": "5 focused API and history tests pass; mobile contact CRUD/search/reload and history E2E pass; 102/103 full regression including retry, one known Windows SQLite temp cleanup error. Render PostgreSQL/iPhone pending."
+  "tests": "7 focused Python tests passed; route list 390px browser E2E and existing dispatch browser full workflow passed. Render and physical phones pending."
 }

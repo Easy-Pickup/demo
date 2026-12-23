@@ -433,3 +433,5 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 .contact-book-actions{display:flex;gap:.35rem;flex-wrap:wrap;align-items:center;justify-content:flex-end}
 .contact-book-actions a,.contact-book-actions button{margin:0;white-space:nowrap}
 .history-route{display:block;font-weight:500;font-size:.9rem;margin:.25rem 0}
+
+.trip-list-meta .trip-list-terminal{font-size:.92rem;font-weight:650;line-height:1.35;white-space:normal;overflow-wrap:anywhere}

@@ -661,6 +661,48 @@ def dispatch_airport(ride):
     return airport_code(first) if re.match(r'^(?:20\d{2}[年/.-])?\d{1,2}[月/.-]\d{1,2}',first) else ''
 
 
+
+# Public area only for the compact driver list. Never include street/door numbers.
+COUNTY_HINTS={
+ '新竹縣':('竹北','竹東','新豐','湖口','新埔','關西','寶山','芎林','橫山','北埔','峨眉','尖石','五峰'),
+ '新竹市':('香山',),
+ '苗栗縣':('頭份','竹南','後龍','通霄','苑裡','銅鑼','苗栗','公館','三義','卓蘭','大湖','南庄','造橋','頭屋','三灣','獅潭','泰安','西湖'),
+ '桃園市':('中壢','平鎮','八德','大溪','龜山','蘆竹','大園','楊梅','觀音','新屋','龍潭'),
+ '新北市':('板橋','三重','新莊','新店','土城','樹林','林口','淡水','汐止','永和','中和','五股','泰山','鶯歌','三峽','八里','蘆洲'),
+ '台北市':('松山','內湖','南港','北投','士林','文山','萬華','大同','大安','中山','中正','信義'),
+ '台中市':('西屯','北屯','南屯','太平','大里','豐原','清水','沙鹿','梧棲','大雅','潭子','烏日','霧峰','后里','東勢','大甲'),
+ '台南市':('新營','善化','新市','永康','安平'),
+ '高雄市':('左營','鼓山','鳳山','小港','前鎮','岡山','楠梓','三民'),
+ '彰化縣':('員林','鹿港','和美'),
+ '宜蘭縣':('羅東','頭城','礁溪'),
+ '南投縣':('草屯','埔里'),
+ '雲林縣':('斗六','虎尾'),
+ '屏東縣':('潮州',),
+}
+def list_county(text):
+    text=unicodedata.normalize('NFKC',str(text or '')).strip()
+    # Explicit county/city wins over a similarly named street or district.
+    for city in CITIES:
+        if city in text:return city.replace('臺','台')
+    for city,hints in COUNTY_HINTS.items():
+        for hint in hints:
+            if text==hint or re.search(re.escape(hint)+r'(?:市|區|鄉|鎮)',text):return city
+    return ''
+
+def driver_route_areas(ride):
+    details=ride.get('details') or {}
+    kind=ride.get('kind','')
+    pickup=list_county(details.get('pickup',''))
+    dropoff=list_county(details.get('dropoff',''))
+    code=dispatch_airport(ride)
+    airport={'TPE':'桃機','TSA':'松山'}.get(code,AIRPORT_NAMES.get(code,''))
+    if kind=='arrival':
+        pickup=airport or '機場'
+    elif kind=='departure':
+        dropoff=airport or '機場'
+    # An unknown other endpoint is deliberately not guessed.
+    return dict(route_from=pickup,route_to=dropoff)
+
 def dispatch_terminal(ride):
     key='dropoff' if ride.get('kind')=='departure' else 'pickup' if ride.get('kind')=='arrival' else ''
     text=ride.get('details',{}).get(key,'')
@@ -807,7 +849,7 @@ CHARACTER_MAX_BYTES = 150 * 1024
 CHARACTER_BODY_LIMIT = 208 * 1024
 
 from ufirst_import import read_orders
-from trip_history import archive_ride, normalized as normalize_history, valid_date, redact_dispatch, summarize, route_area
+from trip_history import archive_ride, normalized as normalize_history, valid_date, redact_dispatch, summarize, route_area, CITIES
 from driver_contacts import normalize_contact
 
 def dispatch_original(value):
@@ -1510,7 +1552,8 @@ class Pickup:
                            opened_at=r.get('opened_at','') if now<r['expires'] else '',
                            passenger_stage=(r.get('progress') or {}).get('stage',''),
                            passenger_status_kind=passenger_status_kind(r),
-                           meeting_number=(r.get('meeting') or {}).get('number') if r['kind']=='arrival' else None)
+                           meeting_number=(r.get('meeting') or {}).get('number') if r['kind']=='arrival' else None,
+                           **driver_route_areas(r))
                       for i,r in self.rides.items()]
             if env.get('QUERY_STRING')=='summary=1':
                 results={}
