@@ -13,7 +13,7 @@ let output='';server.stdout.on('data',d=>output+=d);server.stderr.on('data',d=>p
  await page.goto(origin+'/');await page.locator('#secret').fill('isolated-test-secret-20261223');await page.locator('#sign-in').click();await page.locator('#console').waitFor({state:'visible'});
  const rides=await page.evaluate(async()=>{
  const payloads=[
- {kind:'departure',dispatch_time:'08:30',flight:'BR765',flight_day:'2026-12-23',details:{pickup:'新竹縣竹北市測試路99號',dropoff:'桃園機場 第二航廈',rider_name:'王小明'}},
+ {kind:'departure',dispatch_original:'乘客姓名\n王小明\n聯絡電話\n0900000001',dispatch_time:'08:30',flight:'BR765',flight_day:'2026-12-23',details:{pickup:'新竹縣竹北市測試路99號',dropoff:'桃園機場 第二航廈',rider_name:''}},
  {kind:'arrival',dispatch_time:'12:30',flight:'B7501',details:{pickup:'松山機場',dropoff:'新竹市測試路99號',rider_name:'李美'}},
  {kind:'business',dispatch_time:'15:30',flight:'',details:{pickup:'桃園市觀音區測試路99號',dropoff:'新竹縣測試路99號',rider_name:'陳*仁'}}
  ];const result=[];

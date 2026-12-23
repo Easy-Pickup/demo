@@ -730,6 +730,67 @@ def dispatch_payment_note(ride):
     return ''
 
 
+def inferred_dispatch_name(ride):
+    """Read-only recovery of an unambiguous missing name from the saved original."""
+    details=ride.get('details',{})
+    saved=details.get('rider_name','')
+    if saved:return saved
+    raw=ride.get('dispatch_original','')
+    if not raw:return ''
+    lines=[unicodedata.normalize('NFKC',x).strip() for x in raw.splitlines() if x.strip() and not re.fullmatch(r'[=\-—* ]+',x.strip())]
+    phone=re.compile(r'(?:\+886[ ()-]*0?9|09)(?:[ ()-]*\d){8}')
+    label=re.compile(r'^(乘客姓名|乘客名稱|乘客|姓名|搭乘人|聯絡人)\s*:?\s*(.*)$')
+    titles=r'(?:資深工程師|資深專員|資深經理|工程師|專員|副理|經理|主任|先生|小姐|女士|老師)?'
+    def clean_name(value):
+        value=value.strip(' :：,，')
+        if not value or len(value)>60 or re.search(r'公司|科技|企業|集團|飯店|酒店|機場|地點|地址|電話|手機|簽單|上車|下車|聯絡|乘客|航班|服務|預定|抵達|轉乘|確認|道路|樓層',value):return ''
+        parts=re.split(r'[、,，;；/／]',value)
+        result=[]
+        for name in parts:
+            name=name.strip()
+            if re.fullmatch(r'[\u3400-\u9fff]{2,4}'+titles,name) or re.fullmatch(r'[\u3400-\u9fff]\*+[\u3400-\u9fff]?',name) or re.fullmatch(r'[A-Za-z][A-Za-z .\'-]{1,45}',name):
+                result.append(name)
+            else:return ''
+        return '、'.join(result)
+    def digits(v):
+        number=re.sub(r'\D','',v)
+        if number.startswith('886'):number='0'+number[3:].lstrip('0')
+        return number
+    linked=[];explicit=[];named=[]
+    recipient=digits(details.get('recipient',''))
+    for i,line in enumerate(lines):
+        m=label.match(line)
+        if m:
+            value=m[2] or (lines[i+1] if i+1<len(lines) else '')
+            n=clean_name(phone.split(value,maxsplit=1)[0])
+            if n:
+                (explicit if m[1]!='聯絡人' else named).append(n)
+        ph=phone.search(line)
+        if not ph:continue
+        before=line[:ph.start()].strip(' :：')
+        if not before and i:before=lines[i-1]
+        tag=label.match(before)
+        if tag:before=tag[2]
+        n=clean_name(before)
+        if n:linked.append((n,digits(ph.group())))
+    def unique(seq):
+        values=list(dict.fromkeys(seq))
+        return values[0] if len(values)==1 else ''
+    if len(set(explicit))==1:return explicit[0]
+    if len(set(explicit))>1:return ''
+    if recipient:
+        matched=unique(n for n,nr in linked if nr==recipient)
+        if matched:return matched
+        if linked and any(nr!=recipient for _,nr in linked):return ''
+    return unique([n for n,_ in linked]+named)
+
+def driver_display_details(ride):
+    details=dict(ride.get('details',{}))
+    recovered=inferred_dispatch_name(ride)
+    if recovered and not details.get('rider_name'):details['rider_name']=recovered
+    return details
+
+
 def dispatch_fields(data):
     limits={'recipient':16,'pickup':120,'dropoff':120,'note':300,'approach_minutes':3,'stop':120,'rider_name':60,'pickup_until':5,'dropoff_pending':1,'flight_scheduled':5}
     if not isinstance(data,dict) or data.keys()-limits.keys():
@@ -1552,7 +1613,7 @@ class Pickup:
                 self.cleanup(now)
                 rows=[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'],
                            dispatch_time=r['dispatch_time'],
-                           rider_name=r.get('details',{}).get('rider_name',''),
+                           rider_name=inferred_dispatch_name(r),
                            flight_scheduled=r.get('details',{}).get('flight_scheduled','') if r['kind']=='departure' and r['flight'] else '',
                            pickup_until=r.get('details',{}).get('pickup_until','') if r['kind']=='business' else '',
                            terminal=dispatch_terminal(r),airport=dispatch_airport(r),payment_note=dispatch_payment_note(r),
@@ -1681,7 +1742,7 @@ class Pickup:
                     return 404, notfound, None
                 saved=ride.get('details',{})
                 if method=='GET':
-                    return 200, {'details':saved,'dispatch_time':ride['dispatch_time']},None
+                    return 200, {'details':driver_display_details(ride),'dispatch_time':ride['dispatch_time']},None
                 patch=dispatch_fields(data.get('details',{}))
                 mode=data.get('mode','edit')
                 time=data.get('dispatch_time','')

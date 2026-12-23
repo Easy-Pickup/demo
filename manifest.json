@@ -1,9 +1,9 @@
 {
-  "version": "0.13.97",
-  "base": "ba494c2",
+  "version": "0.13.98",
+  "base": "65bad41",
   "files": {
-    "web-preview/ui.js": "a5ccfe9da75167124e07bf541864db428b4b62cddad39c22f41c681e799e1ea0",
-    "web-preview/driver.html": "2c81f55a151a48b909d4d2d51effc2fd7b3d690dac50201d102c7110e3fac6e1",
-    "web-preview/test_route_list_e2e.cjs": "c0508474faa2a0febd58100acd5b84df905ca5606bba724bb3b9d5b4f62f01a4"
+    "web-preview/server.py": "d372603cc28571dd13748c9b0f19e8c7a22bb85a5e43a35aaf3c83dd3872eb16",
+    "web-preview/test_name_recovery.py": "cebe3ad31188b7fbfa28de92477b83c343cd1b83593c9236585e054d5e01dd41",
+    "web-preview/test_route_list_e2e.cjs": "26cd0bcc34417f4cc468b1f408e10a0fe6009e8919f10fec9a8a180b3a8a69f0"
   }
 }

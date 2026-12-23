@@ -1,2 +1,2 @@
-Easy Pickup 0.13.97
-Mask passenger names in trip list and trip heading; editable source names unchanged. Based on 0.13.96 ba494c2, original link function preserved. Mobile-width test and focused unit tests passed. Not deployed.
+Easy Pickup 0.13.98
+Read-only missing driver-display name recovery from the saved original order. No overwrite, no external lookup. Ambiguous names remain blank. Existing masking and original-order link retained. Mobile-width browser and 10 focused unit tests passed. Not deployed.
