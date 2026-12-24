@@ -220,6 +220,7 @@ button.contact-icon{position:relative;width:44px;padding:0}
 .driver-car-group .driver-card-side{text-align:left;min-width:0}
 .rider-heading{display:block}
 .rider-receipt{display:block;font-size:.95rem;font-weight:700;color:#176e67;text-align:left;overflow-wrap:anywhere;line-height:1.4;margin:0 0 8px;min-width:0}.rider-receipt:empty{display:none}
+.rider-receipt.driver-receipt-confirmed{border:2px solid #b42318;border-radius:10px;background:#fff5f4;color:#92251d;padding:10px 12px;font-weight:800;line-height:1.45}
 
 #driver-car-color,#driver-car-model{display:block}
 #driver-car-model{font-weight:600}

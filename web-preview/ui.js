@@ -694,6 +694,10 @@ function passengerReceiptLabel(report){
   if(report.kind==='progress'||(report.kind==='location'&&report.location_state==='shared'))return '司機已收到，準備前往。';
   return '';
 }
+function paintPassengerReceipt(node,text,confirmed){
+  if(node.textContent!==text)node.textContent=text;
+  node.classList.toggle('driver-receipt-confirmed',Boolean(text&&confirmed));
+}
 function updateState(){return {seen:new Map(),pending:new Map()};}
 function trackUpdate(state,type,version,label,acknowledged){
   if(!version){state.pending.delete(type);return;}
@@ -720,11 +724,11 @@ function renderUpdate(card,prefix,state){
 }
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
-  let latestReceipt='';
+  let latestReceipt='',latestReceiptConfirmed=false;
   const passengerStatus=makeActionStatus(message=>{
     const text=message||latestReceipt;
     for(const [id,value] of [['arrival-receipt',isDeparture?'':text],['departure-receipt',isDeparture?text:'']])
-      if($(id).textContent!==value)tell(id,value);
+      paintPassengerReceipt($(id),value,!message&&latestReceiptConfirmed);
   });
   const passengerChat=makeRideChat('passenger','driver-contact','call','text-driver',passengerStatus.set);
   let passengerPhotoVersion='', passengerPhotoRequest=0, passengerPhotoReady=false;
@@ -831,6 +835,7 @@ if (document.body.dataset.role === 'passenger') {
       const label=passengerReceiptLabel(report);
       if(label)text=label+' '+taipeiClock.format(new Date(report.seen_at));
     }
+    latestReceiptConfirmed=Boolean(text);
     latestReceipt=text||(!seen&&pillar&&!isDeparture?'已送出：'+pillar:
       !seen&&report?.kind==='location'&&report.location_state==='shared'?'已分享位置':'');
     passengerStatus.paint();

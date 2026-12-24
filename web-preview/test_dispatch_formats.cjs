@@ -62,3 +62,17 @@ assert.equal(c.passengerReceiptLabel({kind:'location',location_state:'cleared',s
 console.log('PASS: new labeled order, original extras, mixed formats and isolation, invalid values, readiness receipt');
 const tomorrow=c.parseDispatch(named('ZZ130','09:00','2026/12/25','王小明','0900000001'),'2026-12-24').rows[0];
 assert.equal(tomorrow.date,'2026-12-25');assert.equal(tomorrow.time,'09:00');assert.equal(tomorrow.eligible,true);
+
+// Confirmed receipt is visually distinct from a transient, pending, or empty status.
+const classes=new Set(),receiptNode={textContent:'',classList:{toggle(k,v){if(v)classes.add(k);else classes.delete(k)}}};
+c.paintPassengerReceipt(receiptNode,'司機已收到，準備前往。',true);
+assert(classes.has('driver-receipt-confirmed'));
+c.paintPassengerReceipt(receiptNode,'正在回報…',false);
+assert(!classes.has('driver-receipt-confirmed'));
+c.paintPassengerReceipt(receiptNode,'司機已收到，前往 15 號中，請稍候。',true);
+assert(classes.has('driver-receipt-confirmed'));
+c.paintPassengerReceipt(receiptNode,'已送出：16 號',false);
+assert(!classes.has('driver-receipt-confirmed'));
+c.paintPassengerReceipt(receiptNode,'',true);
+assert(!classes.has('driver-receipt-confirmed'));
+console.log('PASS: confirmed receipt red frame, pending and empty not framed');

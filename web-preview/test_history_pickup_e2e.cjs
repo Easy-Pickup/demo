@@ -20,11 +20,11 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  await passenger.locator('#hall-step').click();assert(await passenger.locator('#meeting-picker').isVisible());assert.equal(sent.length,0);assert.equal(await passenger.locator('#meeting-unknown').count(),0);
  await passenger.locator('#meeting-select').selectOption('15');await passenger.locator('#meeting-picker').waitFor({state:'hidden'});
  assert.equal(sent.length,1);assert(sent[0].endsWith('/meeting'));
- assert(!(await passenger.locator('#arrival-receipt').textContent()).includes('前往'));
+ assert(!(await passenger.locator('#arrival-receipt').textContent()).includes('前往'));assert(!(await passenger.locator('#arrival-receipt').getAttribute('class')).includes('driver-receipt-confirmed'));
  await page.waitForFunction(()=>document.querySelector('#meeting-driver').textContent.includes('15'),null,{timeout:18000});await page.locator('#passenger-update-seen').waitFor({state:'visible',timeout:18000});await page.locator('#passenger-update-seen').click();
  // Older unseen progress may have been superseded by the meeting just sent.
  await passenger.waitForFunction(()=>document.querySelector('#arrival-receipt').textContent.includes('司機已收到，前往 15 號中，請稍候。'),null,{timeout:18000});
- await passenger.reload();await passenger.waitForFunction(()=>document.querySelector('#arrival-receipt').textContent.includes('司機已收到，前往 15 號中，請稍候。'),null,{timeout:18000});
+ await passenger.reload();await passenger.waitForFunction(()=>document.querySelector('#arrival-receipt').textContent.includes('司機已收到，前往 15 號中，請稍候。')&&document.querySelector('#arrival-receipt').classList.contains('driver-receipt-confirmed'),null,{timeout:18000});
  await post('/api/driver/history/import',{records:[{id:'history-e2e-000001',kind:'departure',day:'2026-12-23',dispatch_time:'12:30',flight:'ZZ112',start_at:'2026-12-23T12:00',end_at:'2026-12-23T13:30',pay:'500',count:1,original:'12/23 送機 桃園機場\n上車地址：苗栗縣竹南鎮測試路99號'}]});
  await page.reload();await page.locator('#console').waitFor({state:'visible'});
  if(!(await page.locator('#history-list').isVisible()))await page.locator('#trip-history > summary').click();
