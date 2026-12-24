@@ -444,6 +444,7 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 /* A single current choice, not a checklist. No numbers or connecting arrows. */
 .arrival-flow{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;list-style:none;margin:0;padding:0}
 .arrival-flow .arrival-step{margin:0;padding:0;min-width:0}
+.ready-hint{font-size:.85rem;color:#476460;margin:4px 0 3px 2.7rem;line-height:1.45;overflow-wrap:anywhere}
 .arrival-flow button{min-height:50px;position:relative;text-align:left;padding:9px 12px 9px 2.7rem;width:100%;min-width:0;border:1px solid #cbded9;border-radius:9px;overflow-wrap:anywhere}
 .arrival-flow button::before{content:'';position:absolute;left:.65rem;top:50%;width:1.5rem;height:1.5rem;display:grid;place-items:center;border:2px solid #8eaaa4;background:#fff;color:#075850;border-radius:50%;font-size:1rem;line-height:1;transform:translateY(-50%);font-weight:900}
 .arrival-flow button[aria-pressed=true]{border-color:#0a5a53}

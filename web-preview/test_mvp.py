@@ -849,7 +849,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(data['latest_report']['location_state'],'shared')
         self.assertNotIn('lat',data['latest_report'])
 
-    def test_bags_collected_ack_is_versioned_and_not_sticky(self):
+    def test_ready_for_pickup_ack_is_versioned_and_not_sticky(self):
         a,b=self.book(),self.book('BR810')
         cookie,other=self.claim(a),self.claim(b)
         key=a['passenger']
@@ -857,8 +857,8 @@ class HTTP(unittest.TestCase):
         state='/api/passenger/state'
         old=self.req(report,key,{'stage':'bags'},cookie)[1]
         self.clock+=dt.timedelta(seconds=5)
-        ready=self.req(report,key,{'stage':'bags_collected'},cookie)[1]
-        self.assertEqual(ready['latest_report']['stage'],'bags_collected')
+        ready=self.req(report,key,{'stage':'ready_for_pickup'},cookie)[1]
+        self.assertEqual(ready['latest_report']['stage'],'ready_for_pickup')
         self.assertNotIn('seen_at',ready['latest_report'])
         self.driver(a,'seen',{'versions':{'progress':old['progress']['updated']}})
         self.assertNotIn('seen_at',self.req(state,key,cookie=cookie)[1]['latest_report'])
@@ -960,7 +960,7 @@ class HTTP(unittest.TestCase):
         other_dr='/api/driver/rides/'+b['id']+'/passenger-point'
         self.assertEqual(self.req(path,a['passenger'],{'stage':'bags'},other)[0],401)
         self.assertEqual(self.req(path,a['passenger'],{'stage':'unknown'},mine)[0],400)
-        for stage in ('deplaned','bags','bags_collected','hall'):
+        for stage in ('deplaned','bags','bags_collected','ready_for_pickup','hall'):
             self.assertEqual(self.req(path,a['passenger'],{'stage':stage},mine)[0],200)
             data=self.req(dr,KEY)[1]
             self.assertIsNone(data['point'])
@@ -1207,6 +1207,7 @@ class HTTP(unittest.TestCase):
         progress='/api/passenger/progress'
         self.assertEqual(self.req(progress, dep['passenger'], {'stage':'bags'},dc)[0],400)
         self.assertEqual(self.req(progress, dep['passenger'], {'stage':'bags_collected'},dc)[0],400)
+        self.assertEqual(self.req(progress, dep['passenger'], {'stage':'ready_for_pickup'},dc)[0],400)
         self.assertEqual(self.req(progress, arr['passenger'], {'stage':'at_pickup'},ac)[0],400)
         for stage in ('getting_ready','at_pickup'):
             self.assertEqual(self.req(progress, dep['passenger'], {'stage':stage},dc)[0],200)

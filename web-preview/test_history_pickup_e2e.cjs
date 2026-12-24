@@ -15,7 +15,7 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  await page.locator('#refresh').click();await page.locator('#trip-tabs button').filter({hasText:'測試甲'}).click();await page.locator('#manage').waitFor({state:'visible'});
  const passengerContext=await session(),passenger=await passengerContext.newPage();passenger.on('pageerror',e=>errs.push(String(e)));
  await passenger.goto(origin+'/p#'+ride.passenger);await passenger.locator('#claim').waitFor({state:'visible'});await passenger.locator('#claim').click();
- await passenger.locator('[data-stage=bags_collected]').click();assert(!(await passenger.locator('#meeting-picker').isVisible()));
+ await passenger.locator('[data-stage=ready_for_pickup]').click();assert(!(await passenger.locator('#meeting-picker').isVisible()));
  const sent=[];passenger.on('request',r=>{if(r.method()==='POST'&&/passenger\/(progress|meeting)$/.test(r.url()))sent.push(r.url())});
  await passenger.locator('#hall-step').click();assert(await passenger.locator('#meeting-picker').isVisible());assert.equal(sent.length,0);assert.equal(await passenger.locator('#meeting-unknown').count(),0);
  await passenger.locator('#meeting-select').selectOption('15');await passenger.locator('#meeting-picker').waitFor({state:'hidden'});

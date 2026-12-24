@@ -48,7 +48,7 @@ assert.equal(c.parseDispatch(first.replace('2026/12/24','2026/02/30'),today).row
 assert.equal(c.parseDispatch(first.replace('09:00','99:00'),today).rows[0].checkTime,true);
 assert.equal(c.parseDispatch(first.replace('上車時間：09:00','上車時間：09:00\n上車時間：10:00'),today).rows[0].eligible,false);
 const seen_at='2026-12-24T09:00:00+08:00';
-for(const report of [{kind:'progress',stage:'at_pickup'},{kind:'progress',stage:'bags_collected'},{kind:'progress',stage:'customs'},{kind:'progress',stage:'hall'}]){
+for(const report of [{kind:'progress',stage:'at_pickup'},{kind:'progress',stage:'bags_collected'},{kind:'progress',stage:'ready_for_pickup'},{kind:'progress',stage:'customs'},{kind:'progress',stage:'hall'}]){
  assert.equal(c.passengerReceiptLabel({...report,seen_at}),'司機已收到，正前往中，請稍候。');assert.equal(c.passengerReceiptLabel(report),'');
 }
 assert.equal(c.passengerReceiptLabel({kind:'meeting',number:15,seen_at}),'司機已收到，正前往 15 號中，請稍候。');

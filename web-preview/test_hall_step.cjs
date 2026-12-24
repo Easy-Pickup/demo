@@ -2,9 +2,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const code=fs.readFileSync(path.join(__dirname,'ui.js'),'utf8');
 const html=fs.readFileSync(path.join(__dirname,'passenger.html'),'utf8');
 assert(html.includes('id="meeting-picker" hidden'));assert(!html.includes('id="meeting-unknown"'));assert(html.includes('位置號碼（必填）'));
-assert(!html.includes('data-stage="shopping"'));assert(!html.includes('data-stage="bags"'));assert(html.indexOf('id="arrival-receipt"')>html.indexOf('id="departure-options"'));assert(html.indexOf('id="departure-receipt"')<html.indexOf('id="location-options"'));assert(html.includes('請選擇目前的進度。<br>到航廈外等車時，請回報號碼 (如 6 號)，司機會依號碼前往。'));assert(!html.includes('data-step-label='));assert(html.includes('<ol id="progress-options"'));assert.equal((html.match(/<li class="arrival-step">/g)||[]).length,2);
+assert(!html.includes('data-stage="shopping"'));assert(html.includes('拿到托運行李後，或未托運且已完成護照查驗時回報。'));assert(!html.includes('data-stage="bags_collected"'));assert(!html.includes('data-stage="bags"'));assert(html.indexOf('id="arrival-receipt"')>html.indexOf('id="departure-options"'));assert(html.indexOf('id="departure-receipt"')<html.indexOf('id="location-options"'));assert(html.includes('請選擇目前的進度。<br>到航廈外等車時，請回報號碼 (如 6 號)，司機會依號碼前往。'));assert(!html.includes('data-step-label='));assert(html.includes('<ol id="progress-options"'));assert.equal((html.match(/<li class="arrival-step">/g)||[]).length,2);
 const css=fs.readFileSync(path.join(__dirname,'style.css'),'utf8');assert(!css.includes('.arrival-flow::before'));assert(!css.includes('.arrival-step:not(:last-child)::after'));assert(css.includes(".arrival-flow button[aria-pressed=true]::before{content:'✓'"));
-assert.deepEqual([...html.matchAll(/data-step="(\d)" data-stage="([^"]+)"/g)].map(m=>[m[1],m[2]]),[['1','bags_collected'],['2','hall']]);
+assert.deepEqual([...html.matchAll(/data-step="(\d)" data-stage="([^"]+)"/g)].map(m=>[m[1],m[2]]),[['1','ready_for_pickup'],['2','hall']]);
 const start=code.indexOf("  const progressButtons=[...$('progress-options')");
 const end=code.indexOf('  let riderShareBusy=',start);
 assert(start>=0&&end>start);
@@ -16,7 +16,7 @@ class El{
  focus(){}
 }
 const els=new Map(),el=id=>{if(!els.has(id))els.set(id,new El());return els.get(id)};
-const stages=['bags_collected','hall','getting_ready','at_pickup'];
+const stages=['ready_for_pickup','hall','getting_ready','at_pickup'];
 const buttons=Object.fromEntries(stages.map(stage=>[stage,Object.assign(el(stage==='hall'?'hall-step':stage),{dataset:{stage}})]));
 el('progress-options').options=stages.slice(0,2).map(s=>buttons[s]);el('departure-options').options=stages.slice(2).map(s=>buttons[s]);
 el('meeting-picker').hidden=true;el('meeting-form').hidden=true;
@@ -29,17 +29,18 @@ vm.runInContext("let reportBusy=false,isDeparture=false,meetingPickerOpen=false,
 (async()=>{
  assert(el('meeting-picker').hidden);
  await buttons.hall.onclick();assert(!el('meeting-picker').hidden);assert.equal(calls.length,0,'direct pickup can skip baggage report');await buttons.hall.onclick();assert(el('meeting-picker').hidden);
- await buttons.bags_collected.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.length,1); assert.equal(calls[0][1].stage,'bags_collected');
+ await buttons.ready_for_pickup.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.length,1); assert.equal(calls[0][1].stage,'ready_for_pickup');
  await buttons.hall.onclick();assert(!el('meeting-picker').hidden);assert.equal(calls.length,1,'opening picker does not send an extra progress report');
  // A routine status poll can't close a picker that the passenger has just opened.
- vm.runInContext("paintRideReports({passenger_status_kind:'progress',progress:{stage:'bags_collected',updated:'1'}})",c);
+ vm.runInContext("paintRideReports({passenger_status_kind:'progress',progress:{stage:'ready_for_pickup',updated:'1'}})",c);
  assert(!el('meeting-picker').hidden);
  el('meeting-select').value='15';await el('meeting-select').onchange();assert(el('meeting-picker').hidden);assert.equal(calls.length,2);assert.equal(calls[1][1].number,15);assert(buttons.hall.textContent.includes('15 號'));assert.equal(buttons.hall.attrs['aria-pressed'],'true');assert.equal(Object.values(buttons).filter(b=>b.attrs['aria-pressed']==='true').length,1);
  // On reload/restoration the current pillar is visible on the hall button, not a second selector.
  vm.runInContext("paintRideReports({passenger_status_kind:'meeting',meeting:{number:15,updated:'2'}})",c);
  assert(el('meeting-picker').hidden);assert(buttons.hall.textContent.includes('15 號'));
- await buttons.bags_collected.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.at(-1)[1].stage,'bags_collected');assert.equal(buttons.hall.textContent,'已到航廈外等車（回報號碼）');
- await buttons.bags_collected.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.at(-1)[1].stage,'bags_collected');assert.equal(buttons.bags_collected.attrs['aria-pressed'],'true');assert.equal(Object.values(buttons).filter(b=>b.attrs['aria-pressed']==='true').length,1);
+ await buttons.ready_for_pickup.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.at(-1)[1].stage,'ready_for_pickup');assert.equal(buttons.hall.textContent,'已到航廈外等車 (回報號碼)');
+ await buttons.ready_for_pickup.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.at(-1)[1].stage,'ready_for_pickup');assert.equal(buttons.ready_for_pickup.attrs['aria-pressed'],'true');assert.equal(Object.values(buttons).filter(b=>b.attrs['aria-pressed']==='true').length,1);
+ vm.runInContext("paintRideReports({passenger_status_kind:'progress',progress:{stage:'bags_collected',updated:'legacy-ready'}})",c);assert.equal(buttons.ready_for_pickup.attrs['aria-pressed'],'true');
  const before=calls.length;
  await buttons.hall.onclick();assert(!el('meeting-picker').hidden);
  el('meeting-select').value='';await el('meeting-select').onchange();assert.equal(calls.length,before,'empty number cannot report');
@@ -56,5 +57,5 @@ vm.runInContext("let reportBusy=false,isDeparture=false,meetingPickerOpen=false,
  const directBefore=calls.length;
  await buttons.hall.onclick();assert(!el('meeting-picker').hidden);assert.equal(calls.length,directBefore);
  el('meeting-select').value='24';await el('meeting-select').onchange();assert.equal(calls.length,directBefore+1);assert(calls.at(-1)[0].endsWith('/meeting'));assert.equal(calls.at(-1)[1].number,24);assert.equal(buttons.hall.attrs['aria-pressed'],'true');
- console.log('PASS: baggage collected no pillar, hall draft no extra POST, polling, choose once, restored pillar, mandatory number, legacy hall, failed retry, departure unaffected');
+ console.log('PASS: ready-for-pickup no pillar, hall draft no extra POST, polling, choose once, restored pillar, mandatory number, legacy hall, failed retry, departure unaffected');
 })().catch(e=>{console.error(e);process.exitCode=1});

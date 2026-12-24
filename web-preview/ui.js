@@ -43,7 +43,7 @@ const taipeiYmd=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
 const viewTime = v => v ? taipei.format(new Date(v)) : '尚無資料';
 
 const rideKindLabel=kind=>({arrival:'接機',departure:'送機',business:'商務接送'})[kind]||'接機';
-const stageLabels=Object.freeze({deplaned:'剛下飛機',passport:'查驗護照',bags:'等行李',bags_collected:'已拿到行李',shopping:'購物中',customs:'過海關',hall:'到接機大廳',getting_ready:'準備中',at_pickup:'已到上車點'});
+const stageLabels=Object.freeze({deplaned:'剛下飛機',passport:'查驗護照',bags:'等行李',bags_collected:'已拿到行李',ready_for_pickup:'乘客請司機出發',shopping:'購物中',customs:'過海關',hall:'到接機大廳',getting_ready:'準備中',at_pickup:'已到上車點'});
 const flightMessages = {
   not_found:'找不到航班，請核對日期與航班。',
   ambiguous:'航班不唯一，請查桃機看板。'
@@ -690,7 +690,7 @@ function passengerReceiptLabel(report){
   if(!report||!Number.isFinite(Date.parse(report.seen_at)))return '';
   if(report.kind==='meeting'&&Number.isInteger(report.number)&&report.number>=1&&report.number<=99)
     return '司機已收到，正前往 '+report.number+' 號中，請稍候。';
-  if(report.kind==='progress'&&['bags_collected','customs','hall','at_pickup'].includes(report.stage))return '司機已收到，正前往中，請稍候。';
+  if(report.kind==='progress'&&['ready_for_pickup','bags_collected','customs','hall','at_pickup'].includes(report.stage))return '司機已收到，正前往中，請稍候。';
   if(report.kind==='progress'&&['deplaned','passport','bags','shopping'].includes(report.stage))return '司機已收到。';
   if(report.kind==='progress')return '司機已收到，請稍候。';
   if(report.kind==='location'&&report.location_state==='shared')return '司機已收到您的位置。';
@@ -869,10 +869,10 @@ if (document.body.dataset.role === 'passenger') {
     $('meeting-number').value=meetingCurrent?String(meetingCurrent):'';
   }
   function paintProgress(p,meeting){
-    const stage=meeting?'hall':p?.stage==='hall'?'':p?.stage;
+    const stage=meeting?'hall':p?.stage==='hall'?'':p?.stage==='bags_collected'?'ready_for_pickup':p?.stage;
     for(const b of progressButtons)
       b.setAttribute('aria-pressed',String(b.dataset.stage===stage));
-    const hallText=meeting?'已到航廈外等車・'+meeting.number+' 號':'已到航廈外等車（回報號碼）';
+    const hallText=meeting?'已到航廈外等車・'+meeting.number+' 號':'已到航廈外等車 (回報號碼)';
     if($('hall-step').textContent!==hallText)tell('hall-step',hallText);
   }
   function setReportBusy(value){
