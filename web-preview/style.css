@@ -45,12 +45,7 @@ h1{margin:5px 0 0;font-size:clamp(1.55rem,6vw,2.1rem)}
 #manage>h2{margin-bottom:10px}
 #manage>p{margin-bottom:10px}
 #manage>.actions{grid-template-columns:repeat(2,minmax(0,1fr))}
-#share-details,#driver-location,#location-options,#meeting-picker{margin-top:12px;padding-top:9px;border-top:1px solid #dfebea}
-#meeting-picker label{margin-top:0}#meeting-picker{border:1px solid #cde5df;border-radius:9px;padding:10px;background:#f4fbf9}
-#meeting-select{display:block;width:100%;min-height:44px;margin-top:5px;padding:7px 10px;border:1px solid #8ca5aa;border-radius:8px;background:#fff;color:inherit;font:inherit}
-.meeting-quick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:5px}
-.meeting-quick #meeting-select{margin:0;flex:1 1 8rem;width:auto}
-#meeting-select:focus-visible{outline:3px solid #b66d04;outline-offset:2px}
+#share-details,#driver-location,#location-options{margin-top:12px;padding-top:9px;border-top:1px solid #dfebea}
 #meeting-form input{margin-bottom:8px}
 #vehicle{margin-bottom:3px;font-weight:700}
 .contact-actions{display:flex;flex-wrap:wrap;gap:8px}
@@ -458,7 +453,18 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 .arrival-flow button[aria-pressed=true]::before{content:'✓';border-color:#fff;background:#fff;color:#075850}
 .arrival-flow button[aria-pressed=true]::after{content:'目前';display:inline-block;margin-left:.5rem;font-size:.76rem;line-height:1.15;padding:2px 6px;border:1px solid currentColor;border-radius:999px;vertical-align:middle}
 #hall-step{font-weight:800}
-#meeting-picker{margin-top:6px;min-width:0}
+#meeting-picker{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:12px;background:rgba(19,43,49,.52);overscroll-behavior:contain}
+body.meeting-modal-open{overflow:hidden}
+.meeting-dialog{width:min(100%,390px);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;border-radius:16px;background:#fff;padding:16px;box-shadow:0 10px 35px #172d3b44}
+.meeting-dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.meeting-dialog-heading h2{margin:0;min-width:0;font-size:1.05rem}
+#meeting-cancel{width:auto;flex:0 0 auto;padding-inline:12px}
+.meeting-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:10px}
+.meeting-grid button{min-height:44px;padding:4px;border:1px solid #cbded9;font-size:1rem}
+.meeting-grid button[aria-current=true]{border-color:#075850;background:#075850;color:white}
+#meeting-dialog-status{font-size:.88rem;color:#a33430;margin:7px 0 0}
+#meeting-dialog-status:empty{display:none}
+
 #meeting-form{grid-template-columns:minmax(0,1fr)}
 #meeting-send{width:100%}
 /* Keep native iOS date controls in their grid tracks, including text zoom. */

@@ -861,12 +861,20 @@ if (document.body.dataset.role === 'passenger') {
   }
   const progressButtons=[...$('progress-options').querySelectorAll('button'),...$('departure-options').querySelectorAll('button')];
   function setMeetingPicker(open){
+    const wasOpen=meetingPickerOpen;
     meetingPickerOpen=Boolean(open)&&!isDeparture;
     $('meeting-picker').hidden=!meetingPickerOpen;
     $('hall-step').setAttribute('aria-expanded',String(meetingPickerOpen));
-    if(!meetingPickerOpen){$('meeting-form').hidden=true;return;}
-    meetingSelect.value=meetingCurrent>=1&&meetingCurrent<=30?String(meetingCurrent):'';
-    $('meeting-number').value=meetingCurrent?String(meetingCurrent):'';
+    document.body.classList.toggle('meeting-modal-open',meetingPickerOpen);
+    if(!meetingPickerOpen){
+      $('meeting-form').hidden=true;tell('meeting-dialog-status','');
+      if(wasOpen)$('hall-step').focus();
+      return;
+    }
+    $('meeting-form').hidden=true;$('meeting-number').value='';
+    tell('meeting-dialog-status','');
+    for(const b of meetingButtons)b.setAttribute('aria-current',String(Number(b.dataset.number)===meetingCurrent));
+    $('meeting-cancel').focus();
   }
   function paintProgress(p,meeting){
     const stage=meeting?'hall':p?.stage==='hall'?'':p?.stage==='bags_collected'?'ready_for_pickup':p?.stage;
@@ -877,7 +885,8 @@ if (document.body.dataset.role === 'passenger') {
   }
   function setReportBusy(value){
     reportBusy=value;
-    $('meeting-send').disabled=meetingSelect.disabled=$('meeting-number').disabled=value;
+    $('meeting-send').disabled=$('meeting-number').disabled=$('meeting-other').disabled=$('meeting-cancel').disabled=value;
+    for(const b of meetingButtons)b.disabled=value;
     for(const b of progressButtons)b.disabled=value;
   }
   function paintRideReports(report){
@@ -903,46 +912,43 @@ if (document.body.dataset.role === 'passenger') {
     await submitProgress(b.dataset.stage);
   };
   function showMeeting(m) {
-    if(!m){
-      if(seenMeeting!==null){
-        meetingSelect.value='';$('meeting-form').hidden=true;$('meeting-number').value='';
-      }
-      seenMeeting=null;meetingCurrent=null;return;
-    }
+    if(!m){seenMeeting=null;meetingCurrent=null;return;}
     if(seenMeeting===m.updated)return;
     seenMeeting=m.updated;meetingCurrent=m.number;
-    if(document.activeElement!==$('meeting-number'))$('meeting-number').value=String(m.number);
-    if(meetingSelect.value!=='manual'&&Number.isInteger(m.number)&&m.number>=1&&m.number<=30)
-      meetingSelect.value=String(m.number);
   }
-  const meetingSelect=$('meeting-select');
-  const otherPillar=meetingSelect.querySelectorAll('option')[1];
-  for(const number of [...Array.from({length:16},(_,i)=>i+15),...Array.from({length:14},(_,i)=>i+1)]){
-    const option=document.createElement('option');
-    option.value=String(number);option.textContent=number+' 號';
-    meetingSelect.insertBefore(option,otherPillar||null);
+  const meetingButtons=[];
+  for(let number=1;number<=30;number++){
+    const b=document.createElement('button');b.type='button';b.className='quiet';
+    b.textContent=String(number);b.dataset.number=String(number);b.setAttribute('aria-label',number+' 號');
+    b.onclick=()=>submitPillar(number);$('meeting-grid').appendChild(b);meetingButtons.push(b);
   }
-  meetingSelect.value='';
+  function cancelMeeting(){if(!reportBusy)setMeetingPicker(false);}
+  $('meeting-cancel').onclick=cancelMeeting;
+  $('meeting-picker').onclick=e=>{if(e.target===$('meeting-picker'))cancelMeeting();};
+  $('meeting-picker').onkeydown=e=>{
+    if(e.key==='Escape'){e.preventDefault();cancelMeeting();return;}
+    if(e.key!=='Tab')return;
+    const focusable=[$('meeting-cancel'),...meetingButtons,$('meeting-other'),...($('meeting-form').hidden?[]:[$('meeting-number'),$('meeting-send')])].filter(b=>!b.disabled);
+    if(!focusable.length){e.preventDefault();return;}
+    const first=focusable[0],last=focusable[focusable.length-1];
+    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+  };
+  $('meeting-other').onclick=()=>{
+    if(reportBusy)return;
+    $('meeting-form').hidden=false;$('meeting-number').focus();
+  };
   async function submitPillar(number){
     if(reportBusy||$('rider').hidden||isDeparture||!meetingPickerOpen)return false;
-    if(!Number.isInteger(number)||number<1||number>99){passengerStatus.set('meeting','請填 1–99 的位置號碼。');return false;}
-    setReportBusy(true);passengerStatus.set('meeting','正在回報…');
+    if(!Number.isInteger(number)||number<1||number>99){tell('meeting-dialog-status','請填 1–99 的位置號碼。');return false;}
+    setReportBusy(true);tell('meeting-dialog-status','正在回報…');
     try{
       const result=await api('/api/passenger/meeting',key,{number});
       paintRideReports(result);setMeetingPicker(false);passengerStatus.set('meeting','');
       recordLocalReport(result);return true;
-    }catch(err){passengerStatus.set('meeting',err.message);return false;}
-    finally{setReportBusy(false);}
+    }catch(err){tell('meeting-dialog-status',err.message);return false;}
+    finally{setReportBusy(false);if(!meetingPickerOpen&&!$('rider').hidden)$('hall-step').focus();}
   }
-  meetingSelect.onchange=async()=>{
-    const value=meetingSelect.value;
-    $('meeting-form').hidden=value!=='manual';
-    if(value==='manual'){$('meeting-number').focus();return;}
-    if(!/^(?:[1-9]|[12][0-9]|30)$/.test(value))return;
-    if(!await submitPillar(Number(value))){
-      meetingSelect.value=meetingCurrent>=1&&meetingCurrent<=30?String(meetingCurrent):'';
-    }
-  };
   $('meeting-form').onsubmit=async e=>{
     e.preventDefault();
     await submitPillar(Number($('meeting-number').value.trim()));
@@ -998,7 +1004,7 @@ if (document.body.dataset.role === 'passenger') {
       $('claim').hidden=true;passengerNotice();lastTripDay=d.day||'';passengerStatus.set('connection');
       const departure=d.kind!=='arrival';isDeparture=departure;
       document.title='Easy Pickup｜'+rideKindLabel(d.kind)+'進度';
-      $('arrival-report').hidden=departure;
+      $('arrival-report').hidden=departure;$('arrival-note').hidden=departure;
       $('departure-report').hidden=!departure;
       $('rider').hidden=false;
       if(requestedEpoch===reportEpoch)paintLatestReport(d.latest_report);
@@ -1025,7 +1031,7 @@ if (document.body.dataset.role === 'passenger') {
           driverMapUntil=0;clearTimeout(expiryTimer);paintMap();
           passengerStatus.set('connection','重新連線中');
         }else{
-          clearLocation();passengerChat.configure();driverPanel();$('rider').hidden=true;
+          clearLocation();passengerChat.configure();driverPanel();setMeetingPicker(false);$('rider').hidden=true;
           passengerNotice('重新連線中');
         }
         setTimeout(update,10000);return;
@@ -1034,7 +1040,7 @@ if (document.body.dataset.role === 'passenger') {
       document.title='Easy Pickup｜接送行程';
       clearLocation();
       passengerStatus.clear();paintLatestReport();paintDriverTitle();passengerPhoto();passengerChat.configure();showContact();driverPanel();
-      $('rider').hidden=true;
+      setMeetingPicker(false);$('rider').hidden=true;
       if(e.status===410&&e.code==='trip_completed'){
         $('claim').hidden=true;passengerNotice();
         const line=$('followup-line');

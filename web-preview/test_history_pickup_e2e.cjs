@@ -18,7 +18,7 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  await passenger.locator('[data-stage=ready_for_pickup]').click();assert(!(await passenger.locator('#meeting-picker').isVisible()));
  const sent=[];passenger.on('request',r=>{if(r.method()==='POST'&&/passenger\/(progress|meeting)$/.test(r.url()))sent.push(r.url())});
  await passenger.locator('#hall-step').click();assert(await passenger.locator('#meeting-picker').isVisible());assert.equal(sent.length,0);assert.equal(await passenger.locator('#meeting-unknown').count(),0);
- await passenger.locator('#meeting-select').selectOption('15');await passenger.locator('#meeting-picker').waitFor({state:'hidden'});
+ await passenger.locator('#meeting-grid button').filter({hasText:/^15$/}).click();await passenger.locator('#meeting-picker').waitFor({state:'hidden'});
  assert.equal(sent.length,1);assert(sent[0].endsWith('/meeting'));
  assert(!(await passenger.locator('#arrival-receipt').textContent()).includes('前往'));const progressTop=await passenger.locator('#progress-options').evaluate(x=>x.getBoundingClientRect().top+scrollY);assert(!(await passenger.locator('#arrival-receipt').getAttribute('class')).includes('driver-receipt-confirmed'));
  await page.waitForFunction(()=>document.querySelector('#meeting-driver').textContent.includes('15'),null,{timeout:18000});await page.locator('#passenger-update-seen').waitFor({state:'visible',timeout:18000});await page.locator('#passenger-update-seen').click();
