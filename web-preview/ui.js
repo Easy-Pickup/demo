@@ -43,7 +43,7 @@ const taipeiYmd=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
 const viewTime = v => v ? taipei.format(new Date(v)) : '尚無資料';
 
 const rideKindLabel=kind=>({arrival:'接機',departure:'送機',business:'商務接送'})[kind]||'接機';
-const stageLabels=Object.freeze({deplaned:'剛下飛機',passport:'查驗護照',bags:'等行李',shopping:'購物中',customs:'過海關',hall:'到接機大廳',getting_ready:'準備中',at_pickup:'已到上車點'});
+const stageLabels=Object.freeze({deplaned:'剛下飛機',passport:'查驗護照',bags:'等行李',bags_collected:'已拿到行李',shopping:'購物中',customs:'過海關',hall:'到接機大廳',getting_ready:'準備中',at_pickup:'已到上車點'});
 const flightMessages = {
   not_found:'找不到航班，請核對日期與航班。',
   ambiguous:'航班不唯一，請查桃機看板。'
@@ -690,9 +690,9 @@ function passengerReceiptLabel(report){
   if(!report||!Number.isFinite(Date.parse(report.seen_at)))return '';
   if(report.kind==='meeting'&&Number.isInteger(report.number)&&report.number>=1&&report.number<=99)
     return '收到，前往 '+report.number+' 號中，請稍候。';
-  if((report.kind==='progress'&&report.stage==='at_pickup')||
-    (report.kind==='location'&&report.location_state==='shared'))return '收到，前往中，請稍候。';
-  return report.kind==='progress'?'收到，請稍候。':'';
+  if(report.kind==='progress'&&['bags_collected','at_pickup'].includes(report.stage))return '收到，前往中，請稍候。';
+  if(report.kind==='progress'||(report.kind==='location'&&report.location_state==='shared'))return '已收到，準備前往。';
+  return '';
 }
 function updateState(){return {seen:new Map(),pending:new Map()};}
 function trackUpdate(state,type,version,label,acknowledged){
@@ -946,7 +946,7 @@ if (document.body.dataset.role === 'passenger') {
         paintRiderSharing(true);passengerStatus.set('location','');recordLocalReport(result);
       }catch(e){passengerStatus.set('location',e.message);}
       finally{setRiderShareBusy(false);}
-    },()=>{setRiderShareBusy(false);passengerStatus.set('location',isDeparture?'無法定位，請聯絡司機。':'無法定位，仍可回報進度；到大廳可選柱號。');},
+    },()=>{setRiderShareBusy(false);passengerStatus.set('location',isDeparture?'無法定位，請聯絡司機。':'無法定位，仍可回報進度；到上車點請選位置號碼。');},
     {enableHighAccuracy:true,maximumAge:0,timeout:15000});
   };
   $('clear-point').onclick=async()=>{

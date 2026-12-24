@@ -41,7 +41,7 @@ STATIC = {'/': ('driver.html', 'text/html'), '/p': ('passenger.html', 'text/html
           '/line-brand.png': ('line-brand.png', 'image/png'),
           '/driver-welcome.webp': ('driver-welcome.webp', 'image/webp')}
 FLIGHT = re.compile(r'(?=[A-Z0-9]{2}[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[0-9]{1,4}[A-Z]?\Z')
-PASSENGER_STAGES = frozenset(('deplaned','passport','bags','customs','hall','shopping'))
+PASSENGER_STAGES = frozenset(('deplaned','passport','bags','bags_collected','customs','hall','shopping'))
 DEPARTURE_STAGES = frozenset({'getting_ready','at_pickup'})
 WAIT_ORIGIN = 'https://easy-pickup.github.io'
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z')

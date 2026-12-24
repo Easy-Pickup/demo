@@ -13,9 +13,9 @@ class El{
  focus(){}
 }
 const els=new Map(),el=id=>{if(!els.has(id))els.set(id,new El());return els.get(id)};
-const stages=['deplaned','passport','bags','customs','shopping','hall','getting_ready','at_pickup'];
+const stages=['deplaned','passport','bags','bags_collected','customs','shopping','hall','getting_ready','at_pickup'];
 const buttons=Object.fromEntries(stages.map(stage=>[stage,Object.assign(el(stage==='hall'?'hall-step':stage),{dataset:{stage}})]));
-el('progress-options').options=stages.slice(0,6).map(s=>buttons[s]);el('departure-options').options=stages.slice(6).map(s=>buttons[s]);
+el('progress-options').options=stages.slice(0,7).map(s=>buttons[s]);el('departure-options').options=stages.slice(7).map(s=>buttons[s]);
 el('meeting-picker').hidden=true;el('meeting-form').hidden=true;
 const calls=[];let fail=false,seq=0;const c=vm.createContext({$:el,key:'test',tell:(id,t)=>el(id).textContent=t,document:{activeElement:null,createElement:()=>new El()},passengerStatus:{set(){}},recordLocalReport(){},api:async(route,key,data)=>{
  calls.push([route,{...data}]);if(fail)throw Error('simulated');
@@ -35,6 +35,7 @@ vm.runInContext("let reportBusy=false,isDeparture=false,meetingPickerOpen=false,
  vm.runInContext("paintRideReports({passenger_status_kind:'meeting',meeting:{number:15,updated:'2'}})",c);
  assert(el('meeting-picker').hidden);assert(buttons.hall.textContent.includes('15 號'));
  await buttons.bags.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.at(-1)[1].stage,'bags');assert.equal(buttons.hall.textContent,'已到上車點');
+ await buttons.bags_collected.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.at(-1)[1].stage,'bags_collected');assert.equal(buttons.bags_collected.attrs['aria-pressed'],'true');assert.equal(Object.values(buttons).filter(b=>b.attrs['aria-pressed']==='true').length,1);
  const before=calls.length;
  await buttons.hall.onclick();assert(!el('meeting-picker').hidden);
  el('meeting-select').value='';await el('meeting-select').onchange();assert.equal(calls.length,before,'empty number cannot report');

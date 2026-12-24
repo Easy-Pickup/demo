@@ -849,6 +849,31 @@ class HTTP(unittest.TestCase):
         self.assertEqual(data['latest_report']['location_state'],'shared')
         self.assertNotIn('lat',data['latest_report'])
 
+    def test_bags_collected_ack_is_versioned_and_not_sticky(self):
+        a,b=self.book(),self.book('BR810')
+        cookie,other=self.claim(a),self.claim(b)
+        key=a['passenger']
+        report='/api/passenger/progress'
+        state='/api/passenger/state'
+        old=self.req(report,key,{'stage':'bags'},cookie)[1]
+        self.clock+=dt.timedelta(seconds=5)
+        ready=self.req(report,key,{'stage':'bags_collected'},cookie)[1]
+        self.assertEqual(ready['latest_report']['stage'],'bags_collected')
+        self.assertNotIn('seen_at',ready['latest_report'])
+        self.driver(a,'seen',{'versions':{'progress':old['progress']['updated']}})
+        self.assertNotIn('seen_at',self.req(state,key,cookie=cookie)[1]['latest_report'])
+        self.driver(a,'seen',{'versions':{'progress':ready['progress']['updated']}})
+        self.assertEqual(self.req(state,key,cookie=cookie)[1]['latest_report']['seen_at'],self.clock.isoformat())
+        self.assertIsNone(self.req(state,b['passenger'],cookie=other)[1]['progress'])
+        self.clock+=dt.timedelta(seconds=5)
+        customs=self.req(report,key,{'stage':'customs'},cookie)[1]
+        self.assertEqual(customs['latest_report']['stage'],'customs')
+        self.assertNotIn('seen_at',customs['latest_report'])
+        self.clock+=dt.timedelta(seconds=5)
+        meeting=self.req('/api/passenger/meeting',key,{'number':15},cookie)[1]
+        self.assertEqual(meeting['latest_report']['number'],15)
+        self.assertNotIn('seen_at',meeting['latest_report'])
+
     def test_map_presence_requires_open_ride_and_fresh_passenger_heartbeat(self):
         a=self.book()
         key=a['passenger']
@@ -935,7 +960,7 @@ class HTTP(unittest.TestCase):
         other_dr='/api/driver/rides/'+b['id']+'/passenger-point'
         self.assertEqual(self.req(path,a['passenger'],{'stage':'bags'},other)[0],401)
         self.assertEqual(self.req(path,a['passenger'],{'stage':'unknown'},mine)[0],400)
-        for stage in ('deplaned','bags','hall'):
+        for stage in ('deplaned','bags','bags_collected','hall'):
             self.assertEqual(self.req(path,a['passenger'],{'stage':stage},mine)[0],200)
             data=self.req(dr,KEY)[1]
             self.assertIsNone(data['point'])
@@ -1181,6 +1206,7 @@ class HTTP(unittest.TestCase):
         dc,ac=self.claim(dep),self.claim(arr)
         progress='/api/passenger/progress'
         self.assertEqual(self.req(progress, dep['passenger'], {'stage':'bags'},dc)[0],400)
+        self.assertEqual(self.req(progress, dep['passenger'], {'stage':'bags_collected'},dc)[0],400)
         self.assertEqual(self.req(progress, arr['passenger'], {'stage':'at_pickup'},ac)[0],400)
         for stage in ('getting_ready','at_pickup'):
             self.assertEqual(self.req(progress, dep['passenger'], {'stage':stage},dc)[0],200)
