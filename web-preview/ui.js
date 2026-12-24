@@ -690,8 +690,10 @@ function passengerReceiptLabel(report){
   if(!report||!Number.isFinite(Date.parse(report.seen_at)))return '';
   if(report.kind==='meeting'&&Number.isInteger(report.number)&&report.number>=1&&report.number<=99)
     return '司機已收到，正前往 '+report.number+' 號中，請稍候。';
-  if(report.kind==='progress'&&['bags_collected','at_pickup'].includes(report.stage))return '司機已收到，前往中，請稍候。';
-  if(report.kind==='progress'||(report.kind==='location'&&report.location_state==='shared'))return '司機已收到，準備前往。';
+  if(report.kind==='progress'&&['bags_collected','customs','hall','at_pickup'].includes(report.stage))return '司機已收到，正前往中，請稍候。';
+  if(report.kind==='progress'&&['deplaned','passport','bags','shopping'].includes(report.stage))return '司機已收到，等您拿到行李時就出發。';
+  if(report.kind==='progress')return '司機已收到，請稍候。';
+  if(report.kind==='location'&&report.location_state==='shared')return '司機已收到您的位置。';
   return '';
 }
 const receiptRenderState=new WeakMap();
