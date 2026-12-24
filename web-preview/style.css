@@ -444,8 +444,14 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 /* A single current choice, not a checklist. No numbers or connecting arrows. */
 .arrival-flow{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;list-style:none;margin:0;padding:0}
 .arrival-flow .arrival-step{margin:0;padding:0;min-width:0}
-.arrival-note{font-size:.84rem;line-height:1.5;color:#476460;margin:9px 0 0;overflow-wrap:anywhere}
-.ready-hint{font-size:.85rem;color:#476460;margin:4px 0 3px 2.7rem;line-height:1.45;overflow-wrap:anywhere}
+.arrival-note{font-size:.84rem;line-height:1.5;color:#476460;margin:14px 0 0;padding:10px 12px;border:1px solid #dce9e5;border-radius:9px;background:#f3f8f6;overflow-wrap:anywhere}
+.arrival-note strong{display:block;font-weight:750;color:#35564f;margin-bottom:3px}
+.arrival-note p{margin:0}
+.ready-title{display:block;font-weight:800}
+.ready-hint{display:block;font-size:.85rem;font-weight:400;color:#476460;margin:3px 0 0;line-height:1.45;overflow-wrap:anywhere}
+#ready-step[aria-pressed=true] .ready-title{padding-right:3rem}
+#ready-step[aria-pressed=true] .ready-hint{color:#e2f6f1}
+#ready-step[aria-pressed=true]::after{position:absolute;top:11px;right:12px}
 .arrival-flow button{min-height:50px;position:relative;text-align:left;padding:9px 12px 9px 2.7rem;width:100%;min-width:0;border:1px solid #cbded9;border-radius:9px;overflow-wrap:anywhere}
 .arrival-flow button::before{content:'';position:absolute;left:.65rem;top:50%;width:1.5rem;height:1.5rem;display:grid;place-items:center;border:2px solid #8eaaa4;background:#fff;color:#075850;border-radius:50%;font-size:1rem;line-height:1;transform:translateY(-50%);font-weight:900}
 .arrival-flow button[aria-pressed=true]{border-color:#0a5a53}
