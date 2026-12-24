@@ -439,10 +439,8 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 /* Arrival check-in is one flow, not independent location and progress events. */
 .progress-hint{font-size:.86rem;color:#476460;margin:0 0 9px}
 .arrival-flow{grid-template-columns:minmax(0,1fr);gap:5px}
-.arrival-flow button:not(.optional-progress){position:relative;text-align:left;padding-left:2rem}
-.arrival-flow button:not(.optional-progress)::before{content:'';position:absolute;left:.75rem;top:50%;width:.65rem;height:.65rem;border:2px solid currentColor;border-radius:50%;transform:translateY(-50%)}
-.arrival-flow .optional-progress{text-align:left;margin-left:1.1rem;width:calc(100% - 1.1rem);border:1px dashed #8ca5aa;background:#f4f8f7}
-.arrival-flow .optional-progress[aria-pressed=true]{background:#0a5a53;color:#fff}
+.arrival-flow button{position:relative;text-align:left;padding-left:2.65rem}
+.arrival-flow button::before{content:attr(data-step);position:absolute;left:.65rem;top:50%;width:1.5rem;height:1.5rem;display:grid;place-items:center;border:1.5px solid currentColor;border-radius:50%;font-size:.85rem;line-height:1;transform:translateY(-50%);font-weight:800}
 #hall-step{font-weight:800}
 #meeting-picker{margin-top:6px}
 /* Keep native iOS date controls in their grid tracks, including text zoom. */

@@ -23,8 +23,8 @@ try{
  await passenger.locator('[data-stage=at_pickup]').click();await page.locator('#passenger-update-seen').waitFor({state:'visible',timeout:18000});
  assert(!(await passenger.locator('#departure-receipt').textContent()).includes('前往中'));
  await page.locator('#passenger-update-seen').click();
- await passenger.waitForFunction(()=>document.querySelector('#departure-receipt').textContent.includes('收到，前往中，請稍候。'),null,{timeout:18000});
- await passenger.reload();await passenger.waitForFunction(()=>document.querySelector('#departure-receipt').textContent.includes('收到，前往中，請稍候。'),null,{timeout:18000});
+ await passenger.waitForFunction(()=>document.querySelector('#departure-receipt').textContent.includes('司機已收到，前往中，請稍候。'),null,{timeout:18000});
+ await passenger.reload();await passenger.waitForFunction(()=>document.querySelector('#departure-receipt').textContent.includes('司機已收到，前往中，請稍候。'),null,{timeout:18000});
  assert.deepEqual(errs,[]);console.log('PASS: mobile browser labeled order -> confirmed save, raw extras preserved, T2, driver explicit acknowledgement -> passenger receipt and reload');
 }finally{if(browser)await browser.close();server.kill();await new Promise(r=>server.once('exit',r));fs.rmSync(tmp,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

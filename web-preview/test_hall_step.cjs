@@ -2,6 +2,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const code=fs.readFileSync(path.join(__dirname,'ui.js'),'utf8');
 const html=fs.readFileSync(path.join(__dirname,'passenger.html'),'utf8');
 assert(html.includes('id="meeting-picker" hidden'));assert(!html.includes('id="meeting-unknown"'));assert(html.includes('位置號碼（必填）'));
+assert(!html.includes('data-stage="shopping"'));
+assert.deepEqual([...html.matchAll(/data-step="(\d)" data-stage="([^"]+)"/g)].map(m=>[m[1],m[2]]),[['1','deplaned'],['2','passport'],['3','bags'],['4','bags_collected'],['5','customs'],['6','hall']]);
 const start=code.indexOf("  const progressButtons=[...$('progress-options')");
 const end=code.indexOf('  let riderShareBusy=',start);
 assert(start>=0&&end>start);
@@ -13,9 +15,9 @@ class El{
  focus(){}
 }
 const els=new Map(),el=id=>{if(!els.has(id))els.set(id,new El());return els.get(id)};
-const stages=['deplaned','passport','bags','bags_collected','customs','shopping','hall','getting_ready','at_pickup'];
+const stages=['deplaned','passport','bags','bags_collected','customs','hall','getting_ready','at_pickup'];
 const buttons=Object.fromEntries(stages.map(stage=>[stage,Object.assign(el(stage==='hall'?'hall-step':stage),{dataset:{stage}})]));
-el('progress-options').options=stages.slice(0,7).map(s=>buttons[s]);el('departure-options').options=stages.slice(7).map(s=>buttons[s]);
+el('progress-options').options=stages.slice(0,6).map(s=>buttons[s]);el('departure-options').options=stages.slice(6).map(s=>buttons[s]);
 el('meeting-picker').hidden=true;el('meeting-form').hidden=true;
 const calls=[];let fail=false,seq=0;const c=vm.createContext({$:el,key:'test',tell:(id,t)=>el(id).textContent=t,document:{activeElement:null,createElement:()=>new El()},passengerStatus:{set(){}},recordLocalReport(){},api:async(route,key,data)=>{
  calls.push([route,{...data}]);if(fail)throw Error('simulated');

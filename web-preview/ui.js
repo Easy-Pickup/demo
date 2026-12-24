@@ -689,9 +689,9 @@ function parseExistingDispatch(input,today){
 function passengerReceiptLabel(report){
   if(!report||!Number.isFinite(Date.parse(report.seen_at)))return '';
   if(report.kind==='meeting'&&Number.isInteger(report.number)&&report.number>=1&&report.number<=99)
-    return '收到，前往 '+report.number+' 號中，請稍候。';
-  if(report.kind==='progress'&&['bags_collected','at_pickup'].includes(report.stage))return '收到，前往中，請稍候。';
-  if(report.kind==='progress'||(report.kind==='location'&&report.location_state==='shared'))return '已收到，準備前往。';
+    return '司機已收到，前往 '+report.number+' 號中，請稍候。';
+  if(report.kind==='progress'&&['bags_collected','at_pickup'].includes(report.stage))return '司機已收到，前往中，請稍候。';
+  if(report.kind==='progress'||(report.kind==='location'&&report.location_state==='shared'))return '司機已收到，準備前往。';
   return '';
 }
 function updateState(){return {seen:new Map(),pending:new Map()};}

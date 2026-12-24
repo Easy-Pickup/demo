@@ -49,15 +49,15 @@ assert.equal(c.parseDispatch(first.replace('09:00','99:00'),today).rows[0].check
 assert.equal(c.parseDispatch(first.replace('上車時間：09:00','上車時間：09:00\n上車時間：10:00'),today).rows[0].eligible,false);
 const seen_at='2026-12-24T09:00:00+08:00';
 for(const report of [{kind:'progress',stage:'at_pickup'},{kind:'progress',stage:'bags_collected'}]){
- assert.equal(c.passengerReceiptLabel({...report,seen_at}),'收到，前往中，請稍候。');assert.equal(c.passengerReceiptLabel(report),'');
+ assert.equal(c.passengerReceiptLabel({...report,seen_at}),'司機已收到，前往中，請稍候。');assert.equal(c.passengerReceiptLabel(report),'');
 }
-assert.equal(c.passengerReceiptLabel({kind:'meeting',number:15,seen_at}),'收到，前往 15 號中，請稍候。');
+assert.equal(c.passengerReceiptLabel({kind:'meeting',number:15,seen_at}),'司機已收到，前往 15 號中，請稍候。');
 assert.equal(c.passengerReceiptLabel({kind:'meeting',number:15}),'');
-assert.equal(c.passengerReceiptLabel({kind:'progress',stage:'hall',seen_at}),'已收到，準備前往。');
-assert.equal(c.passengerReceiptLabel({kind:'progress',stage:'bags',seen_at}),'已收到，準備前往。');
-assert.equal(c.passengerReceiptLabel({kind:'progress',stage:'getting_ready',seen_at}),'已收到，準備前往。');
-for(const stage of ['deplaned','passport','customs','shopping'])assert.equal(c.passengerReceiptLabel({kind:'progress',stage,seen_at}),'已收到，準備前往。');
-assert.equal(c.passengerReceiptLabel({kind:'location',location_state:'shared',seen_at}),'已收到，準備前往。');
+assert.equal(c.passengerReceiptLabel({kind:'progress',stage:'hall',seen_at}),'司機已收到，準備前往。');
+assert.equal(c.passengerReceiptLabel({kind:'progress',stage:'bags',seen_at}),'司機已收到，準備前往。');
+assert.equal(c.passengerReceiptLabel({kind:'progress',stage:'getting_ready',seen_at}),'司機已收到，準備前往。');
+for(const stage of ['deplaned','passport','customs','shopping'])assert.equal(c.passengerReceiptLabel({kind:'progress',stage,seen_at}),'司機已收到，準備前往。');
+assert.equal(c.passengerReceiptLabel({kind:'location',location_state:'shared',seen_at}),'司機已收到，準備前往。');
 assert.equal(c.passengerReceiptLabel({kind:'location',location_state:'cleared',seen_at}),'');
 console.log('PASS: new labeled order, original extras, mixed formats and isolation, invalid values, readiness receipt');
 const tomorrow=c.parseDispatch(named('ZZ130','09:00','2026/12/25','王小明','0900000001'),'2026-12-24').rows[0];
