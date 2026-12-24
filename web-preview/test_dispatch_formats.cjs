@@ -34,3 +34,28 @@ assert.equal(c.tripTimeline({kind:'arrival',day:date,flight_time:{type:'estimate
 assert.equal(c.tripTimeline({kind:'departure',day:date},'').shownTime,'時間待確認');
 assert.equal(c.tripDateHeading(date),'12/24（四）');
 console.log('PASS: timeline ETA, actual pickup, fallback, date rollover');
+const named=(flight,time,day,name,phone)=>['送機','','搭乘日期：'+day+'（五）','上車時間：'+time,'貴賓姓名：'+name,'聯絡電話：'+phone,'航班編號：'+flight+'（測試航空）','上車地址：測試市測試路99號','下車航廈：桃園國際機場第二航廈（T2）','搭乘人數：2人','托運行李：2件','','免簽收'].join('\n');
+const first=named('ZZ130','09:00','2026/12/24','王小明','0900000001');
+const second=named('ZZ131','17:00','2026/12/24','李小華','0900000002');
+const parsed=c.parseDispatch(first,today).rows[0];
+assert.deepEqual([parsed.date,parsed.time,parsed.type,parsed.flight,parsed.flight_day,parsed.rider_name,parsed.pickup,c.dispatchTerminal(parsed.dropoff),c.dispatchPhones(parsed.rawOrder)[0],parsed.eligible],['2026-12-24','09:00','送機','ZZ130','2026-12-24','王小明','測試市測試路99號','T2','0900000001',true]);
+assert(parsed.rawOrder.includes('搭乘人數：2人'));assert(parsed.rawOrder.includes('托運行李：2件'));assert(parsed.rawOrder.includes('免簽收'));
+const merged=c.parseDispatch(legacy+'\n\n'+first+'\n\n'+a+'\n\n'+second,today).rows;
+assert.equal(merged.length,4);assert.deepEqual(Array.from(merged,r=>r.flight),['','ZZ130','CI791','ZZ131']);
+assert(!merged[1].rawOrder.includes('0900000002'));assert(!merged[3].rawOrder.includes('0900000001'));
+assert.equal(c.parseDispatch(first.replace('ZZ130','INVALID'),today).rows[0].eligible,false);
+assert.equal(c.parseDispatch(first.replace('2026/12/24','2026/02/30'),today).rows[0].eligible,false);
+assert.equal(c.parseDispatch(first.replace('09:00','99:00'),today).rows[0].checkTime,true);
+assert.equal(c.parseDispatch(first.replace('上車時間：09:00','上車時間：09:00\n上車時間：10:00'),today).rows[0].eligible,false);
+const seen_at='2026-12-24T09:00:00+08:00';
+for(const report of [{kind:'progress',stage:'at_pickup'},{kind:'location',location_state:'shared'}]){
+ assert.equal(c.passengerReceiptLabel({...report,seen_at}),'收到，前往中，請稍候。');assert.equal(c.passengerReceiptLabel(report),'');
+}
+assert.equal(c.passengerReceiptLabel({kind:'meeting',number:15,seen_at}),'收到，前往 15 號中，請稍候。');
+assert.equal(c.passengerReceiptLabel({kind:'meeting',number:15}),'');
+assert.equal(c.passengerReceiptLabel({kind:'progress',stage:'hall',seen_at}),'收到，請稍候。');
+assert.equal(c.passengerReceiptLabel({kind:'progress',stage:'bags',seen_at}),'收到，請稍候。');
+assert.equal(c.passengerReceiptLabel({kind:'progress',stage:'getting_ready',seen_at}),'收到，請稍候。');
+console.log('PASS: new labeled order, original extras, mixed formats and isolation, invalid values, readiness receipt');
+const tomorrow=c.parseDispatch(named('ZZ130','09:00','2026/12/25','王小明','0900000001'),'2026-12-24').rows[0];
+assert.equal(tomorrow.date,'2026-12-25');assert.equal(tomorrow.time,'09:00');assert.equal(tomorrow.eligible,true);

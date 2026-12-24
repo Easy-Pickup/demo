@@ -5,7 +5,24 @@ import unicodedata
 
 KINDS=('arrival','departure','business')
 CITIES=('臺北市','台北市','新北市','桃園市','新竹市','新竹縣','苗栗縣','臺中市','台中市','彰化縣','南投縣','雲林縣','嘉義市','嘉義縣','臺南市','台南市','高雄市','屏東縣','宜蘭縣','花蓮縣','臺東縣','台東縣','基隆市','澎湖縣','金門縣','連江縣')
-AIRPORTS=('桃園機場','松山機場','台中機場','臺中機場','高雄機場','臺南機場','台南機場','花蓮機場')
+AIRPORTS=('桃園機場','松山機場','台中機場','臺中機場','高雄機場','臺南機場','台南機場','花蓮機場','嘉義機場','臺東機場','台東機場','澎湖機場','金門機場','南竿機場','北竿機場','望安機場','七美機場','恆春機場','綠島機場','蘭嶼機場')
+AIRPORT_ROUTE_ALIASES={
+    '桃機':r'桃園(?:國際)?機場|桃機|TPE',
+    '松山':r'(?:台北|臺北)?松山(?:國際)?機場|TSA',
+    '臺中機場':r'(?:台中|臺中|清泉崗)(?:國際)?機場|RMQ',
+    '高雄機場':r'(?:高雄|小港)(?:國際)?機場|KHH',
+    '臺南機場':r'(?:台南|臺南)機場|TNN',
+    '嘉義機場':r'嘉義機場|CYI','花蓮機場':r'花蓮機場|HUN',
+    '臺東機場':r'(?:台東|臺東|豐年)機場|TTT','澎湖機場':r'(?:馬公|澎湖)機場|MZG',
+    '金門機場':r'(?:金門|尚義)機場|KNH','南竿機場':r'南竿機場|LZN',
+    '北竿機場':r'北竿機場|MFK','望安機場':r'望安機場|WOT','七美機場':r'七美機場|CMJ',
+    '恆春機場':r'恆春機場|HCN','綠島機場':r'綠島機場|GNI','蘭嶼機場':r'蘭嶼機場|KYD'}
+def airport_area(value):
+    s=unicodedata.normalize('NFKC',str(value or '')).strip()
+    for area,alias in AIRPORT_ROUTE_ALIASES.items():
+        if re.search(r'(?:'+re.sub(r'\|([A-Z]{3})$',r'|(?<![A-Z0-9])\1(?![A-Z0-9])',alias)+r')',s,re.I):return area
+    return ''
+
 PHONE=re.compile(r'(?<![0-9])(?:\+886[- ]?0?|0)9(?:[ -]?[0-9]){8}(?![0-9])')
 ID=re.compile(r'[A-Za-z0-9_-]{16,64}')
 TIME=re.compile(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]')
@@ -14,34 +31,84 @@ STAMP=re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]')
 FLIGHT=re.compile(r'(?:[A-Z][A-Z0-9]|[0-9][A-Z])[0-9]{1,4}[A-Z]?')
 def place(value):
     s=unicodedata.normalize('NFKC',str(value or ''))
-    for a in AIRPORTS:
-        if a in s:return a
-    if '桃機' in s:return '桃園機場'
+    airport=airport_area(s)
+    if airport:return {'桃機':'桃園機場','松山':'松山機場'}.get(airport,airport)
     for c in CITIES:
         if c in s:return c
-    if '竹北' in s or '竹東' in s or '新豐' in s or '寶山' in s:return '新竹縣'
-    if '香山' in s:return '新竹市'
+    for county,districts in {'新竹縣':('竹北','竹東','新豐','寶山','湖口','新埔','關西','芎林','橫山','北埔','峨眉','尖石','五峰'), '新竹市':('香山',), '苗栗縣':('竹南','頭份','三義','後龍','通霄','苑裡','銅鑼','公館','苗栗'), '桃園市':('觀音','中壢','平鎮','八德','大溪','龜山','蘆竹','大園','楊梅','新屋','龍潭')}.items():
+        if any(s==d or re.search(re.escape(d)+r'(?:市|區|鎮|鄉)',s) for d in districts):return county
     return ''
 
 # Only named public districts / airports; no street, door number or raw GPS.
 DISTRICTS=('竹北','竹東','竹南','頭份','新豐','湖口','新埔','關西','寶山','芎林','橫山','北埔','峨眉','尖石','五峰','香山','觀音','中壢','平鎮','八德','大溪','龜山','蘆竹','大園','楊梅','新屋','龍潭','復興','板橋','三重','新莊','新店','土城','樹林','林口','淡水','汐止','永和','中和','五股','泰山','鶯歌','三峽','八里','蘆洲','松山','內湖','南港','北投','士林','信義','大安','文山','萬華','大同','中山','中正','西屯','北屯','南屯','太平','大里','豐原','清水','沙鹿','梧棲','大雅','潭子','烏日','霧峰','后里','東勢','大甲','彰化','員林','鹿港','和美','草屯','埔里','斗六','虎尾','新營','善化','新市','永康','安平','左營','鼓山','鳳山','小港','前鎮','岡山','楠梓','三民','屏東','潮州','羅東','頭城','礁溪','花蓮','吉安','臺東','台東','苗栗','銅鑼','公館','苑裡','通霄','後龍')
 def route_area(value,kind):
-    s=unicodedata.normalize('NFKC',str(value or '')).strip()
+    s=re.sub(r'\s+\*+$','',unicodedata.normalize('NFKC',str(value or '')).strip())
     if kind=='business':
         for city in CITIES:
             if city in s:return city
         value=place(s)
         airport_cities={'桃園機場':'桃園市','松山機場':'台北市','台中機場':'台中市','臺中機場':'臺中市','高雄機場':'高雄市','臺南機場':'臺南市','台南機場':'台南市','花蓮機場':'花蓮縣'}
         return airport_cities.get(value,value)
-    if '桃機' in s or '桃園機場' in s or '桃園國際機場' in s:return '桃機'
-    if '松山機場' in s or '臺北松山機場' in s or '台北松山機場' in s:return '松山'
-    airport=next((a for a in AIRPORTS if a in s),'')
+    airport=airport_area(s)
     if airport:return airport
+    if s=='機場':return s
     # Prefer explicit administrative district, not a similarly named street.
     for d in DISTRICTS:
         if s==d or re.search(re.escape(d)+r'(?:市|區|鎮|鄉)',s):return d
     if s in ('新竹','臺北','台北','臺中','台中','桃園','高雄','臺南','台南','基隆','嘉義','宜蘭','花蓮','彰化','南投','雲林','屏東','苗栗'):return s
     return place(s)
+
+# Only use explicitly labeled endpoints or a date-led airport header.
+PICKUP_LABELS=('起點','上車地點','上車地址','上車航廈','接車地點')
+DROPOFF_LABELS=('終點','下車地點','下車地址','下車航廈','送達地點')
+ENDPOINT_LABELS=PICKUP_LABELS+DROPOFF_LABELS
+def original_endpoints(raw,kind):
+    candidates={'pickup':set(),'dropoff':set()}
+    airport_side='pickup' if kind=='arrival' else 'dropoff' if kind=='departure' else ''
+    pending=''
+    lines=[unicodedata.normalize('NFKC',line).strip() for line in str(raw or '').splitlines()]
+    for rawline in lines:
+        if not rawline:continue
+        m=re.match(r'^('+ '|'.join(ENDPOINT_LABELS)+r')\s*(?::\s*(.*))?$',rawline)
+        if m:
+            pending='pickup' if m.group(1) in PICKUP_LABELS else 'dropoff'
+            if not m.group(2):continue
+            text=m.group(2)
+        elif pending:
+            # Never consume a new colon-labeled field as an address.
+            if re.match(r'^[^:]{1,16}:',rawline):pending='';continue
+            text=rawline
+        else:
+            if airport_side and re.match(r'^(?:20\d{2}[年/.-])?\d{1,2}[月/.-]\d{1,2}',rawline):
+                area=airport_area(rawline)
+                if area:candidates[airport_side].add(area)
+            elif airport_side:
+                for area,alias in AIRPORT_ROUTE_ALIASES.items():
+                    if re.fullmatch(r'(?:'+alias+r')(?:\s*(?:第?[一二12]航[廈厦]|T[12]))?(?:\s*\([^)]{1,20}\))?(?:\s+\*+)?',rawline,re.I):
+                        candidates[airport_side].add(area)
+            continue
+        side=pending;pending=''
+        area=airport_area(text) if side==airport_side else route_area(text,kind)
+        if area:candidates[side].add(area)
+    return {side:next(iter(values)) if len(values)==1 else '' for side,values in candidates.items()}
+
+def recover_history_areas(record,details=None,airport=''):
+    # No network lookup at archive or history display time. Preserve direction and user edits.
+    kind=record.get('kind','')
+    details=details or {}
+    airport_side='pickup' if kind=='arrival' else 'dropoff' if kind=='departure' else ''
+    source=original_endpoints(record.get('original',''),kind)
+    result={}
+    for side in ('pickup','dropoff'):
+        saved=route_area(record.get(side+'_city',''),kind)
+        if saved and saved!='機場':
+            result[side+'_city']=saved;continue
+        if side==airport_side:
+            inferred=airport_area(details.get(side,'')) or airport_area(airport) or source[side]
+            result[side+'_city']=inferred or '機場'
+        else:
+            result[side+'_city']=route_area(details.get(side,''),kind) or source[side] or saved
+    return result
 
 def masked_phone(value):
     number=re.sub(r'[^0-9]','',value)
@@ -61,7 +128,7 @@ def redact_dispatch(raw, details=None):
     details=details or {}
     name=str(details.get('rider_name') or '')
     output=[]; pending=''
-    labels=('服務項目','起點','終點','航班編號','預定時間','表訂時間','抵達時間','車型','乘客姓名','乘客電話','聯絡電話','聯絡人','電話','手機','上車地點','下車地點','停靠地點')
+    labels=('服務項目','航班編號','預定時間','表訂時間','抵達時間','車型','乘客姓名','貴賓姓名','乘客電話','聯絡電話','聯絡人','電話','手機','停靠地點')+ENDPOINT_LABELS
     for line in str(raw or '').splitlines():
         s=unicodedata.normalize('NFKC',line).strip()
         if not s or re.fullmatch(r'[=\-—_* ]+',s):output.append(s);continue
@@ -73,9 +140,10 @@ def redact_dispatch(raw, details=None):
             pending=lab
             if not tail:continue
             s=tail
-        if pending in ('起點','終點','上車地點','下車地點','停靠地點'):
-            output.append((place(s)+' ' if place(s) else '')+'***');pending='';continue
-        if pending in ('乘客姓名','聯絡人'):
+        if pending in ENDPOINT_LABELS+('停靠地點',):
+            area=place(s) or route_area(s,'arrival')
+            output.append((area+' ' if area else '')+'***');pending='';continue
+        if pending in ('乘客姓名','貴賓姓名','聯絡人'):
             # A combined name/phone line: never retain the raw tail.
             phone=PHONE.search(s)
             n=s[:phone.start()].strip() if phone else s
@@ -148,7 +216,7 @@ def archive_ride(ident,ride,now,count=1):
     d=ride.get('details',{})
     return normalized(dict(id=ident,day=ride['day'],kind=ride['kind'],dispatch_time=ride.get('dispatch_time',''),
         flight=ride.get('flight',''),start_at=ride.get('work_start_at',''),end_at=now.strftime('%Y-%m-%dT%H:%M'),
-        pickup_city=d.get('pickup',''),dropoff_city=d.get('dropoff',''),
+        **recover_history_areas({'kind':ride['kind'],'original':ride.get('dispatch_original','')},d,ride.get('airport','')),
         original=redact_dispatch(ride.get('dispatch_original',''),d),count=count))
 
 def summarize(rows):

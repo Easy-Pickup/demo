@@ -4,7 +4,7 @@ from pathlib import Path
 from wsgiref.util import setup_testing_defaults
 from server import Pickup,TW
 from ride_store import RideStore
-from trip_history import redact_dispatch,normalized,summarize
+from trip_history import redact_dispatch,normalized,summarize,recover_history_areas,archive_ride
 
 class History(unittest.TestCase):
     def setUp(self):
@@ -63,6 +63,37 @@ class History(unittest.TestCase):
         self.assertEqual(body['summary']['incomplete'],1);self.assertEqual(body['summary']['minutes'],0)
         self.assertEqual(body['records'][0]['start_at'],'');self.assertIn('090*******',body['records'][0]['original'])
         self.assertEqual(self.req(path,{'records':[r,r]},self.cookie)[0],400)
+    def test_archive_and_legacy_endpoint_inference(self):
+        # New records: missing airport address and non-airport address from saved dispatch.
+        cases=[
+            ('arrival','12/23 松山機場 ZZ111 13:10 接機\n下車地址：新竹縣竹北市測試路99號',{},'松山','竹北'),
+            ('arrival','12/23 ZZ111 13:10 接機\n下車地點\n苗栗縣竹南鎮測試路99號',{},'機場','竹南'),
+            ('departure','送機\n桃園國際機場第二航廈\n上車地址\n苗栗縣竹南鎮測試路99號',{},'竹南','桃機'),
+            ('departure','',{'pickup':'竹北市測試路99號','dropoff':'金門機場'},'竹北','金門機場'),
+            ('business','起點：新竹縣竹北市測試路99號\n終點：桃園市觀音區測試路99號',{},'新竹縣','桃園市'),
+        ]
+        for i,(kind,raw,details,origin,dest) in enumerate(cases):
+            with self.subTest(kind=kind,origin=origin,dest=dest):
+                ride=dict(kind=kind,day='2026-12-23',dispatch_time='09:00',flight='' if kind=='business' else 'ZZ111',details=details,dispatch_original=raw)
+                rec=archive_ride('history-fixture-%04d'%i,ride,self.clock)
+                self.assertEqual((rec['pickup_city'],rec['dropoff_city']),(origin,dest))
+                self.assertNotIn('測試路99號',rec['original'])
+                self.assertNotIn('測試路99號',rec['pickup_city']+rec['dropoff_city'])
+        # Existing historical rows: infer from masked original without writing them on GET.
+        old=normalized(dict(id='history-legacy-0001',kind='arrival',day='2026-12-23',dispatch_time='10:00',flight='ZZ111',original='12/23 10:00 接機 松山機場 ***\n下車地點\n新竹市 ***',pay='500'))
+        self.app.store.insert_history([old])
+        rec=self.req('/api/driver/history',cookie=self.cookie)[1]['records'][0]
+        self.assertEqual((rec['pickup_city'],rec['dropoff_city']),('松山','新竹市'))
+        self.assertEqual(rec['revision'],1)
+        self.assertEqual(self.app.store.load_history()[0]['pickup_city'],'')
+        self.assertEqual(self.req('/api/driver/history/'+old['id'],{'action':'edit','revision':1,'pickup_city':'桃機','dropoff_city':'竹北'},self.cookie)[0],200)
+        rec=self.req('/api/driver/history',cookie=self.cookie)[1]['records'][0]
+        self.assertEqual((rec['pickup_city'],rec['dropoff_city']),('桃機','竹北'))
+        self.assertEqual(rec['pay'],'500')
+        # Never guess airport from flight number or ambiguous labeled destinations.
+        r=recover_history_areas(dict(kind='arrival',original='12/23 ZZ111 接機\n下車地點：新竹市\n下車地點：桃園市'))
+        self.assertEqual(r,dict(pickup_city='機場',dropoff_city=''))
+
     def test_daily_span_and_zero_count(self):
         base=dict(id='test-record-0000001',day='2026-12-23',kind='arrival',dispatch_time='09:00',flight='BR88',start_at='2026-12-23T09:00',end_at='2026-12-23T10:00',pay='100',count=1)
         a=normalized(base);b=normalized(dict(base,id='test-record-0000002',start_at='2026-12-23T11:00',end_at='2026-12-23T12:00',pay='200'))

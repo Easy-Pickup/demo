@@ -1,0 +1,50 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const code=fs.readFileSync(path.join(__dirname,'ui.js'),'utf8');
+const html=fs.readFileSync(path.join(__dirname,'passenger.html'),'utf8');
+assert(html.includes('id="meeting-picker" hidden'));assert(!html.includes('id="meeting-unknown"'));assert(html.includes('位置號碼（必填）'));
+const start=code.indexOf("  const progressButtons=[...$('progress-options')");
+const end=code.indexOf('  let riderShareBusy=',start);
+assert(start>=0&&end>start);
+class El{
+ constructor(){this.hidden=false;this.disabled=false;this.value='';this.textContent='';this.attrs={};this.options=[{},{}]}
+ setAttribute(k,v){this.attrs[k]=v}
+ querySelectorAll(){return this.options}
+ insertBefore(a,b){this.options.splice(this.options.indexOf(b),0,a)}
+ focus(){}
+}
+const els=new Map(),el=id=>{if(!els.has(id))els.set(id,new El());return els.get(id)};
+const stages=['deplaned','passport','bags','customs','shopping','hall','getting_ready','at_pickup'];
+const buttons=Object.fromEntries(stages.map(stage=>[stage,Object.assign(el(stage==='hall'?'hall-step':stage),{dataset:{stage}})]));
+el('progress-options').options=stages.slice(0,6).map(s=>buttons[s]);el('departure-options').options=stages.slice(6).map(s=>buttons[s]);
+el('meeting-picker').hidden=true;el('meeting-form').hidden=true;
+const calls=[];let fail=false,seq=0;const c=vm.createContext({$:el,key:'test',tell:(id,t)=>el(id).textContent=t,document:{activeElement:null,createElement:()=>new El()},passengerStatus:{set(){}},recordLocalReport(){},api:async(route,key,data)=>{
+ calls.push([route,{...data}]);if(fail)throw Error('simulated');
+ const updated=String(++seq);
+ return route.endsWith('/meeting')?{passenger_status_kind:'meeting',meeting:{number:data.number,updated}}:{passenger_status_kind:'progress',progress:{stage:data.stage,updated}};
+}});
+vm.runInContext("let reportBusy=false,isDeparture=false,meetingPickerOpen=false,seenMeeting=null,meetingCurrent=null;"+code.slice(start,end),c);
+(async()=>{
+ assert(el('meeting-picker').hidden);
+ await buttons.customs.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.length,1); assert.equal(calls[0][1].stage,'customs');
+ await buttons.hall.onclick();assert(!el('meeting-picker').hidden);assert.equal(calls.length,1,'opening picker does not send an extra progress report');
+ // A routine status poll can't close a picker that the passenger has just opened.
+ vm.runInContext("paintRideReports({passenger_status_kind:'progress',progress:{stage:'customs',updated:'1'}})",c);
+ assert(!el('meeting-picker').hidden);
+ el('meeting-select').value='15';await el('meeting-select').onchange();assert(el('meeting-picker').hidden);assert.equal(calls.length,2);assert.equal(calls[1][1].number,15);assert(buttons.hall.textContent.includes('15 號'));assert.equal(buttons.hall.attrs['aria-pressed'],'true');
+ // On reload/restoration the current pillar is visible on the hall button, not a second selector.
+ vm.runInContext("paintRideReports({passenger_status_kind:'meeting',meeting:{number:15,updated:'2'}})",c);
+ assert(el('meeting-picker').hidden);assert(buttons.hall.textContent.includes('15 號'));
+ await buttons.bags.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.at(-1)[1].stage,'bags');assert.equal(buttons.hall.textContent,'已到上車點');
+ const before=calls.length;
+ await buttons.hall.onclick();assert(!el('meeting-picker').hidden);
+ el('meeting-select').value='';await el('meeting-select').onchange();assert.equal(calls.length,before,'empty number cannot report');
+ await el('meeting-form').onsubmit({preventDefault(){}});assert.equal(calls.length,before,'empty manual number cannot report');
+ vm.runInContext("paintRideReports({passenger_status_kind:'progress',progress:{stage:'hall',updated:'legacy'}})",c);
+ assert.equal(buttons.hall.attrs['aria-pressed'],'false','legacy indoor hall is not confirmed pickup');
+ fail=true;el('meeting-select').value='18';await el('meeting-select').onchange();assert(!el('meeting-picker').hidden,'failed receipt permits retry');fail=false;
+ // Send-off never exposes the pillar picker.
+ vm.runInContext("isDeparture=true;paintRideReports({passenger_status_kind:'progress',progress:{stage:'getting_ready',updated:'4'}})",c);
+ assert(el('meeting-picker').hidden);
+ await buttons.at_pickup.onclick();assert.equal(calls.at(-1)[1].stage,'at_pickup');assert(el('meeting-picker').hidden);
+ console.log('PASS: customs/bags no pillar, hall draft no extra POST, polling, choose once, restored pillar, mandatory number, legacy hall, failed retry, departure unaffected');
+})().catch(e=>{console.error(e);process.exitCode=1});

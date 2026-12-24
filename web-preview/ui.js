@@ -623,7 +623,53 @@ function parseServiceOrder(rawOrder,today){
   return {date,time,type,flight:validFlight?flight:'',flight_day:validFlight?flight_day:'',scheduled_time:scheduled.time,
     checkTime:!time,reason,eligible:!reason,rawOrder,pickup,dropoff,rider_name:name};
 }
+// Label-first orders: a standalone ride kind followed by 搭乘日期.
+function parseLabeledAirportOrder(rawOrder,today){
+  const lines=rawOrder.split(/\r?\n/).map(x=>x.normalize('NFKC').trim()).filter(Boolean);
+  const type=lines[0]==='送機'?'送機':lines[0]==='接機'?'接機':'';
+  const label=/^(搭乘日期|上車時間|抵達時間|貴賓姓名|乘客姓名|聯絡電話|航班編號|上車地址|下車地址|上車航廈|下車航廈|搭乘人數|托運行李)\s*:\s*(.*)$/;
+  const fields={},conflicts=new Set();
+  for(let i=1;i<lines.length;i++){
+    const m=lines[i].match(label);if(!m)continue;
+    const next=lines[i+1]||'';
+    const value=m[2]||(!label.test(next)&&!/^免簽收$/.test(next)?next:'');
+    if(Object.hasOwn(fields,m[1])&&fields[m[1]]!==value)conflicts.add(m[1]);
+    fields[m[1]]=value;
+  }
+  const date=dispatchTimestamp(fields['搭乘日期']).date;
+  const time=dispatchClock(fields[type==='送機'?'上車時間':'抵達時間']||'');
+  const pickup=(fields['上車航廈']||fields['上車地址']||'').slice(0,120);
+  const dropoff=(fields['下車航廈']||fields['下車地址']||'').slice(0,120);
+  const flightText=(fields['航班編號']||'').toUpperCase().trim();
+  const match=flightText.match(/^([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])\s*-?\s*(\d{1,4}[A-Z]?)(?:\s*\([^()]*\))?$/);
+  const flight=match?match[1]+match[2]:'';
+  const delta=(Date.parse(date)-Date.parse(today))/86400000;
+  const reason=conflicts.size?'請核對重複欄位':!type?'請核對接送類型':!date?'日期無效':
+    delta!==0&&delta!==1?'非今日或明日':!pickup||!dropoff?'請核對起訖地址':
+    (flightText&&!flight)||(!flight&&type==='接機')?'請核對航班':
+    (type==='送機'?!dispatchAirport(dropoff):!dispatchAirport(pickup))?'請核對機場':'';
+  return {date,time,type,flight,flight_day:type==='送機'&&flight?date:'',scheduled_time:'',
+    checkTime:!time,reason,eligible:!reason,rawOrder,pickup,dropoff,
+    rider_name:(fields['貴賓姓名']||fields['乘客姓名']||'').slice(0,60)};
+}
 function parseDispatch(input,today){
+  const original=input.slice(0,6000).split(/\r?\n/);
+  const lines=original.map(x=>x.normalize('NFKC').trim());
+  const starts=lines.flatMap((v,i)=>/^(送機|接機)$/.test(v)&&/^搭乘日期\s*:/.test(lines.slice(i+1).find(x=>x)||'')?[i]:[]);
+  if(!starts.length)return parseExistingDispatch(input,today);
+  const rows=[];
+  let cursor=0;
+  for(let j=0;j<starts.length;j++){
+    const start=starts[j],limit=starts[j+1]??lines.length;
+    if(cursor<start)rows.push(...parseExistingDispatch(original.slice(cursor,start).join('\n'),today).rows);
+    const next=lines.findIndex((v,i)=>i>start&&i<limit&&(/^服務項目(?:\s*:|\s*$)/.test(v)||/^(?:(?:20\d{2})[年/.-])?\d{1,2}[月/.-]\d{1,2}.*(?:接機|送機|商務接送)/.test(v)));
+    const end=next>=0?next:limit;
+    rows.push(parseLabeledAirportOrder(original.slice(start,end).join('\n').trim(),today));cursor=end;
+  }
+  if(cursor<original.length)rows.push(...parseExistingDispatch(original.slice(cursor).join('\n'),today).rows);
+  return {rows:rows.slice(0,20)};
+}
+function parseExistingDispatch(input,today){
   const original=input.slice(0,6000).split(/\r?\n/);
   const starts=original.flatMap((line,i)=>/^服務項目(?:\s*[:：]|\s*$)/.test(line.trim())?[i]:[]);
   if(!starts.length)return parseLegacyDispatch(input,today);
@@ -640,6 +686,14 @@ function parseDispatch(input,today){
   return {rows:rows.slice(0,20)};
 }
 
+function passengerReceiptLabel(report){
+  if(!report||!Number.isFinite(Date.parse(report.seen_at)))return '';
+  if(report.kind==='meeting'&&Number.isInteger(report.number)&&report.number>=1&&report.number<=99)
+    return '收到，前往 '+report.number+' 號中，請稍候。';
+  if((report.kind==='progress'&&report.stage==='at_pickup')||
+    (report.kind==='location'&&report.location_state==='shared'))return '收到，前往中，請稍候。';
+  return report.kind==='progress'?'收到，請稍候。':'';
+}
 function updateState(){return {seen:new Map(),pending:new Map()};}
 function trackUpdate(state,type,version,label,acknowledged){
   if(!version){state.pending.delete(type);return;}
@@ -768,15 +822,13 @@ if (document.body.dataset.role === 'passenger') {
     else if(frame.getAttribute('src')!==url)frame.src=url;
     driverPanel();
   }
-  let seenMeeting=null, meetingCurrent=null, savedProgress=null, reportBusy=false, reportEpoch=0;
+  let seenMeeting=null, meetingCurrent=null, reportBusy=false, reportEpoch=0, meetingPickerOpen=false;
   function paintLatestReport(report){
     const seen=Number.isFinite(Date.parse(report?.seen_at));
-    const pillar=report?.kind==='meeting'&&Number.isInteger(report.number)?report.number+' 號柱':'';
+    const pillar=report?.kind==='meeting'&&Number.isInteger(report.number)?report.number+' 號':'';
     let text='';
     if(seen){
-      const label=report.kind==='progress'?'司機已讀':
-        report.kind==='meeting'?(pillar?pillar+'已讀':'柱號已讀'):
-        report.kind==='location'&&report.location_state==='shared'?'位置已讀':'';
+      const label=passengerReceiptLabel(report);
       if(label)text=label+' '+taipeiClock.format(new Date(report.seen_at));
     }
     latestReceipt=text||(!seen&&pillar&&!isDeparture?'已送出：'+pillar:
@@ -787,30 +839,47 @@ if (document.body.dataset.role === 'passenger') {
     if(Object.hasOwn(result,'latest_report')){reportEpoch++;paintLatestReport(result.latest_report);}
   }
   const progressButtons=[...$('progress-options').querySelectorAll('button'),...$('departure-options').querySelectorAll('button')];
-  function paintProgress(p){
-    savedProgress=p?.updated||null;
+  function setMeetingPicker(open){
+    meetingPickerOpen=Boolean(open)&&!isDeparture;
+    $('meeting-picker').hidden=!meetingPickerOpen;
+    $('hall-step').setAttribute('aria-expanded',String(meetingPickerOpen));
+    if(!meetingPickerOpen){$('meeting-form').hidden=true;return;}
+    meetingSelect.value=meetingCurrent>=1&&meetingCurrent<=30?String(meetingCurrent):'';
+    $('meeting-number').value=meetingCurrent?String(meetingCurrent):'';
+  }
+  function paintProgress(p,meeting){
+    const stage=meeting?'hall':p?.stage==='hall'?'':p?.stage;
     for(const b of progressButtons)
-      b.setAttribute('aria-pressed',String(b.dataset.stage===p?.stage));
-
+      b.setAttribute('aria-pressed',String(b.dataset.stage===stage));
+    const hallText=meeting?'已到上車點・'+meeting.number+' 號':'已到上車點';
+    if($('hall-step').textContent!==hallText)tell('hall-step',hallText);
   }
   function setReportBusy(value){
     reportBusy=value;
-    $('meeting-send').disabled=meetingSelect.disabled=value;
+    $('meeting-send').disabled=meetingSelect.disabled=$('meeting-number').disabled=value;
     for(const b of progressButtons)b.disabled=value;
   }
   function paintRideReports(report){
     const progress=report.passenger_status_kind==='meeting'?null:report.progress;
     const meeting=report.passenger_status_kind==='progress'?null:report.meeting;
-    if((progress?.updated||null)!==savedProgress)paintProgress(progress);
-    showMeeting(meeting);
+    showMeeting(meeting);paintProgress(progress,meeting);
+    if(isDeparture&&meetingPickerOpen)setMeetingPicker(false);
   }
-  for(const b of progressButtons) b.onclick=async()=>{
-    if(reportBusy)return;
-    setReportBusy(true);
-    passengerStatus.set('progress','正在回報…');
-    try{const result=await api('/api/passenger/progress',key,{stage:b.dataset.stage});paintRideReports(result);passengerStatus.set('progress','');recordLocalReport(result);}
-    catch(err){passengerStatus.set('progress',err.message);}
+  async function submitProgress(stage){
+    if(reportBusy||$('rider').hidden)return false;
+    setReportBusy(true);passengerStatus.set('progress','正在回報…');
+    try{
+      const result=await api('/api/passenger/progress',key,{stage});
+      paintRideReports(result);setMeetingPicker(false);passengerStatus.set('progress','');recordLocalReport(result);return true;
+    }catch(err){passengerStatus.set('progress',err.message);return false;}
     finally{setReportBusy(false);}
+  }
+  for(const b of progressButtons)b.onclick=async()=>{
+    if(reportBusy)return;
+    if(!isDeparture&&b.dataset.stage==='hall'){
+      setMeetingPicker(!meetingPickerOpen);return;
+    }
+    await submitProgress(b.dataset.stage);
   };
   function showMeeting(m) {
     if(!m){
@@ -829,17 +898,17 @@ if (document.body.dataset.role === 'passenger') {
   const otherPillar=meetingSelect.querySelectorAll('option')[1];
   for(const number of [...Array.from({length:16},(_,i)=>i+15),...Array.from({length:14},(_,i)=>i+1)]){
     const option=document.createElement('option');
-    option.value=String(number);option.textContent=number+' 號柱';
+    option.value=String(number);option.textContent=number+' 號';
     meetingSelect.insertBefore(option,otherPillar||null);
   }
   meetingSelect.value='';
   async function submitPillar(number){
-    if(reportBusy||$('rider').hidden||isDeparture)return false;
-    if(!Number.isInteger(number)||number<1||number>99){passengerStatus.set('meeting','請填 1–99 號柱。');return false;}
+    if(reportBusy||$('rider').hidden||isDeparture||!meetingPickerOpen)return false;
+    if(!Number.isInteger(number)||number<1||number>99){passengerStatus.set('meeting','請填 1–99 的位置號碼。');return false;}
     setReportBusy(true);passengerStatus.set('meeting','正在回報…');
     try{
       const result=await api('/api/passenger/meeting',key,{number});
-      paintRideReports(result);passengerStatus.set('meeting','');
+      paintRideReports(result);setMeetingPicker(false);passengerStatus.set('meeting','');
       recordLocalReport(result);return true;
     }catch(err){passengerStatus.set('meeting',err.message);return false;}
     finally{setReportBusy(false);}
@@ -877,7 +946,7 @@ if (document.body.dataset.role === 'passenger') {
         paintRiderSharing(true);passengerStatus.set('location','');recordLocalReport(result);
       }catch(e){passengerStatus.set('location',e.message);}
       finally{setRiderShareBusy(false);}
-    },()=>{setRiderShareBusy(false);passengerStatus.set('location',isDeparture?'無法定位，請聯絡司機。':'無法定位，可改填幾號柱。');},
+    },()=>{setRiderShareBusy(false);passengerStatus.set('location',isDeparture?'無法定位，請聯絡司機。':'無法定位，仍可回報進度；到大廳可選柱號。');},
     {enableHighAccuracy:true,maximumAge:0,timeout:15000});
   };
   $('clear-point').onclick=async()=>{
@@ -1859,7 +1928,7 @@ if (document.body.dataset.role === 'passenger') {
                   ['start_at','實際開始（台灣時間）','datetime-local'],['end_at','實際結束（台灣時間）','datetime-local'],
                   ['pickup_city','起點地區','text'],['dropoff_city','終點地區','text'],['count','計薪單數','number'],['pay','本單薪資（元）','number']];
     const inputs={};
-    for(const [key,title,type] of fields){const label=historyNode('label',title);let el=historyNode(type==='select'?'select':'input');
+    for(const [key,title,type] of fields){const label=historyNode('label',title, type==='datetime-local'?'history-wide':undefined);let el=historyNode(type==='select'?'select':'input');
       if(type==='select'){for(const [value,name] of Object.entries(historyKinds)){const op=historyNode('option',name);op.value=value;el.append(op);}}
       else el.type=type;el.value=r[key]??'';if(key==='day')el.required=true;
       if(type==='number'){el.min='0';el.max=key==='count'?'20':'9999999';el.step='1';if(key==='count')el.required=true;}

@@ -46,7 +46,7 @@ h1{margin:5px 0 0;font-size:clamp(1.55rem,6vw,2.1rem)}
 #manage>p{margin-bottom:10px}
 #manage>.actions{grid-template-columns:repeat(2,minmax(0,1fr))}
 #share-details,#driver-location,#location-options,#meeting-picker{margin-top:12px;padding-top:9px;border-top:1px solid #dfebea}
-#meeting-picker label{margin-top:0}
+#meeting-picker label{margin-top:0}#meeting-picker{border:1px solid #cde5df;border-radius:9px;padding:10px;background:#f4fbf9}
 #meeting-select{display:block;width:100%;min-height:44px;margin-top:5px;padding:7px 10px;border:1px solid #8ca5aa;border-radius:8px;background:#fff;color:inherit;font:inherit}
 .meeting-quick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:5px}
 .meeting-quick #meeting-select{margin:0;flex:1 1 8rem;width:auto}
@@ -219,7 +219,7 @@ button.contact-icon{position:relative;width:44px;padding:0}
 .driver-card-photo .car-thumb{display:block;width:clamp(62px,26vw,132px);max-width:100%;height:62px;background:transparent;border-radius:0}
 .driver-car-group .driver-card-side{text-align:left;min-width:0}
 .rider-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.rider-receipt{font-size:.85rem;color:#465750;text-align:right;overflow-wrap:anywhere;min-width:0}.rider-heading h2{flex:none}
+.rider-receipt{font-size:.95rem;font-weight:700;color:#176e67;text-align:right;overflow-wrap:anywhere;min-width:0}.rider-heading h2{flex:none}
 
 #driver-car-color,#driver-car-model{display:block}
 #driver-car-model{font-weight:600}
@@ -435,3 +435,26 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 .history-route{display:block;font-weight:500;font-size:.9rem;margin:.25rem 0}
 
 .trip-list-meta .trip-list-terminal{font-size:.92rem;font-weight:650;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+
+/* Arrival check-in is one flow, not independent location and progress events. */
+.progress-hint{font-size:.86rem;color:#476460;margin:0 0 9px}
+.arrival-flow{grid-template-columns:minmax(0,1fr);gap:5px}
+.arrival-flow button:not(.optional-progress){position:relative;text-align:left;padding-left:2rem}
+.arrival-flow button:not(.optional-progress)::before{content:'';position:absolute;left:.75rem;top:50%;width:.65rem;height:.65rem;border:2px solid currentColor;border-radius:50%;transform:translateY(-50%)}
+.arrival-flow .optional-progress{text-align:left;margin-left:1.1rem;width:calc(100% - 1.1rem);border:1px dashed #8ca5aa;background:#f4f8f7}
+.arrival-flow .optional-progress[aria-pressed=true]{background:#0a5a53;color:#fff}
+#hall-step{font-weight:800}
+#meeting-picker{margin-top:6px}
+/* Keep native iOS date controls in their grid tracks, including text zoom. */
+.history-edit label,.history-filters label{min-inline-size:0;max-width:100%}
+.history-edit input,.history-edit select,.history-filters input{box-sizing:border-box;min-width:0;min-inline-size:0;max-width:100%;width:100%;font:inherit}
+.history-edit input[type=date],.history-edit input[type=time],.history-edit input[type=datetime-local],.history-filters input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-inline-size:0;text-align:left}
+.history-edit input::-webkit-date-and-time-value,.history-filters input::-webkit-date-and-time-value{text-align:left;min-width:0}
+.history-edit select{display:block;min-height:45px;margin:5px 0 14px;padding:10px;border:1px solid #8ca5aa;border-radius:8px;background:#fff;color:inherit}
+.history-edit .history-wide{grid-column:1/-1}
+@media(max-width:520px){
+ .history-filters{grid-template-columns:minmax(0,1fr)}
+ .history-edit{grid-template-columns:minmax(0,1fr);gap:.15rem}
+ .history-edit label{margin:0}
+ .history-edit input,.history-edit select{margin-bottom:8px}
+}

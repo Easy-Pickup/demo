@@ -1,0 +1,30 @@
+const assert=require('node:assert/strict'),{spawn}=require('node:child_process'),path=require('node:path'),os=require('node:os'),fs=require('node:fs');
+const {chromium}=require(process.env.EP_PLAYWRIGHT||'playwright');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'ep-receipt-'));
+const server=spawn(process.env.EP_PYTHON||'python3',['-B',path.join(__dirname,'test_dispatch_server.py'),path.join(tmp,'fixture.sqlite')],{cwd:__dirname,env:{...process.env,PYTHONDONTWRITEBYTECODE:'1',PYTHONIOENCODING:'utf-8'}});
+let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>process.stderr.write(String(x)));
+const order=['送機','','搭乘日期：2026/12/23（三）','上車時間：19:00','貴賓姓名：王小明','聯絡電話：0900000001','航班編號：ZZ130（測試航空）','上車地址：測試市測試路99號','下車航廈：桃園國際機場第二航廈（T2）','搭乘人數：2人','托運行李：2件','','免簽收'].join('\n');
+(async()=>{let browser;
+try{
+ for(let i=0;i<100&&!/PORT (\d+)/.test(output);i++)await new Promise(r=>setTimeout(r,100));
+ const port=output.match(/PORT (\d+)/)?.[1];assert(port,output);const origin='http://127.0.0.1:'+port;
+ browser=await chromium.launch({headless:true,...(process.env.EP_CHROME?{executablePath:process.env.EP_CHROME}:{})});
+ const session=async()=>{const c=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});await c.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort());return c};
+ const driver=await session(),page=await driver.newPage(),errs=[];page.on('pageerror',e=>errs.push(String(e)));
+ await page.goto(origin+'/');await page.locator('#secret').fill('isolated-test-secret-20261223');await page.locator('#sign-in').click();await page.locator('#console').waitFor({state:'visible'});
+ await page.locator('#new-ride > summary').click();await page.locator('#dispatch-text').fill(order);await page.locator('#parse-dispatch').click();
+ assert.equal(await page.locator('#ride-time').inputValue(),'19:00');assert.equal(await page.locator('#flight').inputValue(),'ZZ130');assert.equal(await page.locator('#name-draft').inputValue(),'王小明');assert.equal(await page.locator('#recipient-draft').inputValue(),'0900000001');assert.equal(await page.locator('#dropoff-draft').inputValue(),'桃園國際機場第二航廈(T2)');
+ await page.locator('#book button').click();await page.locator('#manage').waitFor({state:'visible'});
+ const api=async(p)=>await (await driver.request.get(origin+p)).json();
+ const ride=(await api('/api/driver/rides?summary=1')).rides.find(r=>r.flight==='ZZ130');assert(ride);assert.equal(ride.dispatch_time,'19:00');assert.equal(ride.terminal,'T2');assert.equal((await api('/api/driver/rides/'+ride.id+'/dispatch-original')).original,order);
+ const key=(await api('/api/driver/rides/'+ride.id+'/link')).passenger;
+ const rider=await session(),passenger=await rider.newPage();passenger.on('pageerror',e=>errs.push(String(e)));
+ await passenger.goto(origin+'/p#'+key);await passenger.locator('#claim').waitFor({state:'visible'});await passenger.locator('#claim').click();
+ await passenger.locator('[data-stage=at_pickup]').click();await page.locator('#passenger-update-seen').waitFor({state:'visible',timeout:18000});
+ assert(!(await passenger.locator('#departure-receipt').textContent()).includes('前往中'));
+ await page.locator('#passenger-update-seen').click();
+ await passenger.waitForFunction(()=>document.querySelector('#departure-receipt').textContent.includes('收到，前往中，請稍候。'),null,{timeout:18000});
+ await passenger.reload();await passenger.waitForFunction(()=>document.querySelector('#departure-receipt').textContent.includes('收到，前往中，請稍候。'),null,{timeout:18000});
+ assert.deepEqual(errs,[]);console.log('PASS: mobile browser labeled order -> confirmed save, raw extras preserved, T2, driver explicit acknowledgement -> passenger receipt and reload');
+}finally{if(browser)await browser.close();server.kill();await new Promise(r=>server.once('exit',r));fs.rmSync(tmp,{recursive:true,force:true})}
+})().catch(e=>{console.error(e);process.exitCode=1});

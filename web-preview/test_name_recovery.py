@@ -9,6 +9,8 @@ class TestNameRecovery(unittest.TestCase):
  def test_explicit(self):
   self.check('服務項目\n機場接送\n乘客姓名\n王*明\n聯絡電話\n0900000001','王*明')
   self.check('乘客姓名：王小明\n聯絡電話\n0900000001','王小明')
+ def test_vip_label(self):
+  self.check('送機\n貴賓姓名：王小明\n聯絡電話：0900000001','王小明')
  def test_adjacent_phone_and_title(self):
   self.check('測試科技\n王小明資深專員\n\n0900-000001\n下車地點\n測試路99號','王小明資深專員')
   self.check('林小花0912-000-001\n上車地點：測試路99號','林小花')

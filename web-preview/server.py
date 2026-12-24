@@ -739,7 +739,7 @@ def inferred_dispatch_name(ride):
     if not raw:return ''
     lines=[unicodedata.normalize('NFKC',x).strip() for x in raw.splitlines() if x.strip() and not re.fullmatch(r'[=\-—* ]+',x.strip())]
     phone=re.compile(r'(?:\+886[ ()-]*0?9|09)(?:[ ()-]*\d){8}')
-    label=re.compile(r'^(乘客姓名|乘客名稱|乘客|姓名|搭乘人|聯絡人)\s*:?\s*(.*)$')
+    label=re.compile(r'^(貴賓姓名|乘客姓名|乘客名稱|乘客|姓名|搭乘人|聯絡人)\s*:?\s*(.*)$')
     titles=r'(?:資深工程師|資深專員|資深經理|工程師|專員|副理|經理|副處長|處長|課長|組長|部長|廠長|總監|總經理|董事長|主任|先生|小姐|女士|老師)?'
     def clean_name(value):
         value=value.strip(' :：,，')
@@ -917,7 +917,7 @@ CHARACTER_MAX_BYTES = 150 * 1024
 CHARACTER_BODY_LIMIT = 208 * 1024
 
 from ufirst_import import read_orders, normalize_url
-from trip_history import archive_ride, normalized as normalize_history, valid_date, redact_dispatch, summarize, route_area, CITIES
+from trip_history import archive_ride, normalized as normalize_history, valid_date, redact_dispatch, summarize, route_area, recover_history_areas, CITIES
 from driver_contacts import normalize_contact
 
 def dispatch_original(value):
@@ -1450,7 +1450,7 @@ class Pickup:
                     start=valid_date(query.get('from',[now.date().replace(day=1).isoformat()])[0])
                     end=valid_date(query.get('to',[now.date().isoformat()])[0])
                     if end<start:return 400,{'error':'請核對日期區間'},None
-                    items=sorted((r for r in rows if start<=r['day']<=end),key=lambda r:(r['day'],r['dispatch_time'],r['id']),reverse=True)
+                    items=sorted((dict(r,**recover_history_areas(r)) for r in rows if start<=r['day']<=end),key=lambda r:(r['day'],r['dispatch_time'],r['id']),reverse=True)
                     return 200,{'records':items,'summary':summarize(items),'persistent':self.store is not None},None
                 if path=='/api/driver/history/import' and method=='POST':
                     if not self.store:return 409,{'error':'未設定永久資料庫，無法安全匯入歷史'},None
@@ -1472,7 +1472,7 @@ class Pickup:
                         incoming=[normalize_history(r) for r in records]
                         if len({r['id'] for r in incoming})!=len(incoming):raise ValueError('重複識別碼')
                         for r in incoming:
-                            r['original']=redact_dispatch(r['original']);r['revision']=1
+                            r.update(recover_history_areas(r));r['original']=redact_dispatch(r['original']);r['revision']=1
                     except (ValueError,TypeError):return 400,{'error':'歷史資料格式錯誤，請檢查檔案'},None
                     added=self.store.insert_history(incoming)
                     return 200,{'added':added,'skipped':len(incoming)-added},None
@@ -1909,7 +1909,7 @@ class Pickup:
                 code=dispatch_airport(ride)
                 if code:
                     airport_field='pickup' if ride['kind']=='arrival' else 'dropoff'
-                    if not archive_candidate['details'].get(airport_field):archive_candidate['details'][airport_field]=AIRPORT_NAMES[code]
+                    if not airport_code(archive_candidate['details'].get(airport_field)):archive_candidate['details'][airport_field]=AIRPORT_NAMES[code]
                 history=archive_ride(ident,archive_candidate,now,count)
                 until=min(ride['expires'],now+dt.timedelta(hours=24))
                 show_thanks=bool(ride['viewer'] and now < until)
