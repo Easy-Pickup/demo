@@ -156,7 +156,7 @@ main{max-width:34rem;padding-top:18px}
 .trip-update button.quiet{background:#fff0ee;color:#902219;min-width:80px;width:auto}
 
 .progress-driver{color:#9c241b;font-size:clamp(1.45rem,6vw,1.85rem);font-weight:850;line-height:1.2;margin:8px 0 4px}
-.progress-driver-time{font-size:.875rem;color:#475569;margin:0 0 10px}
+.progress-driver-time{font-size:.8rem;color:#475569;margin:0 0 10px;text-align:right;font-variant-numeric:tabular-nums}
 #rider-nav{margin-top:8px}
 
 .trip-list button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px}
@@ -220,6 +220,7 @@ button.contact-icon{position:relative;width:44px;padding:0}
 .driver-car-group .driver-card-side{text-align:left;min-width:0}
 .rider-heading{display:block}
 .rider-receipt{display:block;font-size:.95rem;font-weight:700;color:#176e67;text-align:left;overflow-wrap:anywhere;line-height:1.4;margin:0 0 8px;min-width:0}.rider-receipt:empty{display:none}
+.rider-receipt .receipt-time{display:block;text-align:right;font-size:.78rem;font-weight:500;color:#79514e;margin-top:4px;font-variant-numeric:tabular-nums}
 .rider-receipt.driver-receipt-confirmed{border:2px solid #b42318;border-radius:10px;background:#fff5f4;color:#92251d;padding:10px 12px;font-weight:800;line-height:1.45}
 
 #driver-car-color,#driver-car-model{display:block}

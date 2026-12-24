@@ -190,7 +190,7 @@ function smsDraft(r,url) {
     }
     const minutes=approachMinutes(r.details?.approach_minutes);
     const meetup='拿到行李或快出關時，請先和我說一聲。'+
-      (minutes?'我到會面點約需 '+minutes+' 分鐘。':'')+'到接機區後，再告訴我您在幾號柱旁。';
+      (minutes?'我到會面點約需 '+minutes+' 分鐘。':'')+'到接機區後，再告訴我您所在的位置號碼。';
     return [greeting,
       contact,vehicleLine,meetup,url?'也可點開以下連結，查看接機進度或回報會面位置。':'',url].filter(Boolean).join('\n');
 }
@@ -694,9 +694,22 @@ function passengerReceiptLabel(report){
   if(report.kind==='progress'||(report.kind==='location'&&report.location_state==='shared'))return '司機已收到，準備前往。';
   return '';
 }
-function paintPassengerReceipt(node,text,confirmed){
-  if(node.textContent!==text)node.textContent=text;
+const receiptRenderState=new WeakMap();
+function paintPassengerReceipt(node,text,confirmed,time=''){
+  const stamp=confirmed&&text?time:'';
+  const combined=text+(stamp?' '+stamp:'');
+  if(node.textContent!==combined||(receiptRenderState.get(node)||'')!==stamp){
+    if(stamp){
+      const timeNode=node.ownerDocument.createElement('span');
+      timeNode.className='receipt-time';timeNode.textContent=stamp;
+      node.replaceChildren(text+' ',timeNode);
+    }else node.textContent=text;
+    receiptRenderState.set(node,stamp);
+  }
   node.classList.toggle('driver-receipt-confirmed',Boolean(text&&confirmed));
+}
+function locationNumberLabel(number){
+  return Number.isInteger(number)&&number>=1&&number<=99?number+' 號':'';
 }
 function updateState(){return {seen:new Map(),pending:new Map()};}
 function trackUpdate(state,type,version,label,acknowledged){
@@ -724,11 +737,11 @@ function renderUpdate(card,prefix,state){
 }
 if (document.body.dataset.role === 'passenger') {
   const key = location.hash.slice(1);
-  let latestReceipt='',latestReceiptConfirmed=false;
+  let latestReceipt='',latestReceiptConfirmed=false,latestReceiptTime='';
   const passengerStatus=makeActionStatus(message=>{
     const text=message||latestReceipt;
     for(const [id,value] of [['arrival-receipt',isDeparture?'':text],['departure-receipt',isDeparture?text:'']])
-      paintPassengerReceipt($(id),value,!message&&latestReceiptConfirmed);
+      paintPassengerReceipt($(id),value,!message&&latestReceiptConfirmed,!message?latestReceiptTime:'');
   });
   const passengerChat=makeRideChat('passenger','driver-contact','call','text-driver',passengerStatus.set);
   let passengerPhotoVersion='', passengerPhotoRequest=0, passengerPhotoReady=false;
@@ -833,9 +846,10 @@ if (document.body.dataset.role === 'passenger') {
     let text='';
     if(seen){
       const label=passengerReceiptLabel(report);
-      if(label)text=label+' '+taipeiClock.format(new Date(report.seen_at));
+      if(label)text=label;
     }
     latestReceiptConfirmed=Boolean(text);
+    latestReceiptTime=text?taipeiClock.format(new Date(report.seen_at)):'';
     latestReceipt=text||(!seen&&pillar&&!isDeparture?'已送出：'+pillar:
       !seen&&report?.kind==='location'&&report.location_state==='shared'?'已分享位置':'');
     passengerStatus.paint();
@@ -1606,13 +1620,17 @@ if (document.body.dataset.role === 'passenger') {
   }
   document.addEventListener?.('visibilitychange',paintRiderMap);
   document.addEventListener?.('prerenderingchange',paintRiderMap);
+  function paintRiderReportTime(updated){
+    const valid=Number.isFinite(Date.parse(updated));
+    $('progress-driver-time').hidden=!valid;
+    tell('progress-driver-time',valid?'更新 '+taipeiClock.format(new Date(updated)):'');
+  }
   function paintRiderProgress(progress){
     const stage=progress?stageLabels[progress.stage]:'';
     const text=stage||'';
     if($('progress-driver').textContent!==text)tell('progress-driver',text);
     $('progress-driver').hidden=!text;
-    $('progress-driver-time').hidden=!text||!progress.updated;
-    tell('progress-driver-time',text&&progress.updated?viewTime(progress.updated):'');
+    paintRiderReportTime(text?progress.updated:null);
   }
   const tripUpdates=new Map();
   function riderUpdates(id){
@@ -1647,7 +1665,7 @@ if (document.body.dataset.role === 'passenger') {
       driverStatus.set('rider-connection');
       if(typeof status.driver_sharing==='boolean'&&watch===null&&!gpsStarting&&!gpsStopping)current.active=status.driver_sharing;
       setRemoteSharing(current,status.remote_location_ttl_ms);
-      const pillar=current.kind==='arrival'&&status.passenger_status_kind!=='progress'&&meeting?.number?meeting.number+' 號柱':'';
+      const pillar=current.kind==='arrival'&&status.passenger_status_kind!=='progress'&&meeting?.number?locationNumberLabel(meeting.number):'';
       paintRiderProgress(pillar?null:progress);paintRiderLocation(point);
       paintRiderPresence(current,status);
       if(status.chat_open===false)driverChat.configure('',null,id);
@@ -1657,6 +1675,7 @@ if (document.body.dataset.role === 'passenger') {
       }
       if($('meeting-driver').textContent!==pillar)tell('meeting-driver',pillar);
       $('meeting-driver').hidden=!pillar;
+      if(pillar)paintRiderReportTime(meeting.updated);
       tell('passenger-point',point&&!point.map_allowed?point.lat+', '+point.lon:'');
       $('arrival-progress').hidden=!(progress||pillar||point);
       const state=riderUpdates(id);
@@ -2038,7 +2057,7 @@ if (document.body.dataset.role === 'passenger') {
         if(r.kind==='departure'&&(to==='機場'||to==='桃機'))to='桃機 '+terminal;
       }
       const summary=from||to?(from||'待確認')+' → '+(to||'待確認'):flightLine(r.terminal,'',false,r.airport||'');
-      const pillar=r.kind==='arrival'&&r.passenger_status_kind!=='progress'&&Number.isInteger(r.meeting_number)&&r.meeting_number>=1&&r.meeting_number<=99?r.meeting_number+' 號柱':'';
+      const pillar=r.kind==='arrival'&&r.passenger_status_kind!=='progress'&&Number.isInteger(r.meeting_number)&&r.meeting_number>=1&&r.meeting_number<=99?locationNumberLabel(r.meeting_number):'';
       status.textContent=r.link_expired?'已逾期':pillar||stageLabels[r.passenger_stage]||(r.opened_at?'乘客已開啟':'');
       status.hidden=!status.textContent;
       b.replaceChildren(route,status);

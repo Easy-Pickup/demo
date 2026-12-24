@@ -76,3 +76,10 @@ assert(!classes.has('driver-receipt-confirmed'));
 c.paintPassengerReceipt(receiptNode,'',true);
 assert(!classes.has('driver-receipt-confirmed'));
 console.log('PASS: confirmed receipt red frame, pending and empty not framed');
+
+const timeNodeMock={textContent:'',classList:{toggle(){}},ownerDocument:{createElement(){return {className:'',textContent:''}}},replaceChildren(text,span){this.textContent=text+span.textContent;this.ch=span}};
+c.paintPassengerReceipt(timeNodeMock,'司機已收到，準備前往。',true,'09:05');
+assert.equal(timeNodeMock.ch.className,'receipt-time');assert.equal(timeNodeMock.ch.textContent,'09:05');
+c.paintPassengerReceipt(timeNodeMock,'正在回報…',false,'09:05');assert.equal(timeNodeMock.textContent,'正在回報…');
+assert.equal(c.locationNumberLabel(15),'15 號');assert.equal(c.locationNumberLabel(0),'');assert.equal(c.locationNumberLabel('15'),'');
+console.log('PASS: separate receipt time and consistent position number');
