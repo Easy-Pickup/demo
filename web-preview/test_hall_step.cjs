@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const code=fs.readFileSync(path.join(__dirname,'ui.js'),'utf8');
 const html=fs.readFileSync(path.join(__dirname,'passenger.html'),'utf8');
 assert(html.includes('id="meeting-picker" hidden'));assert(!html.includes('id="meeting-unknown"'));assert(html.includes('位置號碼（必填）'));
-assert(!html.includes('data-stage="shopping"'));assert(html.indexOf('id="arrival-receipt"')>html.indexOf('id="departure-options"'));assert(html.indexOf('id="departure-receipt"')<html.indexOf('id="location-options"'));assert(html.includes('只選目前進度，不必逐項回報；到上車點才選號碼。'));assert(!html.includes('data-step-label='));assert(html.includes('<ol id="progress-options"'));assert.equal((html.match(/<li class="arrival-step">/g)||[]).length,6);
+assert(!html.includes('data-stage="shopping"'));assert(html.indexOf('id="arrival-receipt"')>html.indexOf('id="departure-options"'));assert(html.indexOf('id="departure-receipt"')<html.indexOf('id="location-options"'));assert(html.includes('只選目前進度，不需逐項回報。<br>到航廈外等車時，請回報號碼（如 24 號），司機會依號碼前往。'));assert(!html.includes('data-step-label='));assert(html.includes('<ol id="progress-options"'));assert.equal((html.match(/<li class="arrival-step">/g)||[]).length,6);
 const css=fs.readFileSync(path.join(__dirname,'style.css'),'utf8');assert(css.includes('.arrival-flow::before'));assert(css.includes('.arrival-step:not(:last-child)::after'));assert(css.includes('button[aria-pressed=true]::before'));
 assert.deepEqual([...html.matchAll(/data-step="(\d)" data-stage="([^"]+)"/g)].map(m=>[m[1],m[2]]),[['1','deplaned'],['2','passport'],['3','bags'],['4','bags_collected'],['5','customs'],['6','hall']]);
 const start=code.indexOf("  const progressButtons=[...$('progress-options')");
