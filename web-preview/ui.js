@@ -872,7 +872,7 @@ if (document.body.dataset.role === 'passenger') {
     const stage=meeting?'hall':p?.stage==='hall'?'':p?.stage;
     for(const b of progressButtons)
       b.setAttribute('aria-pressed',String(b.dataset.stage===stage));
-    const hallText=meeting?'已到上車點・'+meeting.number+' 號':'已到上車點';
+    const hallText=meeting?'已到航廈外等車・'+meeting.number+' 號':'已到航廈外等車（回報號碼）';
     if($('hall-step').textContent!==hallText)tell('hall-step',hallText);
   }
   function setReportBusy(value){

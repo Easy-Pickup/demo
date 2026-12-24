@@ -2,8 +2,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const code=fs.readFileSync(path.join(__dirname,'ui.js'),'utf8');
 const html=fs.readFileSync(path.join(__dirname,'passenger.html'),'utf8');
 assert(html.includes('id="meeting-picker" hidden'));assert(!html.includes('id="meeting-unknown"'));assert(html.includes('位置號碼（必填）'));
-assert(!html.includes('data-stage="shopping"'));assert(html.indexOf('id="arrival-receipt"')>html.indexOf('id="departure-options"'));assert(html.indexOf('id="departure-receipt"')<html.indexOf('id="location-options"'));assert(html.includes('只選目前進度，不需逐項回報。<br>到航廈外等車時，請回報號碼（如 24 號），司機會依號碼前往。'));assert(!html.includes('data-step-label='));assert(html.includes('<ol id="progress-options"'));assert.equal((html.match(/<li class="arrival-step">/g)||[]).length,6);
-const css=fs.readFileSync(path.join(__dirname,'style.css'),'utf8');assert(css.includes('.arrival-flow::before'));assert(css.includes('.arrival-step:not(:last-child)::after'));assert(css.includes('button[aria-pressed=true]::before'));
+assert(!html.includes('data-stage="shopping"'));assert(html.indexOf('id="arrival-receipt"')>html.indexOf('id="departure-options"'));assert(html.indexOf('id="departure-receipt"')<html.indexOf('id="location-options"'));assert(html.includes('只要選一項即可。<br>到航廈外等車時，請回報號碼（如 24 號），司機會依號碼前往。'));assert(!html.includes('data-step-label='));assert(html.includes('<ol id="progress-options"'));assert.equal((html.match(/<li class="arrival-step">/g)||[]).length,6);
+const css=fs.readFileSync(path.join(__dirname,'style.css'),'utf8');assert(!css.includes('.arrival-flow::before'));assert(!css.includes('.arrival-step:not(:last-child)::after'));assert(css.includes(".arrival-flow button[aria-pressed=true]::before{content:'✓'"));
 assert.deepEqual([...html.matchAll(/data-step="(\d)" data-stage="([^"]+)"/g)].map(m=>[m[1],m[2]]),[['1','deplaned'],['2','passport'],['3','bags'],['4','bags_collected'],['5','customs'],['6','hall']]);
 const start=code.indexOf("  const progressButtons=[...$('progress-options')");
 const end=code.indexOf('  let riderShareBusy=',start);
@@ -33,11 +33,11 @@ vm.runInContext("let reportBusy=false,isDeparture=false,meetingPickerOpen=false,
  // A routine status poll can't close a picker that the passenger has just opened.
  vm.runInContext("paintRideReports({passenger_status_kind:'progress',progress:{stage:'customs',updated:'1'}})",c);
  assert(!el('meeting-picker').hidden);
- el('meeting-select').value='15';await el('meeting-select').onchange();assert(el('meeting-picker').hidden);assert.equal(calls.length,2);assert.equal(calls[1][1].number,15);assert(buttons.hall.textContent.includes('15 號'));assert.equal(buttons.hall.attrs['aria-pressed'],'true');
+ el('meeting-select').value='15';await el('meeting-select').onchange();assert(el('meeting-picker').hidden);assert.equal(calls.length,2);assert.equal(calls[1][1].number,15);assert(buttons.hall.textContent.includes('15 號'));assert.equal(buttons.hall.attrs['aria-pressed'],'true');assert.equal(Object.values(buttons).filter(b=>b.attrs['aria-pressed']==='true').length,1);
  // On reload/restoration the current pillar is visible on the hall button, not a second selector.
  vm.runInContext("paintRideReports({passenger_status_kind:'meeting',meeting:{number:15,updated:'2'}})",c);
  assert(el('meeting-picker').hidden);assert(buttons.hall.textContent.includes('15 號'));
- await buttons.bags.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.at(-1)[1].stage,'bags');assert.equal(buttons.hall.textContent,'已到上車點');
+ await buttons.bags.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.at(-1)[1].stage,'bags');assert.equal(buttons.hall.textContent,'已到航廈外等車（回報號碼）');
  await buttons.bags_collected.onclick();assert(el('meeting-picker').hidden);assert.equal(calls.at(-1)[1].stage,'bags_collected');assert.equal(buttons.bags_collected.attrs['aria-pressed'],'true');assert.equal(Object.values(buttons).filter(b=>b.attrs['aria-pressed']==='true').length,1);
  const before=calls.length;
  await buttons.hall.onclick();assert(!el('meeting-picker').hidden);

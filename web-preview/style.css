@@ -441,20 +441,16 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 
 /* Arrival check-in is one flow, not independent location and progress events. */
 .progress-hint{font-size:.86rem;color:#476460;margin:0 0 9px}
-/* The rail and arrowheads connect the steps visually, without marking earlier steps complete.
-   Keep the number outside the row, active styling only follows aria-pressed. */
-.arrival-flow{position:relative;grid-template-columns:minmax(0,1fr);gap:0;list-style:none;margin:0;padding:0}
-.arrival-flow::before{content:'';position:absolute;top:25px;bottom:25px;left:1.05rem;width:2px;background:#8eaaa4;transform:translateX(-50%)}
-.arrival-flow .arrival-step{position:relative;display:grid;grid-template-columns:2.1rem minmax(0,1fr);column-gap:.55rem;align-items:center;padding:0 0 12px;margin:0;min-width:0}
-.arrival-flow .arrival-step:last-child{padding-bottom:0}
-.arrival-flow .arrival-step:not(:last-child)::after{content:'';position:absolute;left:1.05rem;bottom:3px;width:7px;height:7px;border-right:2px solid #8eaaa4;border-bottom:2px solid #8eaaa4;transform:translateX(-50%) rotate(45deg)}
-.arrival-flow button{grid-column:2;min-height:50px;position:relative;text-align:left;padding:9px 12px;width:100%;min-width:0;border:1px solid #cbded9;border-radius:9px}
-.arrival-flow button::before{content:attr(data-step);position:absolute;left:-2.65rem;top:50%;width:2.1rem;height:2.1rem;display:grid;place-items:center;border:2px solid #8eaaa4;background:#fff;color:#35645c;border-radius:50%;font-size:.96rem;line-height:1;transform:translateY(-50%);font-weight:800}
+/* A single current choice, not a checklist. No numbers or connecting arrows. */
+.arrival-flow{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;list-style:none;margin:0;padding:0}
+.arrival-flow .arrival-step{margin:0;padding:0;min-width:0}
+.arrival-flow button{min-height:50px;position:relative;text-align:left;padding:9px 12px 9px 2.7rem;width:100%;min-width:0;border:1px solid #cbded9;border-radius:9px;overflow-wrap:anywhere}
+.arrival-flow button::before{content:'';position:absolute;left:.65rem;top:50%;width:1.5rem;height:1.5rem;display:grid;place-items:center;border:2px solid #8eaaa4;background:#fff;color:#075850;border-radius:50%;font-size:1rem;line-height:1;transform:translateY(-50%);font-weight:900}
 .arrival-flow button[aria-pressed=true]{border-color:#0a5a53}
-.arrival-flow button[aria-pressed=true]::before{border-color:#0a5a53;background:#0a5a53;color:#fff;box-shadow:0 0 0 3px #d9eae4}
+.arrival-flow button[aria-pressed=true]::before{content:'✓';border-color:#fff;background:#fff;color:#075850}
 .arrival-flow button[aria-pressed=true]::after{content:'目前';display:inline-block;margin-left:.5rem;font-size:.76rem;line-height:1.15;padding:2px 6px;border:1px solid currentColor;border-radius:999px;vertical-align:middle}
 #hall-step{font-weight:800}
-#meeting-picker{margin-top:6px;margin-left:2.65rem;min-width:0}
+#meeting-picker{margin-top:6px;min-width:0}
 #meeting-form{grid-template-columns:minmax(0,1fr)}
 #meeting-send{width:100%}
 /* Keep native iOS date controls in their grid tracks, including text zoom. */
