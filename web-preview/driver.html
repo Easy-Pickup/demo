@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.15.17-status1"><script type="module" src="/ui.js?v=0.15.17-status1"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.15.18"><script type="module" src="/ui.js?v=0.15.18"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden>
@@ -27,6 +27,20 @@
 <div class="message-actions"><button id="parse-dispatch" type="button">辨識</button>
 <button id="manual-dispatch" type="button" class="quiet">手動填寫</button></div>
 <ul id="dispatch-options" hidden></ul>
+<section id="dispatch-format-guide" class="dispatch-format-guide" aria-labelledby="dispatch-format-heading" hidden>
+<h3 id="dispatch-format-heading">派單標準格式</h3>
+<p id="dispatch-format-reason" role="status"></p>
+<p>原始派單仍保留。已辨識的欄位會帶入下方格式；請填寫缺少或有誤的資料，再使用修正格式重新辨識。</p>
+<label id="dispatch-format-source-wrap" for="dispatch-format-source" hidden>選擇待修正的派單<select id="dispatch-format-source"></select></label>
+<label for="dispatch-format-kind">選擇格式</label>
+<select id="dispatch-format-kind"><option value="接機">接機</option><option value="送機">送機</option><option value="商務接送">商務接送</option></select>
+<label for="dispatch-format-example" class="sr-only">可編輯的標準派單格式</label>
+<textarea id="dispatch-format-example" rows="9" spellcheck="false"></textarea>
+<p id="dispatch-format-missing" class="dispatch-format-hint" role="status"></p><button id="dispatch-format-apply" type="button">依修正格式重新辨識</button>
+<div class="message-actions"><button id="dispatch-format-copy" type="button" class="quiet">複製格式</button><button id="dispatch-format-edit" type="button" class="quiet">回到輸入欄</button></div>
+<p id="dispatch-format-copy-status" role="status"></p>
+<p class="dispatch-format-hint">日期限今天或明天；時間用 24 小時制，接機須有航班號。</p>
+</section>
 </div>
 <form id="book" class="entry-section" hidden>
 <label for="ride-kind">行程類型</label><select id="ride-kind"><option value="arrival">接機</option><option value="departure">送機</option><option value="business">商務接送</option></select>
@@ -38,6 +52,7 @@
 <label for="pickup-draft">上車地址</label><input id="pickup-draft" maxlength="120" autocomplete="off">
 <label for="dropoff-draft">下車地址</label><input id="dropoff-draft" maxlength="120" autocomplete="off">
 <label for="name-draft">乘客／聯絡人</label><input id="name-draft" maxlength="60" autocomplete="off">
+<label for="payment-draft">收款金額（元，選填）</label><input id="payment-draft" inputmode="numeric" pattern="[1-9][0-9]{0,5}" maxlength="6" placeholder="無收款留空" autocomplete="off">
 <div id="business-fields" hidden>
 <label for="until-draft">至（選填）</label><input id="until-draft" type="time">
 <label for="stop-draft">停靠地點</label><input id="stop-draft" maxlength="120" autocomplete="off">
@@ -106,6 +121,7 @@
 </div>
 <details id="driver-location"><summary>我的位置</summary><div class="actions"><button id="start">開始分享</button><button id="pause" class="quiet" hidden>關閉位置分享</button></div>
 </details>
+<details id="payment-edit" class="entry-section"><summary>收款金額</summary><form id="payment-form"><label for="payment-amount">收款金額（元，無收款留空）</label><div class="recipient-row"><input id="payment-amount" inputmode="numeric" pattern="[1-9][0-9]{0,5}" maxlength="6" autocomplete="off" placeholder="無收款"><button id="payment-save" type="submit" class="quiet">儲存</button></div><p id="payment-status" role="status"></p></form></details>
 <details class="entry-section"><summary>上下車地址</summary><form id="route-form">
 <label for="route-pickup">上車地址</label><input id="route-pickup" maxlength="120" autocomplete="off">
 <label for="route-dropoff">下車地址</label><input id="route-dropoff" maxlength="120" autocomplete="off">

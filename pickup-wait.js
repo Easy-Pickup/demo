@@ -15,6 +15,11 @@
     headline.textContent=title;english.hidden=state!=='loading';
     status.textContent=detail;status.hidden=!detail;retry.hidden=state!=='network';
   }
+  // Identical branded LINE icon behavior to the active passenger contact row.
+  // If the bundled image is unavailable, retain the verified LINE link and text.
+  const lineImage=document.getElementById('wait-line-brand'),lineAlt=document.getElementById('wait-line-alt');
+  const syncLineBrand=()=>{const failed=lineImage.complete&&!lineImage.naturalWidth;lineImage.hidden=failed;lineAlt.hidden=!failed;};
+  lineImage.addEventListener('load',syncLineBrand);lineImage.addEventListener('error',syncLineBrand);syncLineBrand();
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   if (!/^[A-Za-z0-9_-]{43}$/.test(invite)) {

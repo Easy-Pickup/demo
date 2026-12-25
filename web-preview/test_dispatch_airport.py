@@ -59,6 +59,17 @@ class Airport(unittest.TestCase):
         app.trip_flights=TripFlightFeed(lambda:self.now,loader=self.loader,background=False)
         self.assertEqual(app.ride_flight(legacy)['airport'],'TSA')
         self.assertEqual(self.calls[-1][-1],'TSA')
+    def test_explicit_payment_override(self):
+        from server import dispatch_fields, driver_display_details
+        r={'dispatch_original':'收1200元，附收據'}
+        self.assertEqual(driver_display_details(r)['payment_amount'],'1200')
+        self.assertEqual(dispatch_payment_note(dict(r,details={'payment_amount':'1500'})),'收 1500 元，附收據')
+        self.assertEqual(dispatch_payment_note(dict(r,details={'payment_amount':''})),'')
+        self.assertEqual(dispatch_payment_note({'details':{'payment_amount':'500'}}),'收 500 元')
+        for invalid in ['0','-1','1.3','1000000','abc']:
+            self.assertIsNone(dispatch_fields({'payment_amount':invalid}))
+        self.assertEqual(dispatch_fields({'payment_amount':''}),{'payment_amount':''})
+
     def test_driver_payment_label(self):
         self.assertEqual(dispatch_payment_note({'dispatch_original':'測試\n收1200元，附收據'}),'收 1200 元，附收據')
         self.assertEqual(dispatch_payment_note({'dispatch_original':'電話 0900123456\n已收1200元'}),'')

@@ -6,7 +6,7 @@ assert.match(html,/id="headline">正在開啟您的行程…/);
 assert.match(html,/id="english"[^>]*lang="en">Opening your trip details…/);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function simulate(hash,states,elapsed=0){
-  const elements=Object.fromEntries(['headline','english','status','fallback','retry','wait-contacts','wait-phone','wait-call','wait-sms','wait-line','wait-card','marker','label','wait-contact-actions','wait-note'].map(k=>[k,{hidden:true,textContent:'',dataset:{}}]));
+  const elements=Object.fromEntries(['headline','english','status','fallback','retry','wait-contacts','wait-phone','wait-call','wait-sms','wait-line','wait-card','marker','label','wait-contact-actions','wait-note','wait-line-brand','wait-line-alt'].map(k=>[k,{hidden:true,textContent:'',dataset:{},complete:true,naturalWidth:44,addEventListener(type,cb){this[type]=cb;}}]));
   const calls=[], navigations=[];
   const context={
     Date:{now:()=>elapsed}, AbortController, URLSearchParams,
@@ -47,6 +47,24 @@ function simulate(hash,states,elapsed=0){
   assert.equal(contact.elements['wait-call'].href,'tel:0912345678');
   assert.equal(contact.elements['wait-sms'].href,'sms:0912345678');
   assert.equal(contact.elements['wait-line'].href,'https://lin.ee/TestContact');
+  assert.equal(contact.elements['wait-line-brand'].hidden,false);
+  assert.equal(contact.elements['wait-line-alt'].hidden,true);
+  contact.elements['wait-line-brand'].naturalWidth=0;contact.elements['wait-line-brand'].error();
+  assert.equal(contact.elements['wait-line-brand'].hidden,true);
+  assert.equal(contact.elements['wait-line-alt'].hidden,false);
+  assert.equal(contact.elements['wait-line'].href,'https://lin.ee/TestContact');
+  contact.elements['wait-line-brand'].naturalWidth=44;contact.elements['wait-line-brand'].load();
+  assert.equal(contact.elements['wait-line-brand'].hidden,false);
+  assert.equal(contact.elements['wait-line-alt'].hidden,true);
+  const live=fs.readFileSync('web-preview/passenger.html','utf8');
+  for(const [fallbackId,liveId] of [['wait-call','call'],['wait-sms','text-driver']]){
+    const svg=(src,id)=>src.match(new RegExp('id="'+id+'"[^>]*>(<svg.*?</svg>)'))[1];
+    assert.equal(svg(html,fallbackId),svg(live,liveId));
+  }
+  assert(html.includes('src="./web-preview/line-brand.png?v=0.13.85"'));
+  assert(html.includes("img-src 'self'"));
+  assert(fs.existsSync('web-preview/line-brand.png'));
+
   const malicious=simulate('#'+token+'?phone=javascript%3Aalert(1)&line=https%3A%2F%2Fevil.example.com',[]);
   await tick();assert.equal(malicious.elements['wait-contact-actions'].hidden,true);
   const redirected=simulate('#'+token+query,[{mime:'application/json',payload:{service:'easy-pickup',ready:true}}]);

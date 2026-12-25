@@ -42,6 +42,15 @@ vm.runInContext(slice('  const [key,contactQuery=','  let latestReceipt='),ctx);
     assert(element('status-heading').textContent);
   }
   assert.equal(fs.readFileSync('pickup-status.css','utf8'),fs.readFileSync('../pickup-status.css','utf8'));
+  for(const [fallbackId,liveId] of [['fallback-call','call'],['fallback-sms','text-driver']]){
+    const svg=id=>html.match(new RegExp('id="'+id+'"[^>]*>(<svg.*?</svg>)'))[1];
+    assert.equal(svg(fallbackId),svg(liveId));
+  }
+  const fallbackLine=html.match(/id="fallback-line"[^>]*>(<img[^>]*><span[^>]*>LINE<\/span>)/)[1];
+  const activeLine=html.match(/id="active-line"[^>]*>(<img[^>]*><span[^>]*>LINE<\/span>)/)[1];
+  assert.equal(fallbackLine,activeLine);
+  for(const id of ['fallback-call','fallback-sms','fallback-line'])assert(new RegExp('id="'+id+'"[^>]*aria-label="[^"]+"').test(html));
+
   assert(html.includes('id="contact-fallback" class="pickup-status-card"'));
   assert(!html.includes('桃機抵達狀態'));
   assert.equal((html.match(/class="pickup-status-card"/g)||[]).length,1);

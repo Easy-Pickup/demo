@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://easy-pickup-preview.onrender.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://easy-pickup-preview.onrender.com; base-uri 'none'; form-action 'none'">
 <title>Easy Pickup｜接送行程</title>
-<link rel="stylesheet" href="./pickup-status.css?v=0.15.17">
+<link rel="stylesheet" href="./pickup-status.css?v=0.15.18">
 </head>
 <body class="pickup-status-page"><main class="pickup-status-main">
 <section id="wait-card" class="pickup-status-card" data-state="loading" aria-labelledby="headline">
@@ -22,9 +22,11 @@
 <h2 id="wait-contact-title">聯絡司機</h2>
 <p id="fallback" class="pickup-status-copy">若需要立即聯絡司機，可直接回覆原本的簡訊或 LINE。</p>
 <p id="wait-phone" class="pickup-status-phone" hidden></p>
-<div id="wait-contact-actions" class="pickup-status-actions" hidden><a id="wait-call" hidden>打電話</a><a id="wait-sms" class="pickup-status-sms" hidden>手機簡訊</a><a id="wait-line" class="pickup-status-line" rel="noreferrer" hidden>LINE</a></div>
+<div id="wait-contact-actions" class="pickup-status-actions" hidden><a id="wait-call" class="contact-icon" aria-label="打電話給司機" title="打電話給司機" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.6 3h2.8l1.5 5-2 1.7a14 14 0 0 0 5.4 5.4l1.7-2 5 1.5v2.8a3 3 0 0 1-3.3 3 17 17 0 0 1-14.1-14.1A3 3 0 0 1 6.6 3Z"/></svg></a>
+<a id="wait-sms" class="contact-icon" aria-label="手機簡訊給司機" title="手機簡訊給司機" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.5 18 3 21V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3Z"/><path d="M7 9h10M7 13h7"/></svg></a>
+<a id="wait-line" class="contact-line pickup-status-line" aria-label="加 LINE" title="加 LINE" rel="noreferrer" hidden><img class="line-brand" id="wait-line-brand" src="./web-preview/line-brand.png?v=0.13.85" width="40" height="40" alt=""><span id="wait-line-alt" class="line-brand-alt" hidden>LINE</span></a></div>
 <p id="wait-note" class="pickup-status-note" hidden>此處只提供聯絡方式，不會重新開放已失效的行程或位置。</p></section>
 <noscript><p class="pickup-status-note">請開啟瀏覽器 JavaScript，或直接回覆原本的簡訊或 LINE 聯絡司機。</p></noscript>
 </section></main>
-<script src="./pickup-wait.js?v=5" defer></script>
+<script src="./pickup-wait.js?v=7" defer></script>
 </body></html>

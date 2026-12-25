@@ -17,10 +17,13 @@
 .pickup-status-contacts h2{font-size:1rem;font-weight:800;margin:0 0 5px}
 .pickup-status-phone{font-size:1.1rem;font-weight:750;letter-spacing:.02em;font-variant-numeric:tabular-nums;margin:2px 0 9px;overflow-wrap:anywhere}
 .pickup-status-actions{display:flex;gap:8px;flex-wrap:wrap}
-.pickup-status-card .pickup-status-actions a,.pickup-status-card .pickup-status-button{display:flex;align-items:center;justify-content:center;min-height:46px;padding:9px 10px;text-decoration:none;text-align:center;border-radius:9px;color:#fff;background:#075850;font:inherit;font-size:.92rem;font-weight:750;border:0;cursor:pointer;line-height:1.35}
-.pickup-status-card .pickup-status-actions a{min-width:82px;flex:1 1 82px;width:auto}
-.pickup-status-card .pickup-status-actions .pickup-status-line{background:#087b40}
-.pickup-status-card .pickup-status-actions .pickup-status-sms{background:#e9f2ef;color:#075850;border:1px solid #d2e3df}
+.pickup-status-card .pickup-status-button{display:flex;align-items:center;justify-content:center;min-height:46px;padding:9px 10px;text-decoration:none;text-align:center;border-radius:9px;color:#fff;background:#075850;font:inherit;font-size:.92rem;font-weight:750;border:0;cursor:pointer;line-height:1.35}
+/* Match the active passenger contact row: 44px square hit targets, original SVGs and LINE brand. */
+.pickup-status-card .pickup-status-actions a{display:inline-flex;align-items:center;justify-content:center;flex:0 0 44px;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;color:#24534c;background:#e5efed;border:0;border-radius:12px;text-decoration:none}
+.pickup-status-card .pickup-status-actions .contact-icon svg{width:21px;height:21px}
+.pickup-status-card .pickup-status-actions .pickup-status-line{background:transparent}
+.pickup-status-card .pickup-status-actions .line-brand{display:block;width:44px;height:44px;object-fit:contain}
+.pickup-status-card .pickup-status-actions .line-brand-alt{display:inline-flex;align-items:center;justify-content:center;background:#06c755;color:#fff;border-radius:12px;width:44px;height:44px;font-size:12px;font-weight:850}
 .pickup-status-card .pickup-status-button{width:100%;margin:10px 0 0}
 .pickup-status-card .pickup-status-button.secondary{background:#e9f2ef;color:#075850}
 .pickup-status-card a:focus-visible,.pickup-status-card button:focus-visible{outline:3px solid #ad701f;outline-offset:2px}

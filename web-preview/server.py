@@ -712,7 +712,7 @@ def dispatch_terminal(ride):
     return ('T1' if (m.group(1) or m.group(2)) in ('一','1') else 'T2') if m else ''
 
 
-def dispatch_payment_note(ride):
+def original_payment_note(ride):
     # Driver-only prominent cash collection note. Never infer from fare/phone/date.
     original=ride.get('dispatch_original','')
     for raw in str(original).splitlines():
@@ -730,6 +730,21 @@ def dispatch_payment_note(ride):
                 return '核對收款（共用派單）'
             return '收 '+str(n)+' 元'+('，附收據' if receipt else '')
     return ''
+
+def dispatch_payment_note(ride):
+    original = original_payment_note(ride)
+    details = ride.get('details') or {}
+    if 'payment_amount' not in details:
+        return original
+    amount = details['payment_amount']
+    if not amount:
+        return ''
+    return '收 '+amount+' 元'+('，附收據' if original.endswith('，附收據') else '')
+
+
+def payment_amount(ride):
+    match = re.match(r'^收 ([0-9]+) 元', dispatch_payment_note(ride))
+    return match.group(1) if match else ''
 
 
 def inferred_dispatch_name(ride):
@@ -797,11 +812,12 @@ def driver_display_details(ride):
     details=dict(ride.get('details',{}))
     recovered=inferred_dispatch_name(ride)
     if recovered and not details.get('rider_name'):details['rider_name']=recovered
+    if 'payment_amount' not in details and payment_amount(ride):details['payment_amount']=payment_amount(ride)
     return details
 
 
 def dispatch_fields(data):
-    limits={'recipient':16,'pickup':120,'dropoff':120,'note':300,'approach_minutes':3,'stop':120,'rider_name':60,'pickup_until':5,'dropoff_pending':1,'flight_scheduled':5}
+    limits={'recipient':16,'pickup':120,'dropoff':120,'note':300,'approach_minutes':3,'stop':120,'rider_name':60,'pickup_until':5,'dropoff_pending':1,'flight_scheduled':5,'payment_amount':6}
     if not isinstance(data,dict) or data.keys()-limits.keys():
         return None
     fields={}
@@ -814,6 +830,8 @@ def dispatch_fields(data):
         if key=='approach_minutes' and value and (not re.fullmatch(r'[1-9][0-9]{0,2}',value) or int(value)>180):
             return None
         if key in ('pickup_until','flight_scheduled') and value and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',value):
+            return None
+        if key=='payment_amount' and value and not re.fullmatch(r'[1-9][0-9]{0,5}',value):
             return None
         if key=='dropoff_pending' and value not in ('','1'):
             return None
@@ -1806,7 +1824,7 @@ class Pickup:
                 self.rides[ident]=ride
                 self.by_hash[hashed] = ident
                 return 201, {'id':ident,'day':date,'flight':f,'kind':kind,'passenger':passenger,
-                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':details,'ufirst_original':bool(source),'payment_note':dispatch_payment_note(ride),'photo_version':visible_photo_version(ride),'photo_auto':can_auto_photo(ride)},None
+                             'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':driver_display_details(ride),'ufirst_original':bool(source),'payment_note':dispatch_payment_note(ride),'photo_version':visible_photo_version(ride),'photo_auto':can_auto_photo(ride)},None
         dm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/details',path)
         if dm:
             ident=dm.group(1)
@@ -1816,7 +1834,7 @@ class Pickup:
                     return 404, notfound, None
                 saved=ride.get('details',{})
                 if method=='GET':
-                    return 200, {'details':driver_display_details(ride),'dispatch_time':ride['dispatch_time']},None
+                    return 200, {'details':driver_display_details(ride),'dispatch_time':ride['dispatch_time'],**({'payment_note':dispatch_payment_note(ride)} if dispatch_payment_note(ride) or 'payment_amount' in ride.get('details',{}) else {})},None
                 patch=dispatch_fields(data.get('details',{}))
                 mode=data.get('mode','edit')
                 time=data.get('dispatch_time','')
@@ -1837,7 +1855,7 @@ class Pickup:
                 candidate=dict(ride,details=details,dispatch_time=new_time)
                 self.save_ride(ident,candidate)
                 ride.update(candidate)
-                return 200, {'details':details,'dispatch_time':ride['dispatch_time']},None
+                return 200, {'details':driver_display_details(ride),'dispatch_time':ride['dispatch_time'],**({'payment_note':dispatch_payment_note(ride)} if dispatch_payment_note(ride) or 'payment_amount' in ride.get('details',{}) else {})},None
         vm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/(vehicle|seen)',path)
         if vm and method=='POST':
             ident,action=vm.groups()

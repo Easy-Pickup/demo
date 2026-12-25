@@ -27,6 +27,13 @@ summary{cursor:pointer;font-weight:700}
 details[open]>summary{margin-bottom:10px}
 #dispatch-options{padding:0;list-style:none}
 #dispatch-options button{text-align:left;width:100%}
+.dispatch-format-guide{background:#eef7f5;border:1px solid #c9e0db;border-radius:12px;padding:13px;margin:12px 0 0}
+.dispatch-format-guide h3{font-size:1rem;margin:0 0 6px;color:#075850}
+.dispatch-format-guide p{margin:5px 0 8px;font-size:.88rem;color:#476460;overflow-wrap:anywhere}
+#dispatch-format-reason{font-weight:750;color:#713f17}
+#dispatch-format-kind,#dispatch-format-source{display:block;width:100%;min-height:44px;border:1px solid #b9d3cd;border-radius:8px;background:white;color:inherit;padding:8px;font:inherit}
+#dispatch-format-example{margin:8px 0;line-height:1.55;background:#fff;font-size:.92rem;white-space:pre-wrap}
+.dispatch-format-guide .dispatch-format-hint{margin-bottom:0}
 #overview>.quiet{width:100%}
 .share-details{margin-top:10px}
 
@@ -398,7 +405,9 @@ body[data-role="driver"]:has(#console:not([hidden])):has(#private-mei-art:not([h
 .trip-heading h2{margin:0;min-width:0}
 
 .trip-date-heading{font-weight:800;font-size:1.05rem;color:#164e45;padding:8px 0 2px;line-height:1.4}
-.trip-list-first{min-width:0;line-height:1.5}
+.trip-list-first{min-width:0;line-height:1.5;overflow-wrap:anywhere}
+.trip-list-right{display:flex;flex-direction:column;align-items:flex-end;text-align:right;gap:3px;min-width:0}
+.trip-list-right .trip-payment-note{white-space:normal;max-width:9em;font-size:.95rem;line-height:1.3}
 .trip-list-time{font-size:1.16rem;font-weight:850;font-variant-numeric:tabular-nums;white-space:nowrap}
 .trip-time-source{font-size:.83rem;color:#405b57;font-weight:600;white-space:nowrap}
 

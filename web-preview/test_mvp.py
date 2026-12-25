@@ -277,9 +277,9 @@ class HTTP(unittest.TestCase):
         self.assertEqual(st,200)
         for name in (b'fallback-line',b'active-line'):
             self.assertIn(b'id="'+name+b'"',html)
-        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.85"'),1)
+        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.85"'),2)
         self.assertIn(b'id="status-heading"',html)
-        self.assertEqual(html.count('aria-label="加 LINE"'.encode()),1)
+        self.assertEqual(html.count('aria-label="加 LINE"'.encode()),2)
         self.assertEqual(self.req('/p/')[1],html)
         self.assertEqual(self.req('/pickup-status.css')[0],200)
         st,logo,_=self.req('/line-brand.png')
@@ -1114,6 +1114,24 @@ class HTTP(unittest.TestCase):
             self.assertEqual(self.driver(a,'end')[0],200)
             restart(RideStore(path=path))
             self.assertEqual(self.req('/api/driver/rides',KEY)[1]['rides'],[])
+
+    def test_payment_fields_driver_only(self):
+        status, ride,_ = self.req('/api/driver/rides',KEY,{'flight':'JX714','day':TODAY,'details':{'payment_amount':'1200'}})
+        self.assertEqual(status,201)
+        path='/api/driver/rides/'+ride['id']+'/details'
+        self.assertEqual(self.req(path,KEY)[1]['details']['payment_amount'],'1200')
+        self.assertEqual(self.req('/api/driver/rides',KEY)[1]['rides'][0]['payment_note'],'收 1200 元')
+        passenger=self.claim(ride)
+        for url in ('/api/passenger','/api/passenger/state'):
+            status,state,_=self.req(url,ride['passenger'],cookie=passenger)
+            self.assertEqual(status,200)
+            self.assertNotIn('payment_amount',json.dumps(state))
+            self.assertNotIn('payment_note',json.dumps(state))
+        self.assertEqual(self.req(path,ride['passenger'],{'details':{'payment_amount':'1'}},cookie=passenger)[0],401)
+        self.assertEqual(self.req(path,KEY,{'details':{'payment_amount':'-5'}})[0],400)
+        self.assertEqual(self.req(path,KEY,{'details':{'payment_amount':'500'}})[1]['payment_note'],'收 500 元')
+        self.assertEqual(self.req(path,KEY,{'details':{'payment_amount':''}})[1]['payment_note'],'')
+        self.assertEqual(self.req('/api/driver/rides',KEY)[1]['rides'][0]['payment_note'],'')
 
     def test_dispatch_details_sync_and_passenger_isolation(self):
         def driver_login():
