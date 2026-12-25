@@ -1,6 +1,8 @@
 :root{color-scheme:light;font:16px/1.55 system-ui,"Microsoft JhengHei",sans-serif;background:#edf3f6;color:#172d3b}
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
+/* A completed/inactive passenger view is exclusive, even if an in-flight callback repaints an old card. */
+#contact-fallback:is([data-state="loading"],[data-state="missing"],[data-state="invalid"],[data-state="bound"],[data-state="early"],[data-state="claim"],[data-state="complete"]) ~ :is(#driver-panel,#rider){display:none!important}
 main{max-width:37rem;margin:auto;padding:22px 16px 44px}
 header{margin-bottom:18px}h1{line-height:1.2;margin:12px 0;font-size:clamp(1.65rem,7vw,2.2rem)}h2{margin:0 0 8px;font-size:1.18rem}
 .brand{font-weight:800;color:#075850}.badge{font-size:.8rem;background:#ffe8b6;padding:4px 10px;border-radius:20px;margin-left:10px}

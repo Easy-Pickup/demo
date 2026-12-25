@@ -868,8 +868,8 @@ if (document.body.dataset.role === 'passenger') {
     fallbackSource=source;
     if(fallbackVisible)paintContactFallback();
   }
-  async function showContactFallback(){
-    paintContactFallback();
+  async function showContactFallback(show=true){
+    if(show)paintContactFallback();
     if(fallbackBusy||!/^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(key))return;
     fallbackBusy=true;const rev=fallbackRevision;
     try{
@@ -878,7 +878,14 @@ if (document.body.dataset.role === 'passenger') {
     }catch{}finally{fallbackBusy=false;}
   }
   onPassengerFailure=(path)=>{
-    if(path!=='/api/passenger/state'&&path!=='/api/passenger/claim'&&!$('rider').hidden)passengerNotice('update_error');
+    const state=$('contact-fallback').dataset.state;
+    // A delayed failure from chat, photo or presence cannot reopen a finished ride.
+    if(['complete','invalid'].includes(state))return;
+    if(path==='/api/passenger/state'||path==='/api/passenger/claim'){
+      // Fetch contact quietly. The state handler owns the atomic screen transition.
+      void showContactFallback(false);return;
+    }
+    if(!$('rider').hidden)passengerNotice('update_error');
     void showContactFallback();
   };
   function hideContactFallback(){
@@ -967,7 +974,9 @@ if (document.body.dataset.role === 'passenger') {
     $('driver-title').classList.toggle('sr-only',Boolean(rightPlate));
   }
   function driverPanel(){
-    $('driver-panel').hidden=$('driver-contact').hidden&&!hasVehicle&&$('mapframe').hidden;
+    const state=$('contact-fallback').dataset.state;
+    const exclusive=['loading','missing','invalid','bound','early','claim','complete'].includes(state);
+    $('driver-panel').hidden=exclusive||($('driver-contact').hidden&&!hasVehicle&&$('mapframe').hidden);
   }
   function showContact(phone,line) {
     passengerChat.setPhone(phone);passengerChat.setLine(line);
@@ -1141,9 +1150,16 @@ if (document.body.dataset.role === 'passenger') {
     update_error:['!','更新異常','暫時無法更新','請稍候再試。']
   };
   function passengerNotice(kind='',detail=''){
-    if(!kind){$('passenger-trip').hidden=true;return;}
+    const panel=$('contact-fallback');
+    if(!kind){panel.dataset.state='active';$('passenger-trip').hidden=true;return;}
+    if(['complete','invalid'].includes(panel.dataset.state)&&!['complete','invalid'].includes(kind))return;
     const item=passengerNotices[kind]||passengerNotices.update_error;
-    $('contact-fallback').dataset.state=kind;
+    // Switch view before setting the heading. In-flight map/photo/chat callbacks
+    // cannot unhide old content once this status is committed.
+    panel.dataset.state=kind;
+    if(['loading','missing','invalid','bound','early','claim','complete'].includes(kind)){
+      $('driver-panel').hidden=true;$('rider').hidden=true;
+    }
     tell('status-marker',item[0]);tell('status-label',item[1]);$('status-label').hidden=!item[1];tell('status-heading',item[2]);
     tell('position',detail||item[3]);$('position').hidden=false;$('passenger-trip').hidden=false;
     $('claim').hidden=kind!=='claim';
@@ -1199,6 +1215,8 @@ if (document.body.dataset.role === 'passenger') {
         }
         passengerNotice('network');scheduleUpdate(10000);return;
       }
+      // Remove old trip cards first, before any contact or map update can repaint.
+      $('driver-panel').hidden=true;$('rider').hidden=true;
       lastTripDay='';
       document.title='Easy Pickup｜接送行程';
       clearLocation();

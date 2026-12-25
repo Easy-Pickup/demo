@@ -38,10 +38,13 @@ vm.runInContext(slice('  const [key,contactQuery=','  let latestReceipt='),ctx);
   // Same UI shell for every inactive state; no action controls on expired/completed.
   vm.runInContext(slice('  const passengerNotices=','  let completionDeadline='),ctx);
   for(const state of ['loading','missing','invalid','bound','early','claim','complete','network','update_error']){
+    element('contact-fallback').dataset.state='active';
+    element('driver-panel').hidden=false;element('rider').hidden=false;
     vm.runInContext(`passengerNotice('${state}')`,ctx);
     assert.equal(element('contact-fallback').hidden,false);
     assert.equal(element('fallback-fields').hidden,['loading','claim'].includes(state));
     assert.equal(element('contact-fallback').dataset.state,state);
+    if(['loading','missing','invalid','bound','early','claim','complete'].includes(state)){assert(element('driver-panel').hidden);assert(element('rider').hidden);}
     assert.equal(element('claim').hidden,state!=='claim');
     assert.equal(element('passenger-retry').hidden,!['network','update_error'].includes(state));
     assert(element('status-heading').textContent);
@@ -49,7 +52,8 @@ vm.runInContext(slice('  const [key,contactQuery=','  let latestReceipt='),ctx);
   }
   vm.runInContext("updateFallbackContact('0900000001','https://lin.ee/TestContact','server');passengerNotice('complete')",ctx);assert(element('fallback-contact-help').textContent.includes('遺失物品'));assert.equal(element('fallback-call').href,'tel:0900000001');
   vm.runInContext("passengerNotice('invalid')",ctx);assert(element('fallback-contact-help').textContent.includes('仍需接送服務'));
-  vm.runInContext("passengerNotice('claim')",ctx);assert.equal(element('fallback-fields').hidden,true);
+  vm.runInContext("passengerNotice('update_error');onPassengerFailure('/api/passenger/chat')",ctx);assert.equal(element('contact-fallback').dataset.state,'invalid');assert(element('driver-panel').hidden&&element('rider').hidden);
+  element('contact-fallback').dataset.state='loading';vm.runInContext("passengerNotice('claim')",ctx);assert.equal(element('fallback-fields').hidden,true);
   assert.equal(fs.readFileSync('pickup-status.css','utf8'),fs.readFileSync('../pickup-status.css','utf8'));
   for(const [fallbackId,liveId] of [['fallback-call','call'],['fallback-sms','text-driver']]){
     const svg=id=>html.match(new RegExp('id="'+id+'"[^>]*>(<svg.*?</svg>)'))[1];
