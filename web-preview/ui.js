@@ -173,6 +173,7 @@ function approachMinutes(value) {
   if(!/^\d{1,3}$/.test(text)||Number(text)<1||Number(text)>180)return null;
   return String(Number(text));
 }
+function effectiveApproachMinutes(value){return approachMinutes(value)||'15';}
 function smsDraft(r,url) {
     const v=r.vehicle||{};
     const day=typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)?r.day.slice(5).replace('-','/'):'';
@@ -194,7 +195,7 @@ function smsDraft(r,url) {
       const linkSection=url?lines('接送協助APP連結：','回報等車地點、查看司機分享的位置。',url):'';
       return sections(greeting,body,contact,linkSection);
     }
-    const minutes=approachMinutes(r.details?.approach_minutes);
+    const minutes=effectiveApproachMinutes(r.details?.approach_minutes);
     const body=lines('請您通過護照查驗、拿好行李後通知我出發。','到航廈外等車時，再請回報您所在的號碼。',minutes?'我到會面點約需 '+minutes+' 分鐘。':'');
     const linkSection=url?lines('接送協助APP連結：','通知司機出發、回報等車號碼，可讓司機直接前往接您，減少您的等候時間。',url):'';
     return sections(greeting,body,contact,linkSection);
@@ -1381,7 +1382,7 @@ if (document.body.dataset.role === 'passenger') {
     if(!$('payment-amount').matches?.(':focus'))$('payment-amount').value=r.details?.payment_amount||'';
     $('approach-form').hidden=r.kind!=='arrival'||isLocal(r)||r.link_expired;
     tell('trip',[r.flight,rideKindLabel(r.kind),r.day.slice(5).replace('-','/'),maskedTripName(r.details?.rider_name||r.rider_name||'')].filter(Boolean).join('　'));if(r.kind!=='arrival')paintPickupTime(r);
-    if(!$('approach-minutes').matches?.(':focus'))$('approach-minutes').value=r.details?.approach_minutes||'';
+    if(!$('approach-minutes').matches?.(':focus'))$('approach-minutes').value=effectiveApproachMinutes(r.details?.approach_minutes);
     paintDetailControls(r);
   }
   function applyDetails(r, result, oldTime=r.dispatch_time){
@@ -1457,7 +1458,7 @@ if (document.body.dataset.role === 'passenger') {
     if(minutes===null){driverStatus.set('approach-check','請填 1–180 分鐘，或留空。');return;}
     driverStatus.set('approach-check','');
     if(await writeDetails(r,{approach_minutes:minutes})&&current===r)
-      $('approach-minutes').value=r.details.approach_minutes||'';
+      $('approach-minutes').value=effectiveApproachMinutes(r.details.approach_minutes);
   };
   $('dispatch-sync').onclick=async()=>{
     const r=current;if(!r)return;const old=oldDetails(r);

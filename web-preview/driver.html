@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.15.18"><script type="module" src="/ui.js?v=0.15.28"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.15.18"><script type="module" src="/ui.js?v=0.15.29"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden>
@@ -133,8 +133,8 @@
 <details id="share-details"><summary>給乘客</summary>
 <button id="apply-home-vehicle" type="button" class="quiet" hidden>這單改用首頁車輛</button>
 <form id="recipient-form"><label for="recipient">收件號碼</label><div class="recipient-row"><input id="recipient" type="tel" maxlength="28" autocomplete="off"><button class="quiet" type="submit">儲存</button></div></form>
-<form id="approach-form" hidden><label for="approach-minutes">前往會面點（分鐘，選填）</label>
-<div class="recipient-row"><input id="approach-minutes" inputmode="numeric" maxlength="3" placeholder="例如 15" autocomplete="off"><button class="quiet" id="approach-save" type="submit">儲存</button></div></form>
+<form id="approach-form" hidden><label for="approach-minutes">前往會面點（分鐘，預設 15）</label>
+<div class="recipient-row"><input id="approach-minutes" inputmode="numeric" maxlength="3" placeholder="預設 15" autocomplete="off"><button class="quiet" id="approach-save" type="submit">儲存</button></div></form>
 <button id="enable-link" type="button" class="quiet" hidden>啟用乘客連結</button><div class="actions message-actions"><button id="sms" type="button" disabled>複製簡訊</button><a id="open-messages" class="button" aria-disabled="true">開啟訊息</a></div>
 <div id="arrival-share-details" class="entry-section"><label for="message">簡訊內容</label><textarea id="message" rows="5" readonly></textarea>
 <button id="renew-sms" type="button" class="quiet" hidden disabled>重產簡訊並換連結</button>

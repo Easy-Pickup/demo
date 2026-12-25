@@ -24,6 +24,10 @@ assert(!c.smsDraft({...r,kind:'departure',day:date,dispatchTime:r.time},'').incl
 assert(c.smsDraft({...r,kind:'departure',day:date,dispatchTime:r.time},'https://example.test').includes('回報等車地點'));
 assert(c.smsDraft({kind:'arrival',day:date,flight:'BR123',vehicle:{}},'https://example.test').includes('通知司機出發、回報等車號碼'));
 assert(!c.smsDraft({kind:'arrival',day:date,flight:'BR123',vehicle:{}},'').includes('開啟下方連結'));
+for(const details of [{},{approach_minutes:''},{approach_minutes:'15'}])assert(c.smsDraft({kind:'arrival',day:date,flight:'BR123',vehicle:{},details},'https://example.test').includes('我到會面點約需 15 分鐘。'));
+assert(c.smsDraft({kind:'arrival',day:date,flight:'BR123',vehicle:{},details:{approach_minutes:'25'}},'https://example.test').includes('我到會面點約需 25 分鐘。'));
+for(const kind of ['departure','business'])assert(!c.smsDraft({kind,day:date,vehicle:{}},'https://example.test').includes('我到會面點約需'));
+assert.equal(c.effectiveApproachMinutes(''),'15');assert.equal(c.effectiveApproachMinutes('25'),'25');
 for(const kind of ['arrival','departure','business']){
   const msg=c.smsDraft({kind,day:date,flight:kind==='business'?'':'BR123',dispatchTime:'10:30',vehicle:{plate:'TEST-123',phone:'0900000001',description:'測試車'}},'https://example.test','https://lin.ee/Test');
   const sections=msg.split('\n\n');assert.equal(sections.length,4);
