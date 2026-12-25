@@ -21,6 +21,18 @@ assert.equal(c.parseDispatch(a.replace('CI791','BAD'),today).rows[0].eligible,fa
 assert.equal(c.parseDispatch(a.replace('2026-12-24(四) 05:00','2026-12-30(三) 05:00'),today).rows[0].eligible,false);
 assert(c.smsDraft({...r,kind:'departure',day:date,dispatchTime:r.time},'https://example.test').includes('12/24 10:30'));
 assert(!c.smsDraft({...r,kind:'departure',day:date,dispatchTime:r.time},'').includes('班機'));
+assert(c.smsDraft({...r,kind:'departure',day:date,dispatchTime:r.time},'https://example.test').includes('回報您的等車位置'));
+assert(c.smsDraft({kind:'arrival',day:date,flight:'BR123',vehicle:{}},'https://example.test').includes('通知我出發、回報等車號碼'));
+assert(!c.smsDraft({kind:'arrival',day:date,flight:'BR123',vehicle:{}},'').includes('開啟下方連結'));
+for(const kind of ['arrival','departure','business']){
+  const msg=c.smsDraft({kind,day:date,flight:kind==='business'?'':'BR123',dispatchTime:'10:30',vehicle:{plate:'TEST-123',phone:'0900000001',description:'測試車'}},'https://example.test','https://lin.ee/Test');
+  const sections=msg.split('\n\n');assert.equal(sections.length,4);
+  assert(!sections[1].includes('車牌')&&!sections[1].includes('回覆這則簡訊'));
+  if(kind==='arrival'){assert(sections[1].includes('通過護照查驗、拿好行李後，請通知我出發。'));}
+  else{assert.equal(sections[1],'我將於 12/24 10:30 在約定的上車地點等候。');}
+  assert(sections[2].includes('車牌：TEST-123')&&sections[2].includes('手機（電話／簡訊）：0900000001')&&sections[2].includes('LINE：'));
+  assert(sections[3].startsWith('接送協助：')&&sections[3].includes('減少')&&sections[3].endsWith('\nhttps://example.test'));
+}
 console.log('PASS: 2 structured orders, separate source, missing flight, header time, terminal, contact/name, mixed, arrival, next-day flight, invalid fields, SMS');
 const tsa=c.parseDispatch('12/24 松山機場  B7501—13:10)接機\n測試公司\n甲先生0900-123-456\n下車地點\n測試路315號\n來來簽單',today).rows[0];
 assert.equal(tsa.flight,'B7501');assert.equal(tsa.time,'13:10');assert.equal(tsa.pickup,'松山機場');assert.equal(tsa.dropoff,'測試路315號');assert(tsa.eligible);

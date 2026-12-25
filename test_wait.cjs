@@ -2,11 +2,11 @@ const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/
 const source=fs.readFileSync('pickup-wait.js','utf8');
 const token='K'.repeat(43);
 const html=fs.readFileSync('pickup-wait.html','utf8');
-assert.match(html,/id="headline">正在開啟您的行程…/);
-assert.match(html,/id="english"[^>]*lang="en">Opening your trip details…/);
+assert.match(html,/id="headline">正在開啟接送協助…/);
+assert.match(html,/id="english"[^>]*lang="en">Opening pickup assistance…/);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function simulate(hash,states,elapsed=0){
-  const elements=Object.fromEntries(['headline','english','status','fallback','retry','wait-contacts','wait-phone','wait-call','wait-sms','wait-line','wait-card','marker','label','wait-contact-actions','wait-note','wait-line-brand','wait-line-alt'].map(k=>[k,{hidden:true,textContent:'',dataset:{},complete:true,naturalWidth:44,addEventListener(type,cb){this[type]=cb;}}]));
+  const elements=Object.fromEntries(['headline','english','status','fallback','retry','wait-contacts','wait-call','wait-sms','wait-line','wait-card','marker','label','wait-contact-actions','wait-note','wait-line-brand','wait-line-alt'].map(k=>[k,{hidden:true,textContent:'',dataset:{},complete:true,naturalWidth:44,addEventListener(type,cb){this[type]=cb;}}]));
   const calls=[], navigations=[];
   const context={
     Date:{now:()=>elapsed}, AbortController, URLSearchParams,
@@ -23,12 +23,12 @@ function simulate(hash,states,elapsed=0){
   return {elements,calls,navigations};
 }
 (async()=>{
-  const empty=simulate('',[]);assert.equal(empty.calls.length,0);assert.match(empty.elements.headline.textContent,/從原簡訊/);
+  const empty=simulate('',[]);assert.equal(empty.calls.length,0);assert.equal(empty.elements['wait-contacts'].hidden,false);assert.match(empty.elements.headline.textContent,/從原簡訊/);
   const good=simulate('#'+token,[{mime:'text/html'},{mime:'application/json',payload:{service:'other',ready:true}},
       {mime:'application/json; charset=utf-8',payload:{service:'easy-pickup',ready:true}}]);
-  assert.equal(good.elements.headline.textContent,'正在開啟您的行程…');
+  assert.equal(good.elements.headline.textContent,'正在開啟接送協助…');
   assert.equal(good.elements.english.hidden,false);
-  assert.equal(good.elements.fallback.hidden,false);
+  assert.equal(good.elements['wait-contacts'].hidden,true);
   await tick();await tick();await tick();
   assert.equal(good.calls.length,3);
   assert.deepEqual(good.navigations,['https://easy-pickup-preview.onrender.com/p#'+token]);
@@ -41,9 +41,10 @@ function simulate(hash,states,elapsed=0){
   await tick();
   assert.equal(late.navigations.length,0);assert.equal(late.elements.english.hidden,true);assert.equal(late.elements.fallback.hidden,false);assert.equal(late.elements.retry.hidden,false);assert.equal(late.elements['wait-card'].dataset.state,'network');assert.equal(late.elements.headline.textContent,'暫時無法連線');
   const query='?phone=0912345678&line=https%3A%2F%2Flin.ee%2FTestContact';
-  const contact=simulate('#'+token+query,[]);
+  const contact=simulate('#'+token+query,[]);assert.equal(contact.elements['wait-contacts'].hidden,true);
   await tick();
   assert.equal(contact.elements['wait-contacts'].hidden,false);
+  assert(!html.includes('id="wait-phone"'));
   assert.equal(contact.elements['wait-call'].href,'tel:0912345678');
   assert.equal(contact.elements['wait-sms'].href,'sms:0912345678');
   assert.equal(contact.elements['wait-line'].href,'https://lin.ee/TestContact');
@@ -68,6 +69,6 @@ function simulate(hash,states,elapsed=0){
   const malicious=simulate('#'+token+'?phone=javascript%3Aalert(1)&line=https%3A%2F%2Fevil.example.com',[]);
   await tick();assert.equal(malicious.elements['wait-contact-actions'].hidden,true);
   const redirected=simulate('#'+token+query,[{mime:'application/json',payload:{service:'easy-pickup',ready:true}}]);
-  await tick();assert.deepEqual(redirected.navigations,['https://easy-pickup-preview.onrender.com/p#'+token+query]);
+  await tick();assert.equal(redirected.elements['wait-contacts'].hidden,true);assert.deepEqual(redirected.navigations,['https://easy-pickup-preview.onrender.com/p#'+token+query]);
   console.log('Wait entry: no-token path, cold HTML, readiness check, original invite, and timeout verified.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

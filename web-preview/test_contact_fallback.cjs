@@ -1,7 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const code=fs.readFileSync('ui.js','utf8');
 const html=fs.readFileSync('passenger.html','utf8');
-for(const id of ['contact-fallback','fallback-call','fallback-sms','fallback-line','fallback-phone'])assert(html.includes('id="'+id+'"'));
+for(const id of ['contact-fallback','fallback-call','fallback-sms','fallback-line'])assert(html.includes('id="'+id+'"'));
+assert(!html.includes('id="fallback-phone"'));assert(html.includes('>開啟接送協助</button>'));
 const key='K'.repeat(43), phone='0912345678', line='https://lin.ee/TestContact';
 const els={};const element=id=>els[id]??={hidden:true,textContent:'',dataset:{},removeAttribute(name){delete this[name]}};
 const calls=[];
@@ -17,8 +18,8 @@ ctx.location.hash=new URL(actual).hash;
 vm.runInContext(slice('  const [key,contactQuery=','  let latestReceipt='),ctx);
 (async()=>{
   // First connection failed: link carries the contact even before API success.
-  vm.runInContext('paintContactFallback()',ctx);
-  assert.equal(element('contact-fallback').hidden,false);
+  element('contact-fallback').dataset.state='network';vm.runInContext('paintContactFallback()',ctx);
+  assert.equal(element('contact-fallback').hidden,false);assert.equal(element('fallback-fields').hidden,false);
   assert.equal(element('fallback-call').href,'tel:'+phone);
   assert.equal(element('fallback-sms').href,'sms:'+phone);
   assert.equal(element('fallback-line').href,line);
@@ -36,11 +37,16 @@ vm.runInContext(slice('  const [key,contactQuery=','  let latestReceipt='),ctx);
   for(const state of ['loading','missing','invalid','bound','early','claim','complete','network','update_error']){
     vm.runInContext(`passengerNotice('${state}')`,ctx);
     assert.equal(element('contact-fallback').hidden,false);
+    assert.equal(element('fallback-fields').hidden,['loading','claim'].includes(state));
     assert.equal(element('contact-fallback').dataset.state,state);
     assert.equal(element('claim').hidden,state!=='claim');
     assert.equal(element('passenger-retry').hidden,!['network','update_error'].includes(state));
     assert(element('status-heading').textContent);
+    if(state==='claim'){assert.equal(element('status-heading').textContent,'少等候，少繞路');assert(element('position').textContent.includes('通知司機來接您'));assert(element('fallback-note').hidden);}
   }
+  vm.runInContext("updateFallbackContact('0900000001','https://lin.ee/TestContact','server');passengerNotice('complete')",ctx);assert(element('fallback-contact-help').textContent.includes('遺失物品'));assert.equal(element('fallback-call').href,'tel:0900000001');
+  vm.runInContext("passengerNotice('invalid')",ctx);assert(element('fallback-contact-help').textContent.includes('仍需接送服務'));
+  vm.runInContext("passengerNotice('claim')",ctx);assert.equal(element('fallback-fields').hidden,true);
   assert.equal(fs.readFileSync('pickup-status.css','utf8'),fs.readFileSync('../pickup-status.css','utf8'));
   for(const [fallbackId,liveId] of [['fallback-call','call'],['fallback-sms','text-driver']]){
     const svg=id=>html.match(new RegExp('id="'+id+'"[^>]*>(<svg.*?</svg>)'))[1];

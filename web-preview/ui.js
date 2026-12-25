@@ -186,22 +186,21 @@ function smsDraft(r,url,line='') {
       flight?'您好，我是 '+[day,flight].filter(Boolean).join(' ')+' 班機的接機司機。':
       '您好，我是您的'+(day?' '+day+' ':'')+'接機司機。';
     const description=cleanVehicleDescription(v.description);
-    const vehicleLine=description?'車輛：'+description:'';
-    const contact=[v.plate?'車牌：'+v.plate:'',v.phone?'手機：'+v.phone:''].filter(Boolean).join('｜');
+    const car=[v.plate?'車牌：'+v.plate:'',description].filter(Boolean).join('｜');
+    const lines=(...values)=>values.filter(Boolean).join('\n');
+    const sections=(...values)=>values.filter(Boolean).join('\n\n');
+    const contact=lines(car,v.phone?'手機（電話／簡訊）：'+v.phone:'',lineText);
     if(r.kind!=='arrival'){
       const time=r.kind==='business'&&r.details?.pickup_until&&r.details.pickup_until!==r.dispatchTime?r.dispatchTime+'–'+r.details.pickup_until:r.dispatchTime;
       const when=[day,time].filter(Boolean).join(' ');
-      const car=[v.plate?'車牌：'+v.plate:'',description].filter(Boolean).join('｜');
-      const instruction=when?'請您 '+when+' 在約定的上車地點等候。':'請您在約定的時間與地點等候。';
-      return [greeting,car,v.phone?'手機：'+v.phone:'',lineText,instruction+
-        '如果上車時間或地點有變，請先回覆這則簡訊，謝謝！',
-        url?'也可點開以下連結，查看我的位置：':'',url].filter(Boolean).join('\n');
+      const body=when?'我將於 '+when+' 在約定的上車地點等候。':'我將於約定的時間與上車地點等候。';
+      const linkSection=url?lines('接送協助：回報您的等車位置，讓我更快找到您、減少等候時間，也可查看我分享的位置。',url):'';
+      return sections(greeting,body,contact,linkSection);
     }
     const minutes=approachMinutes(r.details?.approach_minutes);
-    const meetup='拿到行李或快出關時，請先和我說一聲。'+
-      (minutes?'我到會面點約需 '+minutes+' 分鐘。':'')+'到接機區後，再告訴我您所在的位置號碼。';
-    return [greeting,
-      contact,vehicleLine,lineText,meetup,url?'也可點開以下連結，查看接機進度或回報會面位置。':'',url].filter(Boolean).join('\n');
+    const body=lines('通過護照查驗、拿好行李後，請通知我出發。','到航廈外等車時，再回報您所在的號碼。',minutes?'我到會面點約需 '+minutes+' 分鐘。':'');
+    const linkSection=url?lines('接送協助：通知我出發、回報等車號碼，讓我直接前往接您，減少您的等候時間。',url):'';
+    return sections(greeting,body,contact,linkSection);
 }
 function normalizeRecipient(value) {
   const raw=String(value||'').normalize('NFKC').trim();
@@ -836,16 +835,27 @@ if (document.body.dataset.role === 'passenger') {
     fallbackVisible=visible;
     const panel=$('contact-fallback');
     panel.hidden=!visible;
+    const state=panel.dataset.state||'loading';
+    const recovery=['missing','invalid','bound','early','complete','network','update_error'].includes(state);
+    $('fallback-fields').hidden=!visible||!recovery;
     const phone=normalizeRecipient(fallbackContact.phone),line=cleanFollowupLine(fallbackContact.line);
     for(const [id,href] of [['fallback-call',phone?'tel:'+phone:''],['fallback-sms',phone?'sms:'+phone:''],['fallback-line',line]]){
       const a=$(id);a.hidden=!href;if(href)a.href=href;else a.removeAttribute('href');
     }
-    $('fallback-phone').hidden=!phone;tell('fallback-phone',phone);
-    $('fallback-contact-actions').hidden=!phone&&!line;
-    $('fallback-note').hidden=!phone&&!line;
-    tell('fallback-contact-help',phone||line?
-      fallbackSource==='invite'?'可使用原連結所附的聯絡方式（尚未向服務確認）。':'您可以使用下方方式聯絡司機。':
-      '目前無法取得司機的聯絡資料，請直接回覆原本的簡訊或 LINE。');
+    $('fallback-contact-actions').hidden=!recovery||(!phone&&!line);
+    $('fallback-note').hidden=!recovery||(!phone&&!line)||fallbackSource!=='invite';
+    const contactHelp={
+      missing:'請回覆司機原本的簡訊或 LINE，取得完整連結。',
+      invalid:'如仍需接送服務，請直接聯絡司機。',
+      bound:'若無法使用原瀏覽器，可直接聯絡司機。',
+      early:'如需提前確認接送，可聯絡司機。',
+      complete:'如有遺失物品或其他需求，可聯絡司機。',
+      network:'若需立即確認接送，可直接聯絡司機。',
+      update_error:'若無法回報進度，可直接聯絡司機。'
+    };
+    tell('fallback-contact-help',phone||line?(contactHelp[state]||'您可以使用下方方式聯絡司機。'):
+      state==='missing'?'請回覆原本的簡訊或 LINE，取得完整連結。':
+      '目前無法取得聯絡資料，請直接回覆原本的簡訊或 LINE。');
   }
   function updateFallbackContact(phone,line,source='server'){
     fallbackContact={phone:normalizeRecipient(phone),line:cleanFollowupLine(line)};
@@ -1114,15 +1124,15 @@ if (document.body.dataset.role === 'passenger') {
     finally{setRiderShareBusy(false);}
   };
   const passengerNotices={
-    loading:['…','接送服務','正在開啟您的行程…','請稍候，我們正在連線。'],
+    loading:['…','接送服務','正在開啟接送協助…','請稍候，我們正在連線。'],
     missing:['!','接送服務','請從原簡訊開啟行程','請點選司機傳送的完整連結。'],
-    invalid:['!','連結失效','此行程連結已失效','行程可能已結束、過期或連結已更新。若仍需接送服務，請聯絡司機。'],
-    bound:['!','連結已確認','此行程已在其他瀏覽器開啟','請使用最初開啟行程的瀏覽器，或直接聯絡司機。'],
+    invalid:['!','連結失效','此行程連結已失效','行程可能已結束、過期或連結已更新。'],
+    bound:['!','連結已確認','此行程已在其他瀏覽器開啟','請使用最初開啟行程的瀏覽器。'],
     early:['…','尚未開放','行程尚未開放','請於行程當天再開啟連結。'],
-    claim:['✓','確認行程','查看您的接送行程','請確認後開始查看行程。'],
-    complete:['✓','行程已結束','謝謝您的搭乘','如有遺失物品或其他需求，仍可聯絡司機。'],
-    network:['!','連線異常','暫時無法連線','我們會自動重新連線，也可稍後再試。需要立即聯絡司機，請使用下方方式。'],
-    update_error:['!','更新異常','暫時無法更新','請稍候再試。如需立即聯絡司機，請使用下方方式。']
+    claim:['✓','接送協助','少等候，少繞路','通知司機來接您，查看司機分享的位置。'],
+    complete:['✓','行程已結束','謝謝您的搭乘','本次接送已完成。'],
+    network:['!','連線異常','暫時無法連線','我們會自動重新連線，也可稍後再試。'],
+    update_error:['!','更新異常','暫時無法更新','請稍候再試。']
   };
   function passengerNotice(kind='',detail=''){
     if(!kind){$('passenger-trip').hidden=true;return;}
