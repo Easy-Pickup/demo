@@ -44,7 +44,7 @@ vm.runInContext(slice('  const [key,contactQuery=','  let latestReceipt='),ctx);
     assert.equal(element('contact-fallback').hidden,false);
     assert.equal(element('fallback-fields').hidden,['loading','claim'].includes(state));
     assert.equal(element('contact-fallback').dataset.state,state);
-    if(['loading','missing','invalid','bound','early','claim','complete'].includes(state)){assert(element('driver-panel').hidden);assert(element('rider').hidden);}
+    assert(element('driver-panel').hidden);assert(element('rider').hidden);
     assert.equal(element('claim').hidden,state!=='claim');
     assert.equal(element('passenger-retry').hidden,!['network','update_error'].includes(state));
     assert(element('status-heading').textContent);

@@ -1354,7 +1354,8 @@ class Pickup:
                         return (410 if path=='/api/passenger/state' else 404), {'code':'trip_completed','line':line if self.passenger_line in (None,line) else '','remaining_ms':int((until-now).total_seconds()*1000)},None
                 ride = self.rides.get(self.by_hash.get(hashed))
                 if not ride or ride['day'] < now.date().isoformat():
-                    return 404, notfound, None
+                    invalid=notfound if path=='/api/passenger/state' or hashed in self.completed else dict(notfound,code='invite_invalid')
+                    return 404, invalid, None
                 if ride['day'] > now.date().isoformat():
                     day=dt.date.fromisoformat(ride['day'])
                     opens=dt.datetime.combine(day,dt.time.min,tzinfo=TW)
@@ -1459,7 +1460,12 @@ class Pickup:
                 self.cleanup(now)
                 ride = self.rides.get(self.by_hash.get(hashed))
                 if not ride or ride['day'] != now.date().isoformat():
-                    return 404, notfound, None
+                    if hashed in self.completed:
+                        _,until,viewer,line=self.completed[hashed]
+                        if passenger_ticket_valid(env,hashed,viewer):
+                            return (410 if path=='/api/passenger/state' else 404), {'code':'trip_completed','line':line if self.passenger_line in (None,line) else '','remaining_ms':int((until-now).total_seconds()*1000)},None
+                    invalid=notfound if path=='/api/passenger/state' or hashed in self.completed else dict(notfound,code='invite_invalid')
+                    return 404, invalid, None
                 fresh=ride['latest']
                 loc=fresh or (ride.get('last_location') if ride.get('map_allowed') else None)
                 point = None if not loc or not ride['active'] else {

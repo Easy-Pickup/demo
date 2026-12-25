@@ -1079,6 +1079,9 @@ class HTTP(unittest.TestCase):
         status,out,_=self.req(route,KEY,{})
         self.assertEqual(status,200)
         new=dict(a,passenger=out['passenger'])
+        for endpoint,body in (('opened',{}),('chat',None),('seen',{}),('progress',{'stage':'hall'})):
+            for old in (a['passenger'],a['passenger'][:22]):
+                self.assertEqual(self.req('/api/passenger/'+endpoint,old,body,ca)[1].get('code'),'invite_invalid')
         state='/api/passenger/state'
         self.assertEqual(self.req(state,a['passenger'],cookie=ca)[0],404)
         self.assertEqual(self.req(state,new['passenger'],cookie=ca)[0],401)
