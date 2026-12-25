@@ -191,7 +191,7 @@ function smsDraft(r,url) {
       const time=r.kind==='business'&&r.details?.pickup_until&&r.details.pickup_until!==r.dispatchTime?r.dispatchTime+'–'+r.details.pickup_until:r.dispatchTime;
       const when=[day,time].filter(Boolean).join(' ');
       const body=when?'我將於 '+when+' 在約定的上車地點等候。':'我將於約定的時間與上車地點等候。';
-      const linkSection=url?lines('接送協助APP連結：','可回報您的等車位置，讓我更快找到您、減少等候時間，也可查看司機所分享的位置，掌握司機的動態。',url):'';
+      const linkSection=url?lines('接送協助APP連結：','回報等車地點、查看司機分享的位置。',url):'';
       return sections(greeting,body,contact,linkSection);
     }
     const minutes=approachMinutes(r.details?.approach_minutes);

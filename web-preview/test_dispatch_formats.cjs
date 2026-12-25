@@ -21,7 +21,7 @@ assert.equal(c.parseDispatch(a.replace('CI791','BAD'),today).rows[0].eligible,fa
 assert.equal(c.parseDispatch(a.replace('2026-12-24(四) 05:00','2026-12-30(三) 05:00'),today).rows[0].eligible,false);
 assert(c.smsDraft({...r,kind:'departure',day:date,dispatchTime:r.time},'https://example.test').includes('12/24 10:30'));
 assert(!c.smsDraft({...r,kind:'departure',day:date,dispatchTime:r.time},'').includes('班機'));
-assert(c.smsDraft({...r,kind:'departure',day:date,dispatchTime:r.time},'https://example.test').includes('回報您的等車位置'));
+assert(c.smsDraft({...r,kind:'departure',day:date,dispatchTime:r.time},'https://example.test').includes('回報等車地點'));
 assert(c.smsDraft({kind:'arrival',day:date,flight:'BR123',vehicle:{}},'https://example.test').includes('通知司機出發、回報等車號碼'));
 assert(!c.smsDraft({kind:'arrival',day:date,flight:'BR123',vehicle:{}},'').includes('開啟下方連結'));
 for(const kind of ['arrival','departure','business']){
@@ -31,8 +31,8 @@ for(const kind of ['arrival','departure','business']){
   if(kind==='arrival'){assert(sections[1].includes('請您通過護照查驗、拿好行李後通知我出發。\n到航廈外等車時，再請回報您所在的號碼。'));assert(sections[3].includes('接送協助APP連結：\n通知司機出發、回報等車號碼，可讓司機直接前往接您，減少您的等候時間。'));}
   else{assert.equal(sections[1],'我將於 12/24 10:30 在約定的上車地點等候。');}
   assert(sections[2].includes('車牌：TEST-123')&&sections[2].includes('手機（電話／簡訊）：0900000001')&&!sections[2].includes('LINE：')&&!msg.includes('https://lin.ee/Test'));
-  assert(sections[3].startsWith('接送協助APP連結：\n')&&sections[3].includes('減少')&&sections[3].endsWith('\nhttps://example.test'));
-  if(kind!=='arrival')assert(sections[3].includes('可回報您的等車位置，讓我更快找到您、減少等候時間，也可查看司機所分享的位置，掌握司機的動態。'));
+  assert(sections[3].startsWith('接送協助APP連結：\n')&&(sections[3].includes('減少')||sections[3].includes('查看司機分享的位置。'))&&sections[3].endsWith('\nhttps://example.test'));
+  if(kind!=='arrival')assert(sections[3].includes('回報等車地點、查看司機分享的位置。'));
 }
 console.log('PASS: 2 structured orders, separate source, missing flight, header time, terminal, contact/name, mixed, arrival, next-day flight, invalid fields, SMS');
 const tsa=c.parseDispatch('12/24 松山機場  B7501—13:10)接機\n測試公司\n甲先生0900-123-456\n下車地點\n測試路315號\n來來簽單',today).rows[0];

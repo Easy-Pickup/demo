@@ -1,0 +1,3 @@
+Easy Pickup 0.15.28；含此前全部改善。
+送機／商務簡訊改成：接送協助APP連結：回報等車地點、查看司機分享的位置。（標題獨立一行）
+三類簡訊及派單測試通過。已更新本機 C:\EasyPickup\demo，包含 p/index.html，新版需 Render 與 GitHub Pages 完成部署後使用。不含資料庫或乘客資料。
