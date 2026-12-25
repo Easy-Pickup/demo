@@ -193,12 +193,12 @@ function smsDraft(r,url) {
       const time=r.kind==='business'&&r.details?.pickup_until&&r.details.pickup_until!==r.dispatchTime?r.dispatchTime+'–'+r.details.pickup_until:r.dispatchTime;
       const when=[day,time].filter(Boolean).join(' ');
       const body=when?'我將於 '+when+' 在約定的上車地點等候。':'我將於約定的時間與上車地點等候。';
-      const linkSection=url?lines('接送協助APP：回報您的等車位置，讓我更快找到您、減少等候時間，也可查看司機分享的位置。',url):'';
+      const linkSection=url?lines('接送協助APP連結：','可回報您的等車位置，讓我更快找到您、減少等候時間，也可查看司機所分享的位置，掌握司機的動態。',url):'';
       return sections(greeting,body,contact,linkSection);
     }
     const minutes=approachMinutes(r.details?.approach_minutes);
     const body=lines('請您通過護照查驗、拿好行李後通知我出發。','到航廈外等車時，再請回報您所在的號碼。',minutes?'我到會面點約需 '+minutes+' 分鐘。':'');
-    const linkSection=url?lines('接送協助APP：通知司機出發、回報等車號碼，可讓司機直接前往接您，減少您的等候時間。',url):'';
+    const linkSection=url?lines('接送協助APP連結：','通知司機出發、回報等車號碼，可讓司機直接前往接您，減少您的等候時間。',url):'';
     return sections(greeting,body,contact,linkSection);
 }
 function normalizeRecipient(value) {
