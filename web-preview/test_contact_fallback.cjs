@@ -42,7 +42,7 @@ vm.runInContext(slice('  const [key,contactQuery=','  let latestReceipt='),ctx);
     assert.equal(element('claim').hidden,state!=='claim');
     assert.equal(element('passenger-retry').hidden,!['network','update_error'].includes(state));
     assert(element('status-heading').textContent);
-    if(state==='claim'){assert.equal(element('status-heading').textContent,'少等候，少繞路');assert(element('position').textContent.includes('通知司機來接您'));assert(element('fallback-note').hidden);}
+    if(state==='claim'){assert.equal(element('status-heading').textContent,'接送協助');assert(element('status-label').hidden);assert(element('position').textContent.includes('通知司機來接您'));assert(element('fallback-note').hidden);}
   }
   vm.runInContext("updateFallbackContact('0900000001','https://lin.ee/TestContact','server');passengerNotice('complete')",ctx);assert(element('fallback-contact-help').textContent.includes('遺失物品'));assert.equal(element('fallback-call').href,'tel:0900000001');
   vm.runInContext("passengerNotice('invalid')",ctx);assert(element('fallback-contact-help').textContent.includes('仍需接送服務'));

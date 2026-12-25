@@ -175,9 +175,8 @@ function approachMinutes(value) {
   if(!/^\d{1,3}$/.test(text)||Number(text)<1||Number(text)>180)return null;
   return String(Number(text));
 }
-function smsDraft(r,url,line='') {
+function smsDraft(r,url) {
     const v=r.vehicle||{};
-    const lineText=cleanFollowupLine(line)?'LINE：'+line:'';
     const day=typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)?r.day.slice(5).replace('-','/'):'';
     const departure=r.kind==='departure';
     const flight=String(r.flight||'').trim();
@@ -189,17 +188,17 @@ function smsDraft(r,url,line='') {
     const car=[v.plate?'車牌：'+v.plate:'',description].filter(Boolean).join('｜');
     const lines=(...values)=>values.filter(Boolean).join('\n');
     const sections=(...values)=>values.filter(Boolean).join('\n\n');
-    const contact=lines(car,v.phone?'手機（電話／簡訊）：'+v.phone:'',lineText);
+    const contact=lines(car,v.phone?'手機（電話／簡訊）：'+v.phone:'');
     if(r.kind!=='arrival'){
       const time=r.kind==='business'&&r.details?.pickup_until&&r.details.pickup_until!==r.dispatchTime?r.dispatchTime+'–'+r.details.pickup_until:r.dispatchTime;
       const when=[day,time].filter(Boolean).join(' ');
       const body=when?'我將於 '+when+' 在約定的上車地點等候。':'我將於約定的時間與上車地點等候。';
-      const linkSection=url?lines('接送協助：回報您的等車位置，讓我更快找到您、減少等候時間，也可查看我分享的位置。',url):'';
+      const linkSection=url?lines('接送協助APP：回報您的等車位置，讓我更快找到您、減少等候時間，也可查看司機分享的位置。',url):'';
       return sections(greeting,body,contact,linkSection);
     }
     const minutes=approachMinutes(r.details?.approach_minutes);
-    const body=lines('通過護照查驗、拿好行李後，請通知我出發。','到航廈外等車時，再回報您所在的號碼。',minutes?'我到會面點約需 '+minutes+' 分鐘。':'');
-    const linkSection=url?lines('接送協助：通知我出發、回報等車號碼，讓我直接前往接您，減少您的等候時間。',url):'';
+    const body=lines('請您通過護照查驗、拿好行李後通知我出發。','到航廈外等車時，再請回報您所在的號碼。',minutes?'我到會面點約需 '+minutes+' 分鐘。':'');
+    const linkSection=url?lines('接送協助APP：通知司機出發、回報等車號碼，可讓司機直接前往接您，減少您的等候時間。',url):'';
     return sections(greeting,body,contact,linkSection);
 }
 function normalizeRecipient(value) {
@@ -1129,7 +1128,7 @@ if (document.body.dataset.role === 'passenger') {
     invalid:['!','連結失效','此行程連結已失效','行程可能已結束、過期或連結已更新。'],
     bound:['!','連結已確認','此行程已在其他瀏覽器開啟','請使用最初開啟行程的瀏覽器。'],
     early:['…','尚未開放','行程尚未開放','請於行程當天再開啟連結。'],
-    claim:['✓','接送協助','少等候，少繞路','通知司機來接您，查看司機分享的位置。'],
+    claim:['✓','','接送協助','通知司機來接您，查看司機分享的位置。'],
     complete:['✓','行程已結束','謝謝您的搭乘','本次接送已完成。'],
     network:['!','連線異常','暫時無法連線','我們會自動重新連線，也可稍後再試。'],
     update_error:['!','更新異常','暫時無法更新','請稍候再試。']
@@ -1138,7 +1137,7 @@ if (document.body.dataset.role === 'passenger') {
     if(!kind){$('passenger-trip').hidden=true;return;}
     const item=passengerNotices[kind]||passengerNotices.update_error;
     $('contact-fallback').dataset.state=kind;
-    tell('status-marker',item[0]);tell('status-label',item[1]);tell('status-heading',item[2]);
+    tell('status-marker',item[0]);tell('status-label',item[1]);$('status-label').hidden=!item[1];tell('status-heading',item[2]);
     tell('position',detail||item[3]);$('position').hidden=false;$('passenger-trip').hidden=false;
     $('claim').hidden=kind!=='claim';
     $('passenger-retry').hidden=!['network','update_error'].includes(kind);
@@ -2471,7 +2470,7 @@ if (document.body.dataset.role === 'passenger') {
     const different=profile.plate&&profile.phone&&!needsVehicle&&(profile.plate!==vehicle.plate||
       profile.phone!==vehicle.phone||Boolean(profile.description&&Object.hasOwn(vehicle,'description')&&profile.description!==vehicle.description));
     $('apply-home-vehicle').hidden=!different||isLocal(r)||r.link_expired||renewingId!==null;
-    $('message').value=smsDraft({...r,dispatchTime},url,savedFollowupLine());
+    $('message').value=smsDraft({...r,dispatchTime},url);
     const missingLink=!url&&!isLocal(r);
     $('sms').disabled=renewingId===r.id||r.link_expired||missingLink||needsVehicle;
     const hint=r.link_expired?'乘客連結已到期':renewingId===r.id?'':
