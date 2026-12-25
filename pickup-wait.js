@@ -8,14 +8,18 @@
   const status = document.getElementById('status');
   const fallback = document.getElementById('fallback');
   const retry = document.getElementById('retry');
+  const card=document.getElementById('wait-card'),marker=document.getElementById('marker'),label=document.getElementById('label');
+  function notice(state,title,detail){
+    card.dataset.state=state;marker.textContent=state==='loading'?'…':'!';
+    label.textContent=state==='network'?'連線異常':'接送服務';
+    headline.textContent=title;english.hidden=state!=='loading';
+    status.textContent=detail;status.hidden=!detail;retry.hidden=state!=='network';
+  }
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   if (!/^[A-Za-z0-9_-]{43}$/.test(invite)) {
-    english.hidden = true;
-    status.hidden = false;
-    headline.textContent = '請從簡訊開啟行程';
-    status.textContent = '請點原簡訊裡的完整連結。';
-    fallback.hidden = false;
+    notice('missing','請從原簡訊開啟行程','請點選司機傳送的完整連結。');
+    fallback.textContent='目前無法取得司機的聯絡資料，請直接回覆原本的簡訊或 LINE。';
     return;
   }
 
@@ -25,6 +29,9 @@
   const safeLine=line.length<=200&&/^https:\/\/(?:lin\.ee\/[A-Za-z0-9_-]+|line\.me\/(?:ti\/p\/|R\/ti\/p\/)(?:~|@|%40)?[A-Za-z0-9._-]+)$/.test(line)?line:'';
   if(safePhone||safeLine){
     const panel=document.getElementById('wait-contacts');panel.hidden=false;
+    document.getElementById('wait-contact-actions').hidden=false;
+    document.getElementById('wait-note').hidden=false;
+    fallback.textContent='可使用原連結所附的聯絡方式（尚未向服務確認）。';
     for(const [id,href] of [['wait-call',safePhone?'tel:'+safePhone:''],['wait-sms',safePhone?'sms:'+safePhone:''],['wait-line',safeLine]]){
       const el=document.getElementById(id);el.hidden=!href;if(href)el.href=href;
     }
@@ -35,12 +42,7 @@
   async function openWhenReady() {
     if (waiting) return;
     waiting = true;
-    fallback.hidden = retry.hidden = true;
-    headline.textContent = '正在開啟您的行程…';
-    english.hidden = false;
-    status.hidden = true;
-    status.textContent = '';
-    const showFallback = setTimeout(() => { fallback.hidden = false; }, 9000);
+    fallback.hidden=false;notice('loading','正在開啟您的行程…','請稍候，我們正在連線。');
     const deadline = Date.now() + 75000;
     try {
       do {
@@ -63,12 +65,9 @@
         finally { clearTimeout(timeout); }
         if (Date.now() < deadline) await pause(3500);
       } while (Date.now() < deadline);
-      headline.textContent = '行程暫時載不出來';
-      english.hidden = true;
-      status.hidden = true;
-      fallback.hidden = retry.hidden = false;
+      notice('network','暫時無法連線','目前接送服務尚未回應，請稍後再試。若需要立即聯絡司機，請使用下方方式。');
+      if(!safePhone&&!safeLine)fallback.textContent='目前無法取得司機的聯絡資料，請直接回覆原本的簡訊或 LINE。';
     } finally {
-      clearTimeout(showFallback);
       waiting = false;
     }
   }

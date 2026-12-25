@@ -1,0 +1,32 @@
+/* Shared passenger status design: GitHub waiting page and Render fallback. */
+.pickup-status-page{margin:0;min-height:100vh;background:#f7f8f8;color:#172929;font:16px/1.65 system-ui,-apple-system,"Microsoft JhengHei",sans-serif}
+.pickup-status-main{max-width:34rem;margin:auto;padding:18px 16px 40px}
+.pickup-status-card{box-sizing:border-box;max-width:30rem;margin:0 auto 12px;padding:22px;background:#fff;border:1px solid #d9e7e4;border-radius:16px;box-shadow:0 8px 24px #183f3809;color:#172929}
+.pickup-status-card *, .pickup-status-card *::before,.pickup-status-card *::after{box-sizing:border-box}
+.pickup-status-card [hidden]{display:none!important}
+.pickup-status-brand{font-size:.95rem;letter-spacing:.01em;font-weight:800;color:#075850;margin:0 0 19px;display:flex;align-items:center;gap:8px}
+.pickup-status-brand::before{content:'';width:10px;height:10px;background:#075850;border-radius:50%;display:block}
+.pickup-status-top{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}
+.pickup-status-marker{flex:0 0 40px;height:40px;display:grid;place-items:center;border-radius:11px;background:#edf4f2;color:#075850;font-size:1.3rem;font-weight:800;line-height:1}
+.pickup-status-title{min-width:0;flex:1}
+.pickup-status-label{font-size:.8rem;color:#5c7771;font-weight:650;margin:0 0 2px;line-height:1.4}
+.pickup-status-card h1{font-size:clamp(1.25rem,5.7vw,1.6rem);line-height:1.3;letter-spacing:.01em;margin:0;color:#172929}
+.pickup-status-copy{color:#476460;font-size:.95rem;line-height:1.65;margin:0 0 12px;overflow-wrap:anywhere}
+.pickup-status-card .pickup-status-copy:empty{display:none}
+.pickup-status-contacts{padding-top:15px;margin-top:18px;border-top:1px solid #dfebea}
+.pickup-status-contacts h2{font-size:1rem;font-weight:800;margin:0 0 5px}
+.pickup-status-phone{font-size:1.1rem;font-weight:750;letter-spacing:.02em;font-variant-numeric:tabular-nums;margin:2px 0 9px;overflow-wrap:anywhere}
+.pickup-status-actions{display:flex;gap:8px;flex-wrap:wrap}
+.pickup-status-card .pickup-status-actions a,.pickup-status-card .pickup-status-button{display:flex;align-items:center;justify-content:center;min-height:46px;padding:9px 10px;text-decoration:none;text-align:center;border-radius:9px;color:#fff;background:#075850;font:inherit;font-size:.92rem;font-weight:750;border:0;cursor:pointer;line-height:1.35}
+.pickup-status-card .pickup-status-actions a{min-width:82px;flex:1 1 82px;width:auto}
+.pickup-status-card .pickup-status-actions .pickup-status-line{background:#087b40}
+.pickup-status-card .pickup-status-actions .pickup-status-sms{background:#e9f2ef;color:#075850;border:1px solid #d2e3df}
+.pickup-status-card .pickup-status-button{width:100%;margin:10px 0 0}
+.pickup-status-card .pickup-status-button.secondary{background:#e9f2ef;color:#075850}
+.pickup-status-card a:focus-visible,.pickup-status-card button:focus-visible{outline:3px solid #ad701f;outline-offset:2px}
+.pickup-status-card button:disabled{opacity:.65;cursor:wait}
+.pickup-status-card .pickup-status-note{font-size:.82rem;color:#607a75;margin:11px 0 0;line-height:1.55}
+.pickup-status-card[data-state=complete] .pickup-status-marker{background:#e1f2e9;color:#12603c}
+.pickup-status-card[data-state=invalid] .pickup-status-marker,.pickup-status-card[data-state=bound] .pickup-status-marker,.pickup-status-card[data-state=missing] .pickup-status-marker{background:#f8eedc;color:#976120}
+.pickup-status-card[data-state=network] .pickup-status-marker,.pickup-status-card[data-state=update_error] .pickup-status-marker{background:#f8eedc;color:#976120}
+@media(max-width:370px){.pickup-status-main{padding:14px 10px 30px}.pickup-status-card{padding:17px 14px}.pickup-status-top{gap:9px}.pickup-status-marker{flex-basis:35px;height:35px}}

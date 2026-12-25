@@ -141,6 +141,9 @@ class RideStore:
         db.execute(f'INSERT INTO ep_trip_contact_fallback VALUES ({m},{m}) ON CONFLICT (id) DO UPDATE SET body = excluded.body',
                    (fallback['invite_hash'],json.dumps(fallback,ensure_ascii=False)))
 
+    def save_contact_fallback(self,fallback):
+        with self.db() as db:self._save_contact_fallback(db,fallback)
+
     def load_contact_fallbacks(self):
         with self.db() as db:
             return [json.loads(body) for (body,) in db.execute('SELECT body FROM ep_trip_contact_fallback')]

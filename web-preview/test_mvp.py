@@ -101,10 +101,51 @@ class HTTP(unittest.TestCase):
             self.clock+=dt.timedelta(hours=5)
             self.assertEqual(self.req('/api/passenger/state',b['passenger'])[0],404)
             self.assertEqual(self.req(route,b['passenger'])[1],expected)
-            self.clock+=dt.timedelta(days=2)
+            # Reopen a six-day-old SMS after expiry and after durable restart.
+            self.clock+=dt.timedelta(days=6)
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=stored))
             for invite in (key,new,b['passenger']):
-                self.assertEqual(self.req(route,invite)[0],404)
+                self.assertEqual(self.req(route,invite)[1],expected)
+                self.assertEqual(self.req('/api/passenger/state',invite)[0],404)
+                self.assertEqual(self.req('/api/passenger/claim',invite,{})[0],404)
+            self.clock+=dt.timedelta(days=31)
+            for invite in (key,new):self.assertEqual(self.req(route,invite)[0],404)
             self.assertEqual(stored.load_contact_fallbacks(),[])
+            # An expired original record can still prove the driver contact.
+            self.assertEqual(self.req(route,b['passenger'])[1],expected)
+            self.assertEqual(self.req('/api/passenger/state',b['passenger'])[0],404)
+            self.assertEqual(self.req(route,'X'*43)[0],404)
+
+    def test_old_invite_recovers_same_plate_missing_phone_but_not_other_record(self):
+        import tempfile
+        from pathlib import Path
+        from ride_store import RideStore
+        with tempfile.TemporaryDirectory() as temp:
+            store=RideStore(path=Path(temp)/'old.sqlite')
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=store))
+            profile={'plate':'ABC-123','phone':'0987654321','line':'https://lin.ee/DriverLine','description':'','photo':None}
+            self.assertTrue(store.save_profile(0,profile))
+            # Old record predates the profile. Exact plate and invite are required
+            # before filling historical missing driver phone.
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=store))
+            a=self.req('/api/driver/rides',KEY,{'flight':'JX714','day':TODAY,'plate':'ABC-123'})[1]
+            b=self.req('/api/driver/rides',KEY,{'flight':'BR765','day':TODAY,'plate':'DEF-456'})[1]
+            self.clock+=dt.timedelta(days=6)
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=store))
+            route='/api/passenger/contact'
+            self.assertEqual(self.req(route,a['passenger'])[1]['phone'],'0987654321')
+            self.assertEqual(self.req(route,b['passenger'])[1],{'phone':'','line':''})
+            self.assertEqual(self.req(route,'Z'*43)[0],404)
+            self.assertEqual(self.req('/api/passenger/state',a['passenger'])[0],404)
+            # Legacy minimal completion: recover only known LINE, not a phone.
+            import hashlib
+            token='L'*43
+            store.complete(a['id'],hashlib.sha256(token.encode()).digest(),self.clock-dt.timedelta(days=5),b'v'*32,profile['line'])
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=store))
+            self.assertEqual(self.req(route,token)[1],{'phone':'','line':profile['line']})
+            self.assertEqual(self.req('/api/passenger/state',token)[0],404)
+            self.clock+=dt.timedelta(days=31)
+            self.assertEqual(self.req(route,token)[0],404)
 
     def test_original_dispatch_only_syncs_to_driver_and_is_deleted(self):
         import tempfile
@@ -234,12 +275,13 @@ class HTTP(unittest.TestCase):
         from pathlib import Path
         st,html,_=self.req('/p')
         self.assertEqual(st,200)
-        for name in (b'followup-line',b'active-line'):
+        for name in (b'fallback-line',b'active-line'):
             self.assertIn(b'id="'+name+b'"',html)
-        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.85"'),2)
-        self.assertIn('<h1 id="completed-heading">謝謝您的搭乘</h1>'.encode(),html)
-        self.assertNotIn(b'id="completed-heading" tabindex=',html)
-        self.assertEqual(html.count('aria-label="加 LINE"'.encode()),2)
+        self.assertEqual(html.count(b'src="/line-brand.png?v=0.13.85"'),1)
+        self.assertIn(b'id="status-heading"',html)
+        self.assertEqual(html.count('aria-label="加 LINE"'.encode()),1)
+        self.assertEqual(self.req('/p/')[1],html)
+        self.assertEqual(self.req('/pickup-status.css')[0],200)
         st,logo,_=self.req('/line-brand.png')
         self.assertEqual(st,200)
         self.assertEqual(logo,Path(__file__).with_name('line-brand.png').read_bytes())
@@ -1189,12 +1231,12 @@ class HTTP(unittest.TestCase):
                     conn.close()
 
     def test_public_shells_only_no_sensitive_fields_in_assets(self):
-        for path in ('/','/p','/help','/ui.js','/style.css'):
+        for path in ('/','/p','/p/','/help','/ui.js','/style.css','/pickup-status.css'):
             status,raw,_=self.req(path)
             self.assertEqual(status,200)
             self.assertNotIn(KEY.encode(),raw)
         self.assertEqual(self.req('/server.py')[0],404)
-        self.assertEqual(self.req('/p/')[0],404)
+        self.assertEqual(self.req('/p/unrecognized')[0],404)
 
     def test_help_is_public_and_opens_without_the_ride_url(self):
         status, help_page, _ = self.req('/help')

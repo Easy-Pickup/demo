@@ -3,7 +3,7 @@ const code=fs.readFileSync('ui.js','utf8');
 const html=fs.readFileSync('passenger.html','utf8');
 for(const id of ['contact-fallback','fallback-call','fallback-sms','fallback-line','fallback-phone'])assert(html.includes('id="'+id+'"'));
 const key='K'.repeat(43), phone='0912345678', line='https://lin.ee/TestContact';
-const els={};const element=id=>els[id]??={hidden:true,textContent:'',removeAttribute(name){delete this[name]}};
+const els={};const element=id=>els[id]??={hidden:true,textContent:'',dataset:{},removeAttribute(name){delete this[name]}};
 const calls=[];
 const ctx=vm.createContext({URL,URLSearchParams,location:{hash:''},$:element,tell:(id,txt)=>element(id).textContent=txt,onPassengerFailure:()=>{},api:async(path,token)=>{calls.push([path,token]);return {phone:'0987654321',line:'https://lin.ee/Corrected'}}});
 const slice=(a,b)=>code.slice(code.indexOf(a),code.indexOf(b,code.indexOf(a)));
@@ -31,5 +31,19 @@ vm.runInContext(slice('  const [key,contactQuery=','  let latestReceipt='),ctx);
   assert.equal(element('fallback-contact-actions').hidden,true);
   assert.equal(element('fallback-line').href,undefined);
   vm.runInContext('hideContactFallback()',ctx);assert.equal(element('contact-fallback').hidden,true);
+  // Same UI shell for every inactive state; no action controls on expired/completed.
+  vm.runInContext(slice('  const passengerNotices=','  let completionDeadline='),ctx);
+  for(const state of ['loading','missing','invalid','bound','early','claim','complete','network','update_error']){
+    vm.runInContext(`passengerNotice('${state}')`,ctx);
+    assert.equal(element('contact-fallback').hidden,false);
+    assert.equal(element('contact-fallback').dataset.state,state);
+    assert.equal(element('claim').hidden,state!=='claim');
+    assert.equal(element('passenger-retry').hidden,!['network','update_error'].includes(state));
+    assert(element('status-heading').textContent);
+  }
+  assert.equal(fs.readFileSync('pickup-status.css','utf8'),fs.readFileSync('../pickup-status.css','utf8'));
+  assert(html.includes('id="contact-fallback" class="pickup-status-card"'));
+  assert(!html.includes('桃機抵達狀態'));
+  assert.equal((html.match(/class="pickup-status-card"/g)||[]).length,1);
   console.log('PASS: link snapshot, error fallback, source correction, no fake or empty contact, recovery');
 })().catch(e=>{console.error(e);process.exitCode=1})

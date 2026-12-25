@@ -19,7 +19,9 @@ const taipeiClock=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',hour:'
 let onDriverUnauthorized=()=>{}, onPassengerFailure=()=>{};
 async function api(path, key, data) {
   const h = key ? {'Authorization':'Bearer ' + key} : {};
-  const options = {headers:h,cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(14000)};
+  const options = {headers:h,cache:'no-store',credentials:'same-origin',redirect:'error'};
+  // Older LINE in-app browsers lack AbortSignal.timeout.
+  const ctl=new AbortController(), timeout=setTimeout(()=>ctl.abort(),14000);options.signal=ctl.signal;
   if (data !== undefined) {
     options.method='POST';h['Content-Type']='application/json';options.body=JSON.stringify(data);
   }
@@ -27,10 +29,10 @@ async function api(path, key, data) {
   try{res=await fetch(path,options);payload=await res.json();}
   catch(e){
     const error=new Error(data===undefined?'重新連線中':'連線中斷，請確認後重試');
-    error.network=true;if(path.startsWith('/api/passenger')&&path!=='/api/passenger/contact')onPassengerFailure();throw error;
-  }
+    error.network=true;if(path.startsWith('/api/passenger')&&path!=='/api/passenger/contact')onPassengerFailure(path);throw error;
+  }finally{clearTimeout(timeout);}
   if(res.status===401&&path.startsWith('/api/driver/')&&path!=='/api/driver/session')onDriverUnauthorized();
-  if(!res.ok&&path.startsWith('/api/passenger')&&path!=='/api/passenger/contact')onPassengerFailure();
+  if(!res.ok&&path.startsWith('/api/passenger')&&path!=='/api/passenger/contact')onPassengerFailure(path);
   if (!res.ok) throw Object.assign(new Error(payload.error || '連線失敗'),{status:res.status,code:payload.code,opensAt:payload.opens_at,remainingMs:payload.remaining_ms,followupLine:payload.code==='trip_completed'?cleanFollowupLine(payload.line):''});
   return payload;
 }
@@ -761,9 +763,10 @@ if (document.body.dataset.role === 'passenger') {
     }
     $('fallback-phone').hidden=!phone;tell('fallback-phone',phone);
     $('fallback-contact-actions').hidden=!phone&&!line;
+    $('fallback-note').hidden=!phone&&!line;
     tell('fallback-contact-help',phone||line?
-      fallbackSource==='invite'?'可直接使用原連結所附的司機聯絡方式。':'您可以直接聯絡司機。':
-      '暫時無法取得司機聯絡方式，請回覆原簡訊。');
+      fallbackSource==='invite'?'可使用原連結所附的聯絡方式（尚未向服務確認）。':'您可以使用下方方式聯絡司機。':
+      '目前無法取得司機的聯絡資料，請直接回覆原本的簡訊或 LINE。');
   }
   function updateFallbackContact(phone,line,source='server'){
     fallbackContact={phone:normalizeRecipient(phone),line:cleanFollowupLine(line)};
@@ -779,7 +782,10 @@ if (document.body.dataset.role === 'passenger') {
       if(rev===fallbackRevision)updateFallbackContact(contact.phone,contact.line);
     }catch{}finally{fallbackBusy=false;}
   }
-  onPassengerFailure=()=>{void showContactFallback();};
+  onPassengerFailure=(path)=>{
+    if(path!=='/api/passenger/state'&&path!=='/api/passenger/claim'&&!$('rider').hidden)passengerNotice('update_error');
+    void showContactFallback();
+  };
   function hideContactFallback(){
     fallbackRevision++;paintContactFallback(false);
   }
@@ -1028,21 +1034,39 @@ if (document.body.dataset.role === 'passenger') {
     catch(e){passengerStatus.set('location',e.message);}
     finally{setRiderShareBusy(false);}
   };
-  function passengerNotice(message=''){
-    tell('position',message);$('position').hidden=!message;
-    $('passenger-trip').hidden=!message&&$('claim').hidden;
+  const passengerNotices={
+    loading:['…','接送服務','正在開啟您的行程…','請稍候，我們正在連線。'],
+    missing:['!','接送服務','請從原簡訊開啟行程','請點選司機傳送的完整連結。'],
+    invalid:['!','連結失效','此行程連結已失效','行程可能已結束、過期或連結已更新。若仍需接送服務，請聯絡司機。'],
+    bound:['!','連結已確認','此行程已在其他瀏覽器開啟','請使用最初開啟行程的瀏覽器，或直接聯絡司機。'],
+    early:['…','尚未開放','行程尚未開放','請於行程當天再開啟連結。'],
+    claim:['✓','確認行程','查看您的接送行程','請確認後開始查看行程。'],
+    complete:['✓','行程已結束','謝謝您的搭乘','如有遺失物品或其他需求，仍可聯絡司機。'],
+    network:['!','連線異常','暫時無法連線','我們會自動重新連線，也可稍後再試。需要立即聯絡司機，請使用下方方式。'],
+    update_error:['!','更新異常','暫時無法更新','請稍候再試。如需立即聯絡司機，請使用下方方式。']
+  };
+  function passengerNotice(kind='',detail=''){
+    if(!kind){$('passenger-trip').hidden=true;return;}
+    const item=passengerNotices[kind]||passengerNotices.update_error;
+    $('contact-fallback').dataset.state=kind;
+    tell('status-marker',item[0]);tell('status-label',item[1]);tell('status-heading',item[2]);
+    tell('position',detail||item[3]);$('position').hidden=false;$('passenger-trip').hidden=false;
+    $('claim').hidden=kind!=='claim';
+    $('passenger-retry').hidden=!['network','update_error'].includes(kind);
+    paintContactFallback();
   }
-  const invalidTrip='這個連結已無法開啟。若您還在等車，請直接回覆原簡訊聯絡司機。';
-  let completionDeadline=0;
+  let completionDeadline=0,updateTimer=null,updateRunning=false;
+  function scheduleUpdate(ms){clearTimeout(updateTimer);updateTimer=setTimeout(update,ms);}
   function hideExpiredCompletion(){
     if(!completionDeadline||Date.now()<completionDeadline)return;
-    completionDeadline=0;
-    $('trip-completed').hidden=true;$('followup-line').hidden=true;
-    $('followup-line').removeAttribute('href');tell('completion-announcement','');passengerNotice(invalidTrip);
+    completionDeadline=0;passengerNotice('invalid');void showContactFallback();
   }
   document.addEventListener?.('visibilitychange',hideExpiredCompletion);
   async function update() {
-    if (!key) { passengerNotice('請開啟司機傳來的連結。');paintContactFallback();return; }
+    if(updateRunning)return;
+    clearTimeout(updateTimer);
+    if(!/^[A-Za-z0-9_-]{43}$/.test(key)){passengerNotice('missing');return;}
+    updateRunning=true;
     const requestedEpoch=reportEpoch;
     try {
       const d = await api('/api/passenger/state',key);
@@ -1077,9 +1101,8 @@ if (document.body.dataset.role === 'passenger') {
           passengerStatus.set('connection','重新連線中');
         }else{
           clearLocation();passengerChat.configure();driverPanel();setMeetingPicker(false);$('rider').hidden=true;
-          passengerNotice('重新連線中');
         }
-        setTimeout(update,10000);return;
+        passengerNotice('network');scheduleUpdate(10000);return;
       }
       lastTripDay='';
       document.title='Easy Pickup｜接送行程';
@@ -1087,11 +1110,10 @@ if (document.body.dataset.role === 'passenger') {
       passengerStatus.clear();paintLatestReport();paintDriverTitle();passengerPhoto();passengerChat.configure();showContact();driverPanel();
       setMeetingPicker(false);$('rider').hidden=true;
       if(e.status===410&&e.code==='trip_completed'){
-        $('claim').hidden=true;passengerNotice();
-        const line=$('followup-line');
-        if(e.followupLine)line.href=e.followupLine;else line.removeAttribute('href');
-        line.hidden=true; // one unified contact block on completion
-        $('trip-completed').hidden=false;tell('completion-announcement','行程已結束，謝謝您的搭乘。');
+        // Older completion responses may contain a previously shared LINE even
+        // when the separate contact request times out.
+        if(e.followupLine&&!fallbackContact.line)updateFallbackContact(fallbackContact.phone,e.followupLine);
+        passengerNotice('complete');
         if(Number.isFinite(e.remainingMs)){
           const ttl=Math.max(0,Math.min(e.remainingMs,86400000));
           completionDeadline=Date.now()+ttl;
@@ -1101,27 +1123,26 @@ if (document.body.dataset.role === 'passenger') {
         return;
       }
       if(e.status===409&&e.code==='not_open_yet'){
-        $('claim').hidden=true;passengerNotice(e.message);
+        passengerNotice('early',e.message+'，請於行程當天開啟。');
         const wait=Date.parse(e.opensAt)-Date.now()+500;
-        setTimeout(update,Number.isFinite(wait)&&wait>0?Math.max(5000,Math.min(wait,86400000)):60000);
+        scheduleUpdate(Number.isFinite(wait)&&wait>0?Math.max(5000,Math.min(wait,86400000)):60000);
         return;
       }
       const boundElsewhere=e.status===401&&e.code==='browser_bound';
-      $('claim').hidden=e.status!==401||boundElsewhere;
-      passengerNotice(boundElsewhere?'請用原本的瀏覽器開啟，或回覆司機的簡訊。':
-        e.status===401?'':e.status===404?invalidTrip:'更新失敗，請稍後再試。');
+      passengerNotice(boundElsewhere?'bound':e.status===401?'claim':e.status===404?'invalid':'update_error');
       if(e.status===404||e.status===401)return;
-    }
-    setTimeout(update,10000);
+    }finally{updateRunning=false;}
+    scheduleUpdate(10000);
   }
-  if(!key){$('claim').hidden=true;passengerNotice('請開啟司機傳來的連結。');paintContactFallback();}
+  $('passenger-retry').onclick=()=>{void update();};
   $('claim').onclick=async()=>{
     $('claim').disabled=true;
     try{await api('/api/passenger/claim',key,{});$('claim').hidden=true;await update();}
-    catch(e){if(e.status===404||e.status===409)await update();else passengerNotice(e.message||'無法開啟，請再試。');}
+    catch(e){if(e.status===404||e.status===409)await update();else if(e.network||!e.status||e.status>=500){passengerNotice('network');scheduleUpdate(10000);}else passengerNotice('update_error');}
     finally{$('claim').disabled=false;}
   };
-  if(key)update();
+  if(/^[A-Za-z0-9_-]{43}$/.test(key)){passengerNotice('loading');update();}
+  else passengerNotice('missing');
 } else {
   const parts=new Intl.DateTimeFormat('en',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
   const today=['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');

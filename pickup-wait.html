@@ -1,36 +1,30 @@
 <!doctype html>
 <html lang="zh-Hant">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://easy-pickup-preview.onrender.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://easy-pickup-preview.onrender.com; base-uri 'none'; form-action 'none'">
 <title>Easy Pickup｜接送行程</title>
-<style>
-:root{font:17px/1.6 system-ui,sans-serif;color:#123e39;background:#eef7f5}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box}
-main{background:white;padding:24px;border:1px solid #d2e5e0;border-radius:18px;width:min(100%,410px);box-sizing:border-box}
-h1{font-size:1.4rem;margin:12px 0 4px} #english{color:#47635f;margin-top:0} p{margin:8px 0} header{font-weight:700;color:#075850}
-button{min-height:44px;background:#075850;color:#fff;border:0;border-radius:8px;padding:7px 15px;font:inherit;cursor:pointer}
-#wait-contacts{border-top:1px solid #d2e5e0;margin-top:16px;padding-top:12px}
-#wait-contacts h2{font-size:1.05rem;margin:0 0 4px}
-#wait-contact-actions{display:flex;flex-wrap:wrap;gap:8px}
-#wait-contact-actions a{flex:1 1 80px;background:#075850;color:white;border-radius:8px;padding:10px 5px;text-align:center;text-decoration:none;font-weight:700;box-sizing:border-box}
-#wait-line{background:#087b40!important}
-[hidden]{display:none!important}
-button:focus-visible{outline:3px solid #a56810;outline-offset:2px}
-</style>
-<main>
-<header>Easy Pickup</header>
-<h1 id="headline">正在開啟您的行程…</h1>
-<p id="english" lang="en">Opening your trip details…</p>
-<p id="status" role="status" hidden></p>
-<p id="fallback" hidden>也可以直接回覆原簡訊。</p>
-<section id="wait-contacts" aria-labelledby="wait-contact-title" hidden><h2 id="wait-contact-title">聯絡司機</h2>
-<p>可直接使用原連結所附的司機聯絡方式。</p><p id="wait-phone" hidden></p>
-<div id="wait-contact-actions"><a id="wait-call" hidden>電話</a><a id="wait-sms" hidden>手機簡訊</a><a id="wait-line" rel="noreferrer" hidden>LINE</a></div></section>
-<button id="retry" type="button" hidden>再試一次</button>
-<noscript><p>請開啟 JavaScript，或直接回覆原簡訊聯絡司機。</p></noscript>
-</main>
-<script src="./pickup-wait.js?v=4" defer></script>
-</html>
+<link rel="stylesheet" href="./pickup-status.css?v=0.15.17">
+</head>
+<body class="pickup-status-page"><main class="pickup-status-main">
+<section id="wait-card" class="pickup-status-card" data-state="loading" aria-labelledby="headline">
+<div class="pickup-status-brand">Easy Pickup</div>
+<div class="pickup-status-top"><span id="marker" class="pickup-status-marker" aria-hidden="true">…</span><div class="pickup-status-title">
+<p id="label" class="pickup-status-label">接送服務</p>
+<h1 id="headline">正在開啟您的行程…</h1></div></div>
+<p id="english" class="pickup-status-copy" lang="en">Opening your trip details…</p>
+<p id="status" class="pickup-status-copy" role="status" aria-live="polite" hidden></p>
+<button id="retry" type="button" class="pickup-status-button secondary" hidden>再試一次</button>
+<section id="wait-contacts" class="pickup-status-contacts" aria-labelledby="wait-contact-title">
+<h2 id="wait-contact-title">聯絡司機</h2>
+<p id="fallback" class="pickup-status-copy">若需要立即聯絡司機，可直接回覆原本的簡訊或 LINE。</p>
+<p id="wait-phone" class="pickup-status-phone" hidden></p>
+<div id="wait-contact-actions" class="pickup-status-actions" hidden><a id="wait-call" hidden>打電話</a><a id="wait-sms" class="pickup-status-sms" hidden>手機簡訊</a><a id="wait-line" class="pickup-status-line" rel="noreferrer" hidden>LINE</a></div>
+<p id="wait-note" class="pickup-status-note" hidden>此處只提供聯絡方式，不會重新開放已失效的行程或位置。</p></section>
+<noscript><p class="pickup-status-note">請開啟瀏覽器 JavaScript，或直接回覆原本的簡訊或 LINE 聯絡司機。</p></noscript>
+</section></main>
+<script src="./pickup-wait.js?v=5" defer></script>
+</body></html>

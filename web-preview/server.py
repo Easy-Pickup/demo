@@ -36,14 +36,16 @@ TDX_ATTRIBUTION = '交通部 TDX｜桃園機場即時航班'
 CSV_FALLBACK = 'https://odp.taoyuan-airport.com/dataset/2023081816?format=csv'
 LOG = logging.getLogger('gunicorn.error')
 CSV_ATTRIBUTION = '桃園國際機場股份有限公司｜桃園國際機場即時航班'
-STATIC = {'/': ('driver.html', 'text/html'), '/p': ('passenger.html', 'text/html'),
+STATIC = {'/': ('driver.html', 'text/html'), '/p': ('passenger.html', 'text/html'), '/p/': ('passenger.html', 'text/html'),
           '/help': ('help.html', 'text/html'), '/ui.js': ('ui.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'),
           '/line-brand.png': ('line-brand.png', 'image/png'),
+          '/pickup-status.css': ('pickup-status.css', 'text/css'),
           '/driver-welcome.webp': ('driver-welcome.webp', 'image/webp')}
 FLIGHT = re.compile(r'(?=[A-Z0-9]{2}[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[0-9]{1,4}[A-Z]?\Z')
 PASSENGER_STAGES = frozenset(('deplaned','passport','bags','bags_collected','ready_for_pickup','customs','hall','shopping'))
 DEPARTURE_STAGES = frozenset({'getting_ready','at_pickup'})
 WAIT_ORIGIN = 'https://easy-pickup.github.io'
+CONTACT_RETENTION=dt.timedelta(days=30)
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z')
 STATUS = {303:"See Other", 200:'OK', 201:'Created', 400:'Bad Request', 401:'Unauthorized',
           404:'Not Found', 409:'Conflict', 410:'Gone', 413:'Payload Too Large'}
@@ -1057,8 +1059,10 @@ class Pickup:
         self.store = store
         self.invite_key = store.invite_key if store else secrets.token_bytes(32)
         self.passenger_line=None
+        self.contact_profile=None
         if store:
             _,profile=store.load_profile()
+            self.contact_profile=profile
             if profile is not None:self.passenger_line=followup_line(profile.get('line','')) or ''
             for fallback in store.load_contact_fallbacks():
                 self.contact_fallbacks[bytes.fromhex(fallback["invite_hash"])]=fallback
@@ -1168,12 +1172,27 @@ class Pickup:
     def public_driver_contact(self,ride):
         phone=ride.get('vehicle',{}).get('phone','')
         if not isinstance(phone,str) or not re.fullmatch(r'\+?[0-9]{8,15}',phone):phone=''
-        line=followup_line(self.passenger_line if self.passenger_line is not None else ride.get('line','')) or ''
+        profile=self.contact_profile or {}
+        plate=ride.get('vehicle',{}).get('plate','')
+        if not phone and plate and plate==profile.get('plate'):
+            candidate=profile.get('phone','')
+            if isinstance(candidate,str) and re.fullmatch(r'\+?[0-9]{8,15}',candidate):phone=candidate
+        original_line=followup_line(ride.get('line','')) or ''
+        if self.passenger_line is None:
+            line=original_line
+        elif self.now()<ride['expires']:
+            line=self.passenger_line
+        else:
+            # A historical invite must prove the association with the current
+            # profile before supplying a missing LINE; never substitute an
+            # unrelated current driver's contact information.
+            same_driver=bool((plate and plate==profile.get('plate')) or (phone and phone==profile.get('phone')) or (original_line and original_line==self.passenger_line))
+            line=self.passenger_line if same_driver else ''
         return {'phone':phone,'line':line}
 
     def retire_contact(self,ride,now):
         contact=self.public_driver_contact(ride)
-        return dict(contact,invite_hash=ride['hash'].hex(),until=max(ride['expires'],now+dt.timedelta(hours=24)).isoformat())
+        return dict(contact,invite_hash=ride['hash'].hex(),until=max(ride['expires'],now+CONTACT_RETENTION).isoformat())
 
     def contact_for_invite(self,hashed,now):
         # Contact-only possession of the original invite, never the passenger's
@@ -1181,7 +1200,7 @@ class Pickup:
         ride=self.rides.get(self.by_hash.get(hashed))
         if not ride:
             ride=next((r for r in self.rides.values()
-                       if r['hash']==hashed and now<r['expires']+dt.timedelta(hours=24)),None)
+                       if hmac.compare_digest(r['hash'],hashed)),None)
         if ride:return self.public_driver_contact(ride)
         fallback=self.contact_fallbacks.get(hashed)
         if fallback:
@@ -1200,8 +1219,14 @@ class Pickup:
         for ident, expires in list(self.driver_sessions.items()):
             if now >= expires:
                 self.driver_sessions.pop(ident,None)
-        for hashed,(ident,until,_,_) in list(self.completed.items()):
+        for hashed,(ident,until,_,line) in list(self.completed.items()):
             if now >= until:
+                # A pre-fallback completion may still carry the original LINE.
+                # Keep only the hashed invite and known contact, never guess a phone.
+                if hashed not in self.contact_fallbacks and line and now<until+CONTACT_RETENTION:
+                    fallback=dict(invite_hash=hashed.hex(),until=(until+CONTACT_RETENTION).isoformat(),phone='',line=line)
+                    if self.store is not None:self.store.save_contact_fallback(fallback)
+                    self.contact_fallbacks[hashed]=fallback
                 if self.store is not None:self.store.delete_completed(ident)
                 self.completed.pop(hashed,None)
         for ride in self.rides.values():
@@ -1628,6 +1653,7 @@ class Pickup:
                 if not self.store.save_profile(revision,profile):
                     return 409, {'error':'另一台裝置已更新，請先重新整理再編輯'},None
                 self.passenger_line=line
+                self.contact_profile=profile
             return 200, {'persistent':True,'revision':revision+1,'profile':profile},None
         if photo_route:
             photo=None
@@ -1957,6 +1983,7 @@ class Pickup:
                 until=min(ride['expires'],now+dt.timedelta(hours=24))
                 show_thanks=bool(ride['viewer'] and now < until)
                 fallback=self.retire_contact(ride,now)
+                if now<ride['expires'] or self.passenger_line is None:fallback['line']=line
                 if show_thanks:
                     if self.store is not None:self.store.complete(ident,ride['hash'],until,ride['viewer'],line,history=history,fallback=fallback)
                     self.completed[ride['hash']]=(ident,until,ride['viewer'],line)
