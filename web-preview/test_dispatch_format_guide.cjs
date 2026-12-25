@@ -46,6 +46,20 @@ vm.runInContext("let dispatchCandidates=[],dispatchUnresolved=[];"+slice('  let 
  element('dispatch-format-example').value=c.dispatchFormatExample('接機',today);
  element('dispatch-format-apply').onclick();assert.equal(element('dispatch-format-guide').hidden,true);
  assert.equal(element('dispatch-text').value,partiallyParsed);assert.equal(draft.rawOrder,partiallyParsed);assert.equal(draft.flight,'BR123');assert(draft.correctedOrder.includes('航班編號: BR123'));
+ // An actual-form-equivalent example: MM/DD + flight, airport and ETA unknown.
+ const partialMinimal='接機\n搭乘日期: 12/26\n抵達時間:\n航班編號: BR123\n上車航廈:\n下車地址: 測試市測試路142號\n貴賓姓名: 測試乘客\n聯絡電話: 0900000001';
+ const min=c.parseDispatch(partialMinimal,today).rows[0];assert(min.eligible);assert.equal(min.date,'2026-12-26');assert.equal(min.flight,'BR123');assert.equal(min.pickup,'');assert.equal(min.time,'');assert.equal(min.dropoff,'測試市測試路142號');
+ const req=c.dispatchRecoveryDraft('接機',today,min,partialMinimal,true);assert.equal(req.missing.length,0);assert(req.optional.some(x=>x.includes('抵達時間')));assert(req.optional.some(x=>x.includes('航廈')));
+ assert.equal(c.parseDispatch(partialMinimal.replace('12/26','1/1'),'2026-12-31').rows[0].date,'2027-01-01');
+ assert(!c.parseDispatch(partialMinimal.replace('12/26','2/30'),today).rows[0].eligible);
+ assert(!c.parseDispatch(partialMinimal.replace('12/26','12/28'),today).rows[0].eligible);
+ assert(!c.parseDispatch(partialMinimal.replace('BR123',''),today).rows[0].eligible);
+ element('dispatch-text').value='接機\n收單';await element('parse-dispatch').onclick();assert.equal(element('dispatch-format-guide').hidden,false);
+ element('dispatch-format-example').value=partialMinimal;element('dispatch-format-example').oninput();
+ assert(element('dispatch-format-missing').textContent.includes('必要資料已備齊'));element('dispatch-format-apply').onclick();
+ assert.equal(element('dispatch-format-guide').hidden,true);assert.equal(draft.date,'2026-12-26');assert.equal(draft.time,'');assert.equal(draft.pickup,'');assert(draft.correctedOrder.includes('12/26'));
+ element('dispatch-text').value=partialMinimal;await element('parse-dispatch').onclick();assert.equal(element('dispatch-format-guide').hidden,true);assert.equal(draft.flight,'BR123');
+ console.log('PASS: MM/DD year rollover, date and flight only, optional missing fields, repair and direct recognition');
  const valid='12/25 BR123 (08:30) 接機';
  element('dispatch-text').value=valid;await element('parse-dispatch').onclick();assert.equal(element('dispatch-format-guide').hidden,true);assert.equal(draft.flight,'BR123');
  const mixed=valid+'\n12/28 BR234 (09:00) 接機';

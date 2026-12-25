@@ -592,13 +592,20 @@ function parseLegacyDispatch(input,today) {
   return {rows:[...rows,...parseBusinessDispatch(input,today)].slice(0,20)};
 }
 
-function dispatchTimestamp(value){
-  const v=String(value||'').normalize('NFKC');
-  const m=v.match(/(20\d{2})[\/-](\d{1,2})[\/-](\d{1,2})(?!\d)/);
-  if(!m)return {date:'',time:''};
-  const date=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
-  const n=Date.parse(date+'T00:00:00Z');
-  return Number.isFinite(n)&&new Date(n).toISOString().slice(0,10)===date?{date,time:dispatchClock(v.slice(m.index+m[0].length))}:{date:'',time:''};
+function dispatchTimestamp(value,today=''){
+  const v=String(value||'').normalize('NFKC').trim();
+  const full=v.match(/(20\d{2})[\/-](\d{1,2})[\/-](\d{1,2})(?!\d)/);
+  const validDate=(y,m,d)=>{
+    const date=String(y)+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+    const n=Date.parse(date+'T00:00:00Z');return Number.isFinite(n)&&new Date(n).toISOString().slice(0,10)===date?date:'';
+  };
+  if(full){const date=validDate(full[1],full[2],full[3]);return date?{date,time:dispatchClock(v.slice(full.index+full[0].length))}:{date:'',time:''};}
+  const partial=v.match(/^(\d{1,2})[\/-](\d{1,2})(?![\d\/-])/);
+  if(!partial||!/^20\d{2}-\d{2}-\d{2}$/.test(today))return {date:'',time:''};
+  const year=Number(today.slice(0,4)),ref=Date.parse(today);
+  const dates=[year-1,year,year+1].map(y=>validDate(y,partial[1],partial[2])).filter(Boolean);
+  dates.sort((a,b)=>Math.abs(Date.parse(a)-ref)-Math.abs(Date.parse(b)-ref));
+  return dates.length?{date:dates[0],time:dispatchClock(v.slice(partial[0].length))}:{date:'',time:''};
 }
 function parseServiceOrder(rawOrder,today){
   const lines=rawOrder.split(/\r?\n/).map(v=>v.normalize('NFKC').trim());
@@ -616,7 +623,7 @@ function parseServiceOrder(rawOrder,today){
   const type=fromAirport&&!toAirport?'接機':toAirport&&!fromAirport?'送機':'';
   const flight=String(fields['航班編號']||'').toUpperCase().replace(/[\s-]/g,'');
   const validFlight=/^(?:[A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])\d{1,4}[A-Z]?$/.test(flight);
-  const pickupAt=dispatchTimestamp(fields['預定時間']), scheduled=dispatchTimestamp(fields['表訂時間']), arrived=dispatchTimestamp(fields['抵達時間']);
+  const pickupAt=dispatchTimestamp(fields['預定時間'],today), scheduled=dispatchTimestamp(fields['表訂時間'],today), arrived=dispatchTimestamp(fields['抵達時間'],today);
   const chosen=type==='送機'?pickupAt:arrived.date?arrived:scheduled.date?scheduled:pickupAt;
   const date=chosen.date,time=chosen.time;
   const delta=(Date.parse(date)-Date.parse(today))/86400000;
@@ -641,7 +648,7 @@ function parseLabeledAirportOrder(rawOrder,today){
     if(Object.hasOwn(fields,m[1])&&fields[m[1]]!==value)conflicts.add(m[1]);
     fields[m[1]]=value;
   }
-  const date=dispatchTimestamp(fields['搭乘日期']).date;
+  const date=dispatchTimestamp(fields['搭乘日期'],today).date;
   const time=dispatchClock(fields[type==='送機'?'上車時間':'抵達時間']||'');
   const pickup=(fields['上車航廈']||fields['上車地址']||'').slice(0,120);
   const dropoff=(fields['下車航廈']||fields['下車地址']||'').slice(0,120);
@@ -650,9 +657,10 @@ function parseLabeledAirportOrder(rawOrder,today){
   const flight=match?match[1]+match[2]:'';
   const delta=(Date.parse(date)-Date.parse(today))/86400000;
   const reason=conflicts.size?'請核對重複欄位':!type?'請核對接送類型':!date?'日期無效':
-    delta!==0&&delta!==1?'非今日或明日':!pickup||!dropoff?'請核對起訖地址':
+    delta!==0&&delta!==1?'非今日或明日':
     (flightText&&!flight)||(!flight&&type==='接機')?'請核對航班':
-    (type==='送機'?!dispatchAirport(dropoff):!dispatchAirport(pickup))?'請核對機場':'';
+    type==='送機'&&(!pickup||!dropoff)?'請核對起訖地址':
+    type==='送機'&&!dispatchAirport(dropoff)?'請核對機場':'';
   return {date,time,type,flight,flight_day:type==='送機'&&flight?date:'',scheduled_time:'',
     checkTime:!time,reason,eligible:!reason,rawOrder,pickup,dropoff,
     rider_name:(fields['貴賓姓名']||fields['乘客姓名']||'').slice(0,60)};
@@ -692,7 +700,7 @@ function dispatchRecoveryDraft(kind,today,row=null,original='',allowRaw=true){
   const values=lines.flatMap(v=>{const m=v.match(pattern);return m&&m[2]?[m[2]]:[];});
   const found=[...new Set(values)];return found.length===1?found[0]:'';
  }
- const date=row?.date||dispatchTimestamp(labeled(['搭乘日期','日期','上車日','預定時間'])).date;
+ const date=row?.date||dispatchTimestamp(labeled(['搭乘日期','日期','上車日','預定時間']),today).date;
  const time=row?.time||dispatchClock(labeled(kind==='接機'?['抵達時間','到達時間','降落時間']:['上車時間','出發時間','到府時間']));
  const explicitFlight=labeled(['航班編號','航班號']).toUpperCase().trim();
  const flightMatch=explicitFlight.match(/^([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])\s*-?\s*(\d{1,4}[A-Z]?)(?:\s*\([^()]*\))?$/);
@@ -709,15 +717,15 @@ function dispatchRecoveryDraft(kind,today,row=null,original='',allowRaw=true){
    return Number.isInteger(amount)&&amount>0&&amount<=999999;
  }))];
  const phone=row?.recipient||(phones.length===1?phones[0]:'');
- const day=String(date||'').replace(/-/g,'/'),missing=[];
+ const day=String(date||'').replace(/-/g,'/'),missing=[],optional=[];
  const days=(Date.parse(date)-Date.parse(today))/86400000;
  if(!day)missing.push('日期');else if(days!==0&&days!==1)missing.push('日期須為今天或明天');
- if(!time)missing.push(kind==='接機'?'抵達時間':'上車時間');
+ if(!time)(kind==='接機'?optional:missing).push(kind==='接機'?'抵達時間（待航班更新）':'上車時間');
  if(kind==='接機'&&!flight)missing.push('航班編號');
- if(!pickup)missing.push('上車地址／航廈');
- if(!dropoff&&kind!=='商務接送')missing.push('下車地址／航廈');
- if(!name)missing.push('乘客姓名（選填）');
- if(!phone)missing.push('聯絡電話（選填）');
+ if(!pickup)(kind==='接機'?optional:missing).push('上車地址／航廈');
+ if(!dropoff)(kind==='送機'?missing:optional).push('下車地址／航廈');
+ if(!name)optional.push('乘客姓名');
+ if(!phone)optional.push('聯絡電話');
  let fields;
  if(kind==='商務接送'){
    fields=[(day||'YYYY/MM/DD')+' ('+(time||'HH:MM')+') 商務接送',name||''];
@@ -731,7 +739,7 @@ function dispatchRecoveryDraft(kind,today,row=null,original='',allowRaw=true){
      (arriving?'上車航廈: ':'上車地址: ')+pickup,(arriving?'下車地址: ':'下車航廈: ')+dropoff,'貴賓姓名: '+name,'聯絡電話: '+phone];
  }
  if(collectionLines.length===1)fields.push(collectionLines[0]);
- return {text:fields.join('\n'),missing};
+ return {text:fields.join('\n'),missing,optional};
 }
 function dispatchFormatFailure(rows,unresolved=[]){
   return !rows.length||rows.some(r=>!r.eligible)||unresolved.length>0;
@@ -1628,9 +1636,20 @@ if (document.body.dataset.role === 'passenger') {
     const source=selectedDispatchFormatSource();if(!source)return;
     const draft=dispatchRecoveryDraft($('dispatch-format-kind').value,today,source.row,source.raw,source.safeOriginal);
     $('dispatch-format-example').value=draft.text;
-    tell('dispatch-format-missing',draft.missing.length?'請核對／補填：'+draft.missing.join('、'):'已帶入可辨識的資料，請逐項核對。');
+    paintDispatchFormatRequirements(draft);
     tell('dispatch-format-copy-status','');
   }
+  function paintDispatchFormatRequirements(draft){
+    const required=draft.missing.length?'必填／需核對：'+draft.missing.join('、'):'必要資料已備齊，可繼續開單。';
+    const optional=draft.optional?.length?' 可後續補填：'+draft.optional.join('、')+'。':'';
+    tell('dispatch-format-missing',required+optional);
+  }
+  $('dispatch-format-example').oninput=()=>{
+    const raw=$('dispatch-format-example').value,rows=parseDispatch(raw,today).rows;
+    const row=rows.length===1?rows[0]:null;
+    paintDispatchFormatRequirements(dispatchRecoveryDraft($('dispatch-format-kind').value,today,row,raw,dispatchFormatLooksSingle(raw)));
+    tell('dispatch-format-copy-status','');
+  };
   function selectDispatchFormatSource(){
     const source=selectedDispatchFormatSource();if(!source)return;
     $('dispatch-format-kind').value=dispatchFormatKind(source.raw,source.row?[source.row]:[]);
@@ -1660,7 +1679,7 @@ if (document.body.dataset.role === 'passenger') {
       tell('dispatch-format-copy-status','原文可能含多筆，請先將要修正的一筆單獨貼回上方輸入欄，再辨識。');return;
     }
     const rows=parseDispatch(draft,today).rows,r=rows[0];
-    if(rows.length!==1||!r?.eligible||!r.time||!r.pickup||(r.type!=='商務接送'&&!r.dropoff)){
+    if(rows.length!==1||!r?.eligible||(r.type!=='接機'&&(!r.time||!r.pickup||(r.type==='送機'&&!r.dropoff)))){
       tell('dispatch-format-copy-status','修正後仍有必要欄位缺失或格式無效，請核對後再試。');return;
     }
     r.correctedOrder=r.rawOrder;
@@ -1694,7 +1713,7 @@ if (document.body.dataset.role === 'passenger') {
     $('recipient-draft').value=numbers.length===1?numbers[0]:'';
     $('book').hidden=false;
     dispatchStatus(numbers.length>1?'請選聯絡電話。':r?.checkTime?
-      (departure?'請確認上車時間，不是航班起飛時間。':'請確認班機到達時間。'):'');
+      (departure?'請確認上車時間，不是航班起飛時間。':'抵達時間可留空，待航班資訊更新。'):'');
     $('day').focus();
   }
   let businessNonce='',businessOriginal='',businessBusy=false;
