@@ -47,6 +47,7 @@ DEPARTURE_STAGES = frozenset({'getting_ready','at_pickup'})
 WAIT_ORIGIN = 'https://easy-pickup.github.io'
 CONTACT_RETENTION=dt.timedelta(days=30)
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}\Z')
+INVITE_TOKEN = re.compile(r'(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})\Z')
 STATUS = {303:"See Other", 200:'OK', 201:'Created', 400:'Bad Request', 401:'Unauthorized',
           404:'Not Found', 409:'Conflict', 410:'Gone', 413:'Payload Too Large'}
 HEADERS = [
@@ -1072,6 +1073,9 @@ class Pickup:
         self.lock = threading.RLock()
         self.rides, self.by_hash, self.completed = {}, {}, {}
         self.contact_fallbacks={}
+        # Short aliases retain 132 bits of the original keyed invite; their hashes map
+        # to the canonical invite hash, preserving the same browser-bound cookie.
+        self.short_invites={}
         self.history={}
         self.driver_sessions = {}
         self.store = store
@@ -1083,7 +1087,11 @@ class Pickup:
             self.contact_profile=profile
             if profile is not None:self.passenger_line=followup_line(profile.get('line','')) or ''
             for fallback in store.load_contact_fallbacks():
-                self.contact_fallbacks[bytes.fromhex(fallback["invite_hash"])]=fallback
+                canonical=bytes.fromhex(fallback["invite_hash"])
+                self.contact_fallbacks[canonical]=fallback
+                alias=fallback.get("short_hash")
+                if isinstance(alias,str) and re.fullmatch(r"[0-9a-f]{64}",alias):
+                    self.register_short_hash(bytes.fromhex(alias),canonical)
             for ident, receipt in store.load_completed():
                 self.completed[bytes.fromhex(receipt['invite_hash'])]=(ident,dt.datetime.fromisoformat(receipt['until']),
                                                                        bytes.fromhex(receipt['viewer']),followup_line(receipt.get('line')) or '')
@@ -1094,6 +1102,7 @@ class Pickup:
                 ride.update(latest=None,active=False,stream=None)
                 self.rides[ident]=ride
                 self.by_hash[ride['hash']]=ident
+                self.register_short_invite(ident,ride)
             self.cleanup(self.now())
 
     def create_business_batch(self, data, now, ticket, signed_in):
@@ -1161,6 +1170,7 @@ class Pickup:
             if self.store is not None:self.store.create_batch(prepared)
             for ident,ride in prepared:
                 self.rides[ident]=ride;self.by_hash[ride['hash']]=ident
+                self.register_short_invite(ident,ride)
             return 201,{'rides':[result(ident,ride) for ident,ride in prepared]},None
 
     def ride_flight(self, ride):
@@ -1183,6 +1193,24 @@ class Pickup:
     def invite_token(self, ident, version):
         mac=hmac.digest(self.invite_key, b'easy-pickup-invite-v1:' + ident.encode() + b':' + version.encode(), 'sha256')
         return base64.urlsafe_b64encode(mac).decode().rstrip('=')
+
+    def register_short_hash(self,alias,canonical):
+        previous=self.short_invites.get(alias)
+        if previous is not None and not hmac.compare_digest(previous,canonical):
+            # Never send a collision to another passenger's trip.
+            self.short_invites[alias]=b''
+            return
+        self.short_invites[alias]=canonical
+
+    def register_short_invite(self,ident,ride):
+        alias=hashlib.sha256(self.invite_token(ident,ride['invite_version'])[:22].encode()).digest()
+        ride['short_hash']=alias
+        self.register_short_hash(alias,ride['hash'])
+
+    def canonical_invite_hash(self,key):
+        hashed=hashlib.sha256(key.encode()).digest()
+        if len(key)==43:return hashed
+        return self.short_invites.get(hashed)
 
     def now(self):
         return self.clock().astimezone(TW)
@@ -1210,7 +1238,7 @@ class Pickup:
 
     def retire_contact(self,ride,now):
         contact=self.public_driver_contact(ride)
-        return dict(contact,invite_hash=ride['hash'].hex(),until=max(ride['expires'],now+CONTACT_RETENTION).isoformat())
+        return dict(contact,invite_hash=ride['hash'].hex(),short_hash=ride['short_hash'].hex(),until=max(ride['expires'],now+CONTACT_RETENTION).isoformat())
 
     def contact_for_invite(self,hashed,now):
         # Contact-only possession of the original invite, never the passenger's
@@ -1234,6 +1262,10 @@ class Pickup:
             if now>=dt.datetime.fromisoformat(fallback['until']):
                 if self.store is not None:self.store.delete_contact_fallback(hashed.hex())
                 self.contact_fallbacks.pop(hashed,None)
+                alias=fallback.get('short_hash')
+                if isinstance(alias,str) and re.fullmatch(r'[0-9a-f]{64}',alias):
+                    alias_hash=bytes.fromhex(alias)
+                    if self.short_invites.get(alias_hash)==hashed:self.short_invites.pop(alias_hash,None)
         for ident, expires in list(self.driver_sessions.items()):
             if now >= expires:
                 self.driver_sessions.pop(ident,None)
@@ -1302,18 +1334,20 @@ class Pickup:
         notfound = {'error':'連結目前無法使用'}
         key = env.get('HTTP_AUTHORIZATION','').removeprefix('Bearer ') if env.get('HTTP_AUTHORIZATION','').startswith('Bearer ') else ''
         if path=='/api/passenger/contact' and method=='GET':
-            if not TOKEN.fullmatch(key):return 404,notfound,None
-            hashed=hashlib.sha256(key.encode()).digest()
+            if not INVITE_TOKEN.fullmatch(key):return 404,notfound,None
             with self.lock:
                 self.cleanup(now)
+                hashed=self.canonical_invite_hash(key)
+                if not hashed:return 404,notfound,None
                 contact=self.contact_for_invite(hashed,now)
                 return (200,contact,None) if contact is not None else (404,notfound,None)
         if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/vehicle-photo','GET'),('/api/passenger/chat','GET'),('/api/passenger/chat','POST'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST'),('/api/passenger/opened','POST'),('/api/passenger/seen','POST')):
-            if not TOKEN.fullmatch(key):
+            if not INVITE_TOKEN.fullmatch(key):
                 return 404, notfound, None
-            hashed = hashlib.sha256(key.encode()).digest()
             with self.lock:
                 self.cleanup(now)
+                hashed=self.canonical_invite_hash(key)
+                if not hashed:return 404,notfound,None
                 if path=='/api/passenger/state' and hashed in self.completed:
                     _,until,viewer,line=self.completed[hashed]
                     if passenger_ticket_valid(env,hashed,viewer):
@@ -1823,6 +1857,7 @@ class Pickup:
                 self.save_ride(ident,ride,create=True)
                 self.rides[ident]=ride
                 self.by_hash[hashed] = ident
+                self.register_short_invite(ident,ride)
                 return 201, {'id':ident,'day':date,'flight':f,'kind':kind,'passenger':passenger,
                              'expires':expires.isoformat(),'vehicle':ride['vehicle'],'dispatch_time':dispatch_time,'flight_day':flight_day,'details':driver_display_details(ride),'ufirst_original':bool(source),'payment_note':dispatch_payment_note(ride),'photo_version':visible_photo_version(ride),'photo_auto':can_auto_photo(ride)},None
         dm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/details',path)
@@ -1983,6 +2018,7 @@ class Pickup:
                     ride.pop(field,None)
                 ride.update(passenger_point=None,passenger_last_point=None,active=False,latest=None,last_location=None,stream=None)
                 self.by_hash[new_hash]=ident
+                self.register_short_invite(ident,ride)
                 return 200, {'passenger':passenger,'vehicle':ride.get('vehicle',{})}, None
             if command == 'end':
                 line=followup_line(self.passenger_line if self.passenger_line is not None else data.get('line',ride.get('line','')))

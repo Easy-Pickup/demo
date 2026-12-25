@@ -23,13 +23,13 @@
   lineImage.addEventListener('load',syncLineBrand);lineImage.addEventListener('error',syncLineBrand);syncLineBrand();
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-  if (!/^[A-Za-z0-9_-]{43}$/.test(invite)) {
+  if (!/^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(invite)) {
     notice('missing','請從原簡訊開啟行程','請點選司機傳送的完整連結。');
     fallback.textContent='目前無法取得司機的聯絡資料，請直接回覆原本的簡訊或 LINE。';
     return;
   }
 
-  const params=new URLSearchParams(query);
+  const params=new URLSearchParams(invite.length===43?query:'');
   const phone=params.get('phone')||'',line=params.get('line')||'';
   const safePhone=/^\+?[0-9]{8,15}$/.test(phone)?phone:'';
   const safeLine=line.length<=200&&/^https:\/\/(?:lin\.ee\/[A-Za-z0-9_-]+|line\.me\/(?:ti\/p\/|R\/ti\/p\/)(?:~|@|%40)?[A-Za-z0-9._-]+)$/.test(line)?line:'';
@@ -70,7 +70,7 @@
         if (Date.now() < deadline) await pause(3500);
       } while (Date.now() < deadline);
       notice('network','暫時無法連線','目前接送服務尚未回應，請稍後再試。');
-      if(!safePhone&&!safeLine)fallback.textContent='目前無法取得司機的聯絡資料，請直接回覆原本的簡訊或 LINE。';
+      if(!safePhone&&!safeLine)fallback.textContent=invite.length===22?'請直接回覆原本的訊息，或撥打訊息中的手機號碼。':'目前無法取得司機的聯絡資料，請直接回覆原本的簡訊或 LINE。';
     } finally {
       waiting = false;
     }

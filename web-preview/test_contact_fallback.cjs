@@ -13,8 +13,11 @@ slice('function normalizeRecipient(','const carPhotoKey=')+
 slice('function passengerUrl(','function cleanVehicleDescription('),ctx);
 const expected='https://easy-pickup.github.io/demo/pickup-wait.html#'+key+'?phone=0912345678&line=https%3A%2F%2Flin.ee%2FTestContact';
 const actual=vm.runInContext(`passengerUrl('${key}','https://easy-pickup-preview.onrender.com',true,'${phone}','${line}')`,ctx);
-assert.equal(actual,expected);
-ctx.location.hash=new URL(actual).hash;
+assert.equal(actual,'https://easy-pickup.github.io/demo/p/#'+key.slice(0,22));
+assert(!actual.includes(phone)&&!actual.includes('line=')&&actual.length<expected.length);
+assert.equal(vm.runInContext("passengerUrl('"+key+"','https://easy-pickup-preview.onrender.com',false)",ctx),'https://easy-pickup-preview.onrender.com/p#'+key.slice(0,22));
+// Existing long links still have their original offline snapshot.
+ctx.location.hash=new URL(expected).hash;
 vm.runInContext(slice('  const [key,contactQuery=','  let latestReceipt='),ctx);
 (async()=>{
   // First connection failed: link carries the contact even before API success.

@@ -62,6 +62,51 @@ class HTTP(unittest.TestCase):
         self.assertIn('HttpOnly',cookie)
         return cookie.split(';')[0]
 
+    def test_short_invite_same_cookie_restart_renew_end_and_expiry(self):
+        from pathlib import Path
+        import tempfile
+        from ride_store import RideStore
+        route='/api/passenger/contact'
+        state='/api/passenger/state'
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'short.sqlite'
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=RideStore(path=path)))
+            status,a,_=self.req('/api/driver/rides',KEY,{'flight':'JX714','day':TODAY,'phone':'0912345678','line':'https://lin.ee/TestContact'})
+            self.assertEqual(status,201)
+            old=a['passenger']; short=old[:22]
+            other=self.book('BR765')
+            expected={'phone':'0912345678','line':'https://lin.ee/TestContact'}
+            self.assertEqual(self.req(route,short)[1],expected)
+            self.assertEqual(self.req(route,'X'*22)[0],404)
+            self.assertEqual(self.req(state,'X'*22)[0],404)
+            status,_,cookie=self.req('/api/passenger/claim',short,{})
+            self.assertEqual(status,200)
+            owner=cookie.split(';')[0]
+            for key in (old,short):
+                self.assertEqual(self.req(state,key,cookie=owner)[0],200)
+                self.assertEqual(self.req(state,key)[1]['code'],'browser_bound')
+            self.assertNotEqual(short,other['passenger'][:22])
+            self.assertNotEqual(self.req(state,other['passenger'][:22],cookie=owner)[0],200)
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=RideStore(path=path)))
+            self.assertEqual(self.req(state,short,cookie=owner)[0],200)
+            renewed=self.driver(a,'renew')[1]['passenger']; new_short=renewed[:22]
+            self.assertNotEqual(short,new_short)
+            for key in (old,short):
+                self.assertEqual(self.req(state,key,cookie=owner)[0],404)
+                self.assertEqual(self.req(route,key)[1],expected)
+            status,_,new_cookie=self.req('/api/passenger/claim',new_short,{})
+            self.assertEqual(status,200);new_cookie=new_cookie.split(';')[0]
+            self.assertEqual(self.driver(a,'end')[0],200)
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=RideStore(path=path)))
+            self.assertEqual(self.req(state,new_short,cookie=new_cookie)[0],410)
+            self.assertEqual(self.req(state,renewed,cookie=new_cookie)[0],410)
+            self.assertEqual(self.req(state,new_short)[0],404)
+            for key in (old,short,renewed,new_short):
+                self.assertEqual(self.req(route,key)[1],expected)
+            self.clock+=dt.timedelta(days=31)
+            for key in (old,short,renewed,new_short):
+                self.assertEqual(self.req(route,key)[0],404)
+
     def test_contact_fallback_scoped_to_original_invite_even_after_errors(self):
         import tempfile
         from pathlib import Path
@@ -91,7 +136,7 @@ class HTTP(unittest.TestCase):
             self.assertEqual(self.req('/api/passenger/state',new)[0],404)
             stored=RideStore(path=path)
             for rec in stored.load_contact_fallbacks():
-                self.assertEqual(set(rec),{'invite_hash','until','phone','line'})
+                self.assertEqual(set(rec),{'invite_hash','short_hash','until','phone','line'})
             self.srv.set_app(Pickup(KEY,lambda:self.clock,store=stored))
             self.assertEqual(self.req(route,key)[1],expected)
             self.assertEqual(self.req(route,new)[1],expected)

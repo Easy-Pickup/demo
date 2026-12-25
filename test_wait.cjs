@@ -70,5 +70,10 @@ function simulate(hash,states,elapsed=0){
   await tick();assert.equal(malicious.elements['wait-contact-actions'].hidden,true);
   const redirected=simulate('#'+token+query,[{mime:'application/json',payload:{service:'easy-pickup',ready:true}}]);
   await tick();assert.equal(redirected.elements['wait-contacts'].hidden,true);assert.deepEqual(redirected.navigations,['https://easy-pickup-preview.onrender.com/p#'+token+query]);
-  console.log('Wait entry: no-token path, cold HTML, readiness check, original invite, and timeout verified.');
+  const short=token.slice(0,22),shortHtml=fs.readFileSync('p/index.html','utf8');
+  assert(shortHtml.includes('src="../pickup-wait.js?v=10"')&&shortHtml.includes('href="../pickup-status.css')&&shortHtml.includes('src="../web-preview/line-brand.png'));
+  const compact=simulate('#'+short,[{mime:'application/json',payload:{service:'easy-pickup',ready:true}}]);
+  await tick();assert.deepEqual(compact.navigations,['https://easy-pickup-preview.onrender.com/p#'+short]);assert.equal(compact.elements['wait-contacts'].hidden,true);
+  const offline=simulate('#'+short,[]);await tick();assert.equal(offline.elements['wait-contacts'].hidden,false);assert.equal(offline.elements['wait-contact-actions'].hidden,true);assert(offline.elements.fallback.textContent.includes('回覆原本'));
+  console.log('Wait entry: legacy and short entry, no-token, readiness, original invite, and timeout verified.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

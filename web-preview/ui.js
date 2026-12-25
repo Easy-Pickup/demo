@@ -145,16 +145,14 @@ function osmUrl({lat,lon}) {
   });
   return url.href;
 }
-function passengerUrl(invite, origin, waitPage, phone, line) {
+function passengerUrl(invite, origin, waitPage) {
   if(!/^[A-Za-z0-9_-]{43}$/.test(invite))return '';
-  // Contact snapshot only; fragment is not sent in HTTP requests/referrers.
-  const params=new URLSearchParams();
-  phone=normalizeRecipient(phone);line=cleanFollowupLine(line);
-  if(phone)params.set('phone',phone);if(line)params.set('line',line);
-  const suffix=params.toString()?'?'+params.toString():'';
+  // A 132-bit HMAC alias, resolved to the same canonical invite by the server.
+  // Do not include contact data in the URL; the existing contact endpoint handles it.
+  const short=invite.slice(0,22);
   if(waitPage&&origin==='https://easy-pickup-preview.onrender.com')
-    return 'https://easy-pickup.github.io/demo/pickup-wait.html#'+invite+suffix;
-  return new URL('/p#'+invite+suffix,origin).href;
+    return 'https://easy-pickup.github.io/demo/p/#'+short;
+  return new URL('/p#'+short,origin).href;
 }
 function cleanVehicleDescription(value) {
   const raw=String(value||'').trim();
@@ -854,7 +852,7 @@ if (document.body.dataset.role === 'passenger') {
     };
     tell('fallback-contact-help',phone||line?(contactHelp[state]||'您可以使用下方方式聯絡司機。'):
       state==='missing'?'請回覆原本的簡訊或 LINE，取得完整連結。':
-      '目前無法取得聯絡資料，請直接回覆原本的簡訊或 LINE。');
+      key.length===22?'請直接回覆原本的訊息，或撥打訊息中的手機號碼。':'目前無法取得聯絡資料，請直接回覆原本的簡訊或 LINE。');
   }
   function updateFallbackContact(phone,line,source='server'){
     fallbackContact={phone:normalizeRecipient(phone),line:cleanFollowupLine(line)};
@@ -863,7 +861,7 @@ if (document.body.dataset.role === 'passenger') {
   }
   async function showContactFallback(){
     paintContactFallback();
-    if(fallbackBusy||!/^[A-Za-z0-9_-]{43}$/.test(key))return;
+    if(fallbackBusy||!/^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(key))return;
     fallbackBusy=true;const rev=fallbackRevision;
     try{
       const contact=await api('/api/passenger/contact',key);
@@ -1153,7 +1151,7 @@ if (document.body.dataset.role === 'passenger') {
   async function update() {
     if(updateRunning)return;
     clearTimeout(updateTimer);
-    if(!/^[A-Za-z0-9_-]{43}$/.test(key)){passengerNotice('missing');return;}
+    if(!/^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(key)){passengerNotice('missing');return;}
     updateRunning=true;
     const requestedEpoch=reportEpoch;
     try {
@@ -1229,7 +1227,7 @@ if (document.body.dataset.role === 'passenger') {
     catch(e){if(e.status===404||e.status===409)await update();else if(e.network||!e.status||e.status>=500){passengerNotice('network');scheduleUpdate(10000);}else passengerNotice('update_error');}
     finally{$('claim').disabled=false;}
   };
-  if(/^[A-Za-z0-9_-]{43}$/.test(key)){passengerNotice('loading');update();}
+  if(/^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(key)){passengerNotice('loading');update();}
   else passengerNotice('missing');
 } else {
   const parts=new Intl.DateTimeFormat('en',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
@@ -2463,7 +2461,7 @@ if (document.body.dataset.role === 'passenger') {
   }
   function paintShare(r,invite){
     paintTripPhoto(r);
-    const url=invite&&!r.link_expired&&renewingId!==r.id?passengerUrl(invite,location.origin,waitPage,r.vehicle?.phone,savedFollowupLine()):'';
+    const url=invite&&!r.link_expired&&renewingId!==r.id?passengerUrl(invite,location.origin,waitPage):'';
     const dispatchTime=rideTime(r);
     const vehicle=r.vehicle||{},needsVehicle=!vehicle.plate||!vehicle.phone;
     const profile=savedDriverVehicle();
