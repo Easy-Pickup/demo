@@ -480,3 +480,11 @@ body.meeting-modal-open{overflow:hidden}
  .history-edit label{margin:0}
  .history-edit input,.history-edit select{margin-bottom:8px}
 }
+
+/* The same driver's contact remains reachable if the trip cannot load. */
+#contact-fallback h2{margin-bottom:4px}
+#fallback-contact-help{margin:0 0 8px;color:#476460}
+#fallback-phone{font-size:1.15rem;font-weight:700;margin:0 0 8px}
+.fallback-contact-actions{display:flex;flex-wrap:wrap;gap:8px}
+.fallback-contact-actions>a{flex:1 1 85px;width:auto;padding:10px 6px}
+#fallback-line{background:#087b40}

@@ -6,10 +6,10 @@ assert.match(html,/id="headline">正在開啟您的行程…/);
 assert.match(html,/id="english" lang="en">Opening your trip details…/);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function simulate(hash,states,elapsed=0){
-  const elements=Object.fromEntries(['headline','english','status','fallback','retry'].map(k=>[k,{hidden:true,textContent:''}]));
+  const elements=Object.fromEntries(['headline','english','status','fallback','retry','wait-contacts','wait-phone','wait-call','wait-sms','wait-line'].map(k=>[k,{hidden:true,textContent:''}]));
   const calls=[], navigations=[];
   const context={
-    Date:{now:()=>elapsed}, AbortController,
+    Date:{now:()=>elapsed}, AbortController, URLSearchParams,
     document:{getElementById:k=>elements[k]},
     location:{hash, replace:href=>navigations.push(href)},
     setTimeout:(fn,ms)=>{if(ms===3500)setImmediate(fn);return 1;},clearTimeout(){},
@@ -40,5 +40,16 @@ function simulate(hash,states,elapsed=0){
   const late=simulate('#'+token,[]);
   await tick();
   assert.equal(late.navigations.length,0);assert.equal(late.elements.english.hidden,true);assert.equal(late.elements.fallback.hidden,false);assert.equal(late.elements.retry.hidden,false);
+  const query='?phone=0912345678&line=https%3A%2F%2Flin.ee%2FTestContact';
+  const contact=simulate('#'+token+query,[]);
+  await tick();
+  assert.equal(contact.elements['wait-contacts'].hidden,false);
+  assert.equal(contact.elements['wait-call'].href,'tel:0912345678');
+  assert.equal(contact.elements['wait-sms'].href,'sms:0912345678');
+  assert.equal(contact.elements['wait-line'].href,'https://lin.ee/TestContact');
+  const malicious=simulate('#'+token+'?phone=javascript%3Aalert(1)&line=https%3A%2F%2Fevil.example.com',[]);
+  await tick();assert.equal(malicious.elements['wait-contacts'].hidden,true);
+  const redirected=simulate('#'+token+query,[{mime:'application/json',payload:{service:'easy-pickup',ready:true}}]);
+  await tick();assert.deepEqual(redirected.navigations,['https://easy-pickup-preview.onrender.com/p#'+token+query]);
   console.log('Wait entry: no-token path, cold HTML, readiness check, original invite, and timeout verified.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

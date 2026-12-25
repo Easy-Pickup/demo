@@ -1,0 +1,35 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const code=fs.readFileSync('ui.js','utf8');
+const html=fs.readFileSync('passenger.html','utf8');
+for(const id of ['contact-fallback','fallback-call','fallback-sms','fallback-line','fallback-phone'])assert(html.includes('id="'+id+'"'));
+const key='K'.repeat(43), phone='0912345678', line='https://lin.ee/TestContact';
+const els={};const element=id=>els[id]??={hidden:true,textContent:'',removeAttribute(name){delete this[name]}};
+const calls=[];
+const ctx=vm.createContext({URL,URLSearchParams,location:{hash:''},$:element,tell:(id,txt)=>element(id).textContent=txt,onPassengerFailure:()=>{},api:async(path,token)=>{calls.push([path,token]);return {phone:'0987654321',line:'https://lin.ee/Corrected'}}});
+const slice=(a,b)=>code.slice(code.indexOf(a),code.indexOf(b,code.indexOf(a)));
+vm.runInContext(slice('const cleanFollowupLine=','function pastedLineLink')+
+slice('function normalizeRecipient(','const carPhotoKey=')+
+slice('function passengerUrl(','function cleanVehicleDescription('),ctx);
+const expected='https://easy-pickup.github.io/demo/pickup-wait.html#'+key+'?phone=0912345678&line=https%3A%2F%2Flin.ee%2FTestContact';
+const actual=vm.runInContext(`passengerUrl('${key}','https://easy-pickup-preview.onrender.com',true,'${phone}','${line}')`,ctx);
+assert.equal(actual,expected);
+ctx.location.hash=new URL(actual).hash;
+vm.runInContext(slice('  const [key,contactQuery=','  let latestReceipt='),ctx);
+(async()=>{
+  // First connection failed: link carries the contact even before API success.
+  vm.runInContext('paintContactFallback()',ctx);
+  assert.equal(element('contact-fallback').hidden,false);
+  assert.equal(element('fallback-call').href,'tel:'+phone);
+  assert.equal(element('fallback-sms').href,'sms:'+phone);
+  assert.equal(element('fallback-line').href,line);
+  // Server's contact is authoritative when available, even if trip view is forbidden.
+  await vm.runInContext('showContactFallback()',ctx);
+  assert.deepEqual(calls,[['/api/passenger/contact',key]]);
+  assert.equal(element('fallback-call').href,'tel:0987654321');
+  assert.equal(element('fallback-line').href,'https://lin.ee/Corrected');
+  vm.runInContext("updateFallbackContact('','javascript:alert(1)')",ctx);
+  assert.equal(element('fallback-contact-actions').hidden,true);
+  assert.equal(element('fallback-line').href,undefined);
+  vm.runInContext('hideContactFallback()',ctx);assert.equal(element('contact-fallback').hidden,true);
+  console.log('PASS: link snapshot, error fallback, source correction, no fake or empty contact, recovery');
+})().catch(e=>{console.error(e);process.exitCode=1})

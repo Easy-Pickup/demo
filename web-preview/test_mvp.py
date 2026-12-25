@@ -62,6 +62,50 @@ class HTTP(unittest.TestCase):
         self.assertIn('HttpOnly',cookie)
         return cookie.split(';')[0]
 
+    def test_contact_fallback_scoped_to_original_invite_even_after_errors(self):
+        import tempfile
+        from pathlib import Path
+        from ride_store import RideStore
+        route='/api/passenger/contact'
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'rides.sqlite'
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=RideStore(path=path)))
+            payload={'flight':'JX714','day':TODAY,'phone':'0912345678','line':'https://lin.ee/TestContact'}
+            status,a,_=self.req('/api/driver/rides',KEY,payload)
+            self.assertEqual(status,201)
+            key=a['passenger']; expected={'phone':'0912345678','line':'https://lin.ee/TestContact'}
+            self.assertEqual(self.req(route,key)[1],expected)
+            viewer=self.claim(a)
+            self.assertEqual(self.req('/api/passenger/state',key)[1]['code'],'browser_bound')
+            self.assertEqual(self.req(route,key)[1],expected)
+            self.assertEqual(self.req(route,'X'*43)[0],404)
+            self.assertEqual(self.req(route)[0],404)
+            self.assertEqual(self.req(route,key,{} )[0],404)
+            # Renew still revokes all live data and mutations, not contact.
+            new=self.driver(a,'renew')[1]['passenger']
+            self.assertEqual(self.req('/api/passenger/state',key,cookie=viewer)[0],404)
+            self.assertEqual(self.req(route,key)[1],expected)
+            self.assertEqual(self.req(route,new)[1],expected)
+            self.assertEqual(self.driver(a,'end')[0],200)
+            self.assertEqual(self.req(route,new)[1],expected)
+            self.assertEqual(self.req('/api/passenger/state',new)[0],404)
+            stored=RideStore(path=path)
+            for rec in stored.load_contact_fallbacks():
+                self.assertEqual(set(rec),{'invite_hash','until','phone','line'})
+            self.srv.set_app(Pickup(KEY,lambda:self.clock,store=stored))
+            self.assertEqual(self.req(route,key)[1],expected)
+            self.assertEqual(self.req(route,new)[1],expected)
+            # Existing expired (but not ended) record also supports contact.
+            status,b,_=self.req('/api/driver/rides',KEY,payload)
+            self.assertEqual(status,201)
+            self.clock+=dt.timedelta(hours=5)
+            self.assertEqual(self.req('/api/passenger/state',b['passenger'])[0],404)
+            self.assertEqual(self.req(route,b['passenger'])[1],expected)
+            self.clock+=dt.timedelta(days=2)
+            for invite in (key,new,b['passenger']):
+                self.assertEqual(self.req(route,invite)[0],404)
+            self.assertEqual(stored.load_contact_fallbacks(),[])
+
     def test_original_dispatch_only_syncs_to_driver_and_is_deleted(self):
         import tempfile
         from pathlib import Path

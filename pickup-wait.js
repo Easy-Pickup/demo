@@ -1,7 +1,8 @@
 (() => {
   'use strict';
   const backend = 'https://easy-pickup-preview.onrender.com';
-  const invite = location.hash.slice(1);
+  const fragment=location.hash.slice(1);
+  const [invite,query='']=fragment.split('?',2);
   const headline = document.getElementById('headline');
   const english = document.getElementById('english');
   const status = document.getElementById('status');
@@ -16,6 +17,18 @@
     status.textContent = '請點原簡訊裡的完整連結。';
     fallback.hidden = false;
     return;
+  }
+
+  const params=new URLSearchParams(query);
+  const phone=params.get('phone')||'',line=params.get('line')||'';
+  const safePhone=/^\+?[0-9]{8,15}$/.test(phone)?phone:'';
+  const safeLine=line.length<=200&&/^https:\/\/(?:lin\.ee\/[A-Za-z0-9_-]+|line\.me\/(?:ti\/p\/|R\/ti\/p\/)(?:~|@|%40)?[A-Za-z0-9._-]+)$/.test(line)?line:'';
+  if(safePhone||safeLine){
+    const panel=document.getElementById('wait-contacts');panel.hidden=false;
+    for(const [id,href] of [['wait-call',safePhone?'tel:'+safePhone:''],['wait-sms',safePhone?'sms:'+safePhone:''],['wait-line',safeLine]]){
+      const el=document.getElementById(id);el.hidden=!href;if(href)el.href=href;
+    }
+    const number=document.getElementById('wait-phone');number.hidden=!safePhone;number.textContent=safePhone;
   }
 
   let waiting = false;
@@ -42,7 +55,7 @@
           if (res.ok && /^application\/json\b/i.test(res.headers.get('content-type') || '')) {
             const result = await res.json();
             if (result.service === 'easy-pickup' && result.ready === true) {
-              location.replace(backend + '/p#' + invite);
+              location.replace(backend + '/p#' + fragment);
               return;
             }
           }

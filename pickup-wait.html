@@ -12,6 +12,12 @@ body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-
 main{background:white;padding:24px;border:1px solid #d2e5e0;border-radius:18px;width:min(100%,410px);box-sizing:border-box}
 h1{font-size:1.4rem;margin:12px 0 4px} #english{color:#47635f;margin-top:0} p{margin:8px 0} header{font-weight:700;color:#075850}
 button{min-height:44px;background:#075850;color:#fff;border:0;border-radius:8px;padding:7px 15px;font:inherit;cursor:pointer}
+#wait-contacts{border-top:1px solid #d2e5e0;margin-top:16px;padding-top:12px}
+#wait-contacts h2{font-size:1.05rem;margin:0 0 4px}
+#wait-contact-actions{display:flex;flex-wrap:wrap;gap:8px}
+#wait-contact-actions a{flex:1 1 80px;background:#075850;color:white;border-radius:8px;padding:10px 5px;text-align:center;text-decoration:none;font-weight:700;box-sizing:border-box}
+#wait-line{background:#087b40!important}
+[hidden]{display:none!important}
 button:focus-visible{outline:3px solid #a56810;outline-offset:2px}
 </style>
 <main>
@@ -20,8 +26,11 @@ button:focus-visible{outline:3px solid #a56810;outline-offset:2px}
 <p id="english" lang="en">Opening your trip details…</p>
 <p id="status" role="status" hidden></p>
 <p id="fallback" hidden>也可以直接回覆原簡訊。</p>
+<section id="wait-contacts" aria-labelledby="wait-contact-title" hidden><h2 id="wait-contact-title">聯絡司機</h2>
+<p>可直接使用原連結所附的司機聯絡方式。</p><p id="wait-phone" hidden></p>
+<div id="wait-contact-actions"><a id="wait-call" hidden>電話</a><a id="wait-sms" hidden>手機簡訊</a><a id="wait-line" rel="noreferrer" hidden>LINE</a></div></section>
 <button id="retry" type="button" hidden>再試一次</button>
 <noscript><p>請開啟 JavaScript，或直接回覆原簡訊聯絡司機。</p></noscript>
 </main>
-<script src="./pickup-wait.js?v=3" defer></script>
+<script src="./pickup-wait.js?v=4" defer></script>
 </html>

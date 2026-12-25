@@ -16,7 +16,7 @@ const taipei = new Intl.DateTimeFormat('zh-TW', {
   timeZone:'Asia/Taipei', month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
 });
 const taipeiClock=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-let onDriverUnauthorized=()=>{};
+let onDriverUnauthorized=()=>{}, onPassengerFailure=()=>{};
 async function api(path, key, data) {
   const h = key ? {'Authorization':'Bearer ' + key} : {};
   const options = {headers:h,cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(14000)};
@@ -27,9 +27,10 @@ async function api(path, key, data) {
   try{res=await fetch(path,options);payload=await res.json();}
   catch(e){
     const error=new Error(data===undefined?'重新連線中':'連線中斷，請確認後重試');
-    error.network=true;throw error;
+    error.network=true;if(path.startsWith('/api/passenger')&&path!=='/api/passenger/contact')onPassengerFailure();throw error;
   }
   if(res.status===401&&path.startsWith('/api/driver/')&&path!=='/api/driver/session')onDriverUnauthorized();
+  if(!res.ok&&path.startsWith('/api/passenger')&&path!=='/api/passenger/contact')onPassengerFailure();
   if (!res.ok) throw Object.assign(new Error(payload.error || '連線失敗'),{status:res.status,code:payload.code,opensAt:payload.opens_at,remainingMs:payload.remaining_ms,followupLine:payload.code==='trip_completed'?cleanFollowupLine(payload.line):''});
   return payload;
 }
@@ -142,11 +143,16 @@ function osmUrl({lat,lon}) {
   });
   return url.href;
 }
-function passengerUrl(invite, origin, waitPage) {
+function passengerUrl(invite, origin, waitPage, phone, line) {
   if(!/^[A-Za-z0-9_-]{43}$/.test(invite))return '';
+  // Contact snapshot only; fragment is not sent in HTTP requests/referrers.
+  const params=new URLSearchParams();
+  phone=normalizeRecipient(phone);line=cleanFollowupLine(line);
+  if(phone)params.set('phone',phone);if(line)params.set('line',line);
+  const suffix=params.toString()?'?'+params.toString():'';
   if(waitPage&&origin==='https://easy-pickup-preview.onrender.com')
-    return 'https://easy-pickup.github.io/demo/pickup-wait.html#'+invite;
-  return new URL('/p#'+invite,origin).href;
+    return 'https://easy-pickup.github.io/demo/pickup-wait.html#'+invite+suffix;
+  return new URL('/p#'+invite+suffix,origin).href;
 }
 function cleanVehicleDescription(value) {
   const raw=String(value||'').trim();
@@ -167,8 +173,9 @@ function approachMinutes(value) {
   if(!/^\d{1,3}$/.test(text)||Number(text)<1||Number(text)>180)return null;
   return String(Number(text));
 }
-function smsDraft(r,url) {
+function smsDraft(r,url,line='') {
     const v=r.vehicle||{};
+    const lineText=cleanFollowupLine(line)?'LINE：'+line:'';
     const day=typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)?r.day.slice(5).replace('-','/'):'';
     const departure=r.kind==='departure';
     const flight=String(r.flight||'').trim();
@@ -184,7 +191,7 @@ function smsDraft(r,url) {
       const when=[day,time].filter(Boolean).join(' ');
       const car=[v.plate?'車牌：'+v.plate:'',description].filter(Boolean).join('｜');
       const instruction=when?'請您 '+when+' 在約定的上車地點等候。':'請您在約定的時間與地點等候。';
-      return [greeting,car,v.phone?'手機：'+v.phone:'',instruction+
+      return [greeting,car,v.phone?'手機：'+v.phone:'',lineText,instruction+
         '如果上車時間或地點有變，請先回覆這則簡訊，謝謝！',
         url?'也可點開以下連結，查看我的位置：':'',url].filter(Boolean).join('\n');
     }
@@ -192,7 +199,7 @@ function smsDraft(r,url) {
     const meetup='拿到行李或快出關時，請先和我說一聲。'+
       (minutes?'我到會面點約需 '+minutes+' 分鐘。':'')+'到接機區後，再告訴我您所在的位置號碼。';
     return [greeting,
-      contact,vehicleLine,meetup,url?'也可點開以下連結，查看接機進度或回報會面位置。':'',url].filter(Boolean).join('\n');
+      contact,vehicleLine,lineText,meetup,url?'也可點開以下連結，查看接機進度或回報會面位置。':'',url].filter(Boolean).join('\n');
 }
 function normalizeRecipient(value) {
   const raw=String(value||'').normalize('NFKC').trim();
@@ -738,7 +745,44 @@ function renderUpdate(card,prefix,state){
   if(text.textContent!==message)text.textContent=message;
 }
 if (document.body.dataset.role === 'passenger') {
-  const key = location.hash.slice(1);
+  const [key,contactQuery='']=location.hash.slice(1).split('?',2);
+  // Start with the driver's contact snapshot from the original invite, then
+  // prefer the server's current contact. No passenger data is cached here.
+  const initialContact=new URLSearchParams(/^[A-Za-z0-9_-]{43}$/.test(key)?contactQuery:'');
+  let fallbackContact={phone:normalizeRecipient(initialContact.get('phone')),line:cleanFollowupLine(initialContact.get('line'))};
+  let fallbackSource='invite', fallbackBusy=false, fallbackVisible=false, fallbackRevision=0;
+  function paintContactFallback(visible=true){
+    fallbackVisible=visible;
+    const panel=$('contact-fallback');
+    panel.hidden=!visible;
+    const phone=normalizeRecipient(fallbackContact.phone),line=cleanFollowupLine(fallbackContact.line);
+    for(const [id,href] of [['fallback-call',phone?'tel:'+phone:''],['fallback-sms',phone?'sms:'+phone:''],['fallback-line',line]]){
+      const a=$(id);a.hidden=!href;if(href)a.href=href;else a.removeAttribute('href');
+    }
+    $('fallback-phone').hidden=!phone;tell('fallback-phone',phone);
+    $('fallback-contact-actions').hidden=!phone&&!line;
+    tell('fallback-contact-help',phone||line?
+      fallbackSource==='invite'?'可直接使用原連結所附的司機聯絡方式。':'您可以直接聯絡司機。':
+      '暫時無法取得司機聯絡方式，請回覆原簡訊。');
+  }
+  function updateFallbackContact(phone,line,source='server'){
+    fallbackContact={phone:normalizeRecipient(phone),line:cleanFollowupLine(line)};
+    fallbackSource=source;
+    if(fallbackVisible)paintContactFallback();
+  }
+  async function showContactFallback(){
+    paintContactFallback();
+    if(fallbackBusy||!/^[A-Za-z0-9_-]{43}$/.test(key))return;
+    fallbackBusy=true;const rev=fallbackRevision;
+    try{
+      const contact=await api('/api/passenger/contact',key);
+      if(rev===fallbackRevision)updateFallbackContact(contact.phone,contact.line);
+    }catch{}finally{fallbackBusy=false;}
+  }
+  onPassengerFailure=()=>{void showContactFallback();};
+  function hideContactFallback(){
+    fallbackRevision++;paintContactFallback(false);
+  }
   let latestReceipt='',latestReceiptConfirmed=false,latestReceiptTime='';
   const passengerStatus=makeActionStatus(message=>{
     const text=message||latestReceipt;
@@ -826,6 +870,7 @@ if (document.body.dataset.role === 'passenger') {
   }
   function showContact(phone,line) {
     passengerChat.setPhone(phone);passengerChat.setLine(line);
+    if(phone!==undefined||line!==undefined)updateFallbackContact(phone,line);
   }
   function clearLocation() {
     clearTimeout(expiryTimer);
@@ -997,11 +1042,11 @@ if (document.body.dataset.role === 'passenger') {
   }
   document.addEventListener?.('visibilitychange',hideExpiredCompletion);
   async function update() {
-    if (!key) { passengerNotice('請開啟司機傳來的連結。'); return; }
+    if (!key) { passengerNotice('請開啟司機傳來的連結。');paintContactFallback();return; }
     const requestedEpoch=reportEpoch;
     try {
       const d = await api('/api/passenger/state',key);
-      $('claim').hidden=true;passengerNotice();lastTripDay=d.day||'';passengerStatus.set('connection');
+      $('claim').hidden=true;passengerNotice();hideContactFallback();lastTripDay=d.day||'';passengerStatus.set('connection');
       const departure=d.kind!=='arrival';isDeparture=departure;
       document.title='Easy Pickup｜'+rideKindLabel(d.kind)+'進度';
       $('arrival-report').hidden=departure;$('arrival-note').hidden=departure;
@@ -1045,7 +1090,7 @@ if (document.body.dataset.role === 'passenger') {
         $('claim').hidden=true;passengerNotice();
         const line=$('followup-line');
         if(e.followupLine)line.href=e.followupLine;else line.removeAttribute('href');
-        line.hidden=!e.followupLine;
+        line.hidden=true; // one unified contact block on completion
         $('trip-completed').hidden=false;tell('completion-announcement','行程已結束，謝謝您的搭乘。');
         if(Number.isFinite(e.remainingMs)){
           const ttl=Math.max(0,Math.min(e.remainingMs,86400000));
@@ -1069,7 +1114,7 @@ if (document.body.dataset.role === 'passenger') {
     }
     setTimeout(update,10000);
   }
-  if(!key){$('claim').hidden=true;passengerNotice('請開啟司機傳來的連結。');}
+  if(!key){$('claim').hidden=true;passengerNotice('請開啟司機傳來的連結。');paintContactFallback();}
   $('claim').onclick=async()=>{
     $('claim').disabled=true;
     try{await api('/api/passenger/claim',key,{});$('claim').hidden=true;await update();}
@@ -2213,14 +2258,14 @@ if (document.body.dataset.role === 'passenger') {
   }
   function paintShare(r,invite){
     paintTripPhoto(r);
-    const url=invite&&!r.link_expired&&renewingId!==r.id?passengerUrl(invite,location.origin,waitPage):'';
+    const url=invite&&!r.link_expired&&renewingId!==r.id?passengerUrl(invite,location.origin,waitPage,r.vehicle?.phone,savedFollowupLine()):'';
     const dispatchTime=rideTime(r);
     const vehicle=r.vehicle||{},needsVehicle=!vehicle.plate||!vehicle.phone;
     const profile=savedDriverVehicle();
     const different=profile.plate&&profile.phone&&!needsVehicle&&(profile.plate!==vehicle.plate||
       profile.phone!==vehicle.phone||Boolean(profile.description&&Object.hasOwn(vehicle,'description')&&profile.description!==vehicle.description));
     $('apply-home-vehicle').hidden=!different||isLocal(r)||r.link_expired||renewingId!==null;
-    $('message').value=smsDraft({...r,dispatchTime},url);
+    $('message').value=smsDraft({...r,dispatchTime},url,savedFollowupLine());
     const missingLink=!url&&!isLocal(r);
     $('sms').disabled=renewingId===r.id||r.link_expired||missingLink||needsVehicle;
     const hint=r.link_expired?'乘客連結已到期':renewingId===r.id?'':

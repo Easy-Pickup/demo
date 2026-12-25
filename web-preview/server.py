@@ -1051,6 +1051,7 @@ class Pickup:
         self.trip_flights = TripFlightFeed(self.now,store)
         self.lock = threading.RLock()
         self.rides, self.by_hash, self.completed = {}, {}, {}
+        self.contact_fallbacks={}
         self.history={}
         self.driver_sessions = {}
         self.store = store
@@ -1059,6 +1060,8 @@ class Pickup:
         if store:
             _,profile=store.load_profile()
             if profile is not None:self.passenger_line=followup_line(profile.get('line','')) or ''
+            for fallback in store.load_contact_fallbacks():
+                self.contact_fallbacks[bytes.fromhex(fallback["invite_hash"])]=fallback
             for ident, receipt in store.load_completed():
                 self.completed[bytes.fromhex(receipt['invite_hash'])]=(ident,dt.datetime.fromisoformat(receipt['until']),
                                                                        bytes.fromhex(receipt['viewer']),followup_line(receipt.get('line')) or '')
@@ -1162,7 +1165,38 @@ class Pickup:
     def now(self):
         return self.clock().astimezone(TW)
 
+    def public_driver_contact(self,ride):
+        phone=ride.get('vehicle',{}).get('phone','')
+        if not isinstance(phone,str) or not re.fullmatch(r'\+?[0-9]{8,15}',phone):phone=''
+        line=followup_line(self.passenger_line if self.passenger_line is not None else ride.get('line','')) or ''
+        return {'phone':phone,'line':line}
+
+    def retire_contact(self,ride,now):
+        contact=self.public_driver_contact(ride)
+        return dict(contact,invite_hash=ride['hash'].hex(),until=max(ride['expires'],now+dt.timedelta(hours=24)).isoformat())
+
+    def contact_for_invite(self,hashed,now):
+        # Contact-only possession of the original invite, never the passenger's
+        # identity, location, trip information, or access to write operations.
+        ride=self.rides.get(self.by_hash.get(hashed))
+        if not ride:
+            ride=next((r for r in self.rides.values()
+                       if r['hash']==hashed and now<r['expires']+dt.timedelta(hours=24)),None)
+        if ride:return self.public_driver_contact(ride)
+        fallback=self.contact_fallbacks.get(hashed)
+        if fallback:
+            line=fallback.get('line','')
+            return {'phone':fallback.get('phone',''),'line':line if self.passenger_line in (None,line) else ''}
+        if hashed in self.completed:
+            _,_,_,line=self.completed[hashed]
+            return {'phone':'','line':line if self.passenger_line in (None,line) else ''}
+        return None
+
     def cleanup(self, now):
+        for hashed,fallback in list(self.contact_fallbacks.items()):
+            if now>=dt.datetime.fromisoformat(fallback['until']):
+                if self.store is not None:self.store.delete_contact_fallback(hashed.hex())
+                self.contact_fallbacks.pop(hashed,None)
         for ident, expires in list(self.driver_sessions.items()):
             if now >= expires:
                 self.driver_sessions.pop(ident,None)
@@ -1224,6 +1258,13 @@ class Pickup:
         unauthorized = {'error':'密碼不正確'}
         notfound = {'error':'連結目前無法使用'}
         key = env.get('HTTP_AUTHORIZATION','').removeprefix('Bearer ') if env.get('HTTP_AUTHORIZATION','').startswith('Bearer ') else ''
+        if path=='/api/passenger/contact' and method=='GET':
+            if not TOKEN.fullmatch(key):return 404,notfound,None
+            hashed=hashlib.sha256(key.encode()).digest()
+            with self.lock:
+                self.cleanup(now)
+                contact=self.contact_for_invite(hashed,now)
+                return (200,contact,None) if contact is not None else (404,notfound,None)
         if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/vehicle-photo','GET'),('/api/passenger/chat','GET'),('/api/passenger/chat','POST'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST'),('/api/passenger/opened','POST'),('/api/passenger/seen','POST')):
             if not TOKEN.fullmatch(key):
                 return 404, notfound, None
@@ -1889,7 +1930,9 @@ class Pickup:
                 passenger=self.invite_token(ident,version)
                 new_hash=hashlib.sha256(passenger.encode()).digest()
                 candidate=dict(ride,invite_version=version,hash=new_hash,viewer=None,opened_at='')
-                self.save_ride(ident,candidate)
+                fallback=self.retire_contact(ride,now)
+                self.save_ride(ident,candidate,fallback=fallback)
+                self.contact_fallbacks[ride['hash']]=fallback
                 self.by_hash.pop(ride['hash'],None)
                 ride.update(candidate)
                 for field in ('meeting','progress','passenger_status_kind','driver_seen','driver_last_seen','driver_seen_time','passenger_seen','passenger_presence','passenger_position_event','location_versions','location_notice','chat'):
@@ -1913,11 +1956,13 @@ class Pickup:
                 history=archive_ride(ident,archive_candidate,now,count)
                 until=min(ride['expires'],now+dt.timedelta(hours=24))
                 show_thanks=bool(ride['viewer'] and now < until)
+                fallback=self.retire_contact(ride,now)
                 if show_thanks:
-                    if self.store is not None:self.store.complete(ident,ride['hash'],until,ride['viewer'],line,history=history)
+                    if self.store is not None:self.store.complete(ident,ride['hash'],until,ride['viewer'],line,history=history,fallback=fallback)
                     self.completed[ride['hash']]=(ident,until,ride['viewer'],line)
                 elif self.store is not None:
-                    self.store.delete(ident,history=history)
+                    self.store.delete(ident,history=history,fallback=fallback)
+                self.contact_fallbacks[ride['hash']]=fallback
                 if self.store is None:self.history[ident]=history
                 self.by_hash.pop(ride['hash'],None)
                 del self.rides[ident]
