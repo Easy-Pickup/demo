@@ -32,8 +32,11 @@ async function api(path, key, data) {
     error.network=true;if(path.startsWith('/api/passenger')&&path!=='/api/passenger/contact')onPassengerFailure(path);throw error;
   }finally{clearTimeout(timeout);}
   if(res.status===401&&path.startsWith('/api/driver/')&&path!=='/api/driver/session')onDriverUnauthorized();
-  if(!res.ok&&path.startsWith('/api/passenger')&&path!=='/api/passenger/contact')onPassengerFailure(path);
-  if (!res.ok) throw Object.assign(new Error(payload.error || '連線失敗'),{status:res.status,code:payload.code,opensAt:payload.opens_at,remainingMs:payload.remaining_ms,followupLine:payload.code==='trip_completed'?cleanFollowupLine(payload.line):''});
+  if(!res.ok){
+    const error=Object.assign(new Error(payload.error||'連線失敗'),{status:res.status,code:payload.code,opensAt:payload.opens_at,remainingMs:payload.remaining_ms,followupLine:payload.code==='trip_completed'?cleanFollowupLine(payload.line):''});
+    if(path.startsWith('/api/passenger')&&path!=='/api/passenger/contact')onPassengerFailure(path,error);
+    throw error;
+  }
   return payload;
 }
 const cleanFollowupLine=value=>typeof value==='string'&&value.length<=200&&/^https:\/\/(?:lin\.ee\/[A-Za-z0-9_-]+|line\.me\/(?:ti\/p\/|R\/ti\/p\/)(?:~|@|%40)?[A-Za-z0-9._-]+)$/.test(value)&&!/[\s]/.test(value)?value:'';
@@ -877,7 +880,7 @@ if (document.body.dataset.role === 'passenger') {
       if(rev===fallbackRevision)updateFallbackContact(contact.phone,contact.line);
     }catch{}finally{fallbackBusy=false;}
   }
-  onPassengerFailure=(path)=>{
+  onPassengerFailure=(path,error)=>{
     const state=$('contact-fallback').dataset.state;
     // A delayed failure from chat, photo or presence cannot reopen a finished ride.
     if(['complete','invalid'].includes(state))return;
@@ -885,6 +888,11 @@ if (document.body.dataset.role === 'passenger') {
       // Fetch contact quietly. The state handler owns the atomic screen transition.
       void showContactFallback(false);return;
     }
+    // An ancillary request can cross the driver's End transaction before the
+    // next state poll. Never mistake a completed ride for an update failure.
+    if(error?.code==='trip_completed'){finishPassenger(error);return;}
+    // Older servers return an unqualified 404; confirm with the state endpoint.
+    if([401,404,410].includes(error?.status)){requestStateCheck();return;}
     if(!$('rider').hidden)passengerNotice('update_error');
     void showContactFallback();
   };
@@ -1166,7 +1174,31 @@ if (document.body.dataset.role === 'passenger') {
     $('passenger-retry').hidden=!['network','update_error'].includes(kind);
     paintContactFallback();
   }
-  let completionDeadline=0,updateTimer=null,updateRunning=false;
+  let completionDeadline=0,updateTimer=null,updateRunning=false,urgentStateCheck=false,lastUrgentCheck=0;
+  const passengerTerminal=()=>['complete','invalid'].includes($('contact-fallback').dataset.state);
+  function requestStateCheck(){
+    if(passengerTerminal()||Date.now()-lastUrgentCheck<1500)return;
+    lastUrgentCheck=Date.now();
+    if(updateRunning)urgentStateCheck=true;else scheduleUpdate(0);
+  }
+  function resetPassengerView(){
+    $('driver-panel').hidden=true;$('rider').hidden=true;
+    lastTripDay='';document.title='Easy Pickup｜接送行程';
+    clearLocation();passengerStatus.clear();paintLatestReport();paintDriverTitle();passengerPhoto();passengerChat.configure();showContact();driverPanel();
+    setMeetingPicker(false);$('rider').hidden=true;
+  }
+  function finishPassenger(e){
+    if(passengerTerminal())return;
+    clearTimeout(updateTimer);urgentStateCheck=false;
+    // Commit the exclusive view before any cleanup may repaint a card.
+    if(e.followupLine&&!fallbackContact.line)updateFallbackContact(fallbackContact.phone,e.followupLine);
+    passengerNotice('complete');resetPassengerView();void showContactFallback();
+    if(Number.isFinite(e.remainingMs)){
+      const ttl=Math.max(0,Math.min(e.remainingMs,86400000));
+      completionDeadline=Date.now()+ttl;hideExpiredCompletion();
+      if(completionDeadline)setTimeout(hideExpiredCompletion,ttl);
+    }
+  }
   function scheduleUpdate(ms){clearTimeout(updateTimer);updateTimer=setTimeout(update,ms);}
   function hideExpiredCompletion(){
     if(!completionDeadline||Date.now()<completionDeadline)return;
@@ -1174,13 +1206,14 @@ if (document.body.dataset.role === 'passenger') {
   }
   document.addEventListener?.('visibilitychange',hideExpiredCompletion);
   async function update() {
-    if(updateRunning)return;
-    clearTimeout(updateTimer);
+    if(updateRunning||passengerTerminal())return;
+    urgentStateCheck=false;clearTimeout(updateTimer);
     if(!/^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(key)){passengerNotice('missing');return;}
     updateRunning=true;
     const requestedEpoch=reportEpoch;
     try {
       const d = await api('/api/passenger/state',key);
+      if(passengerTerminal())return;
       $('claim').hidden=true;passengerNotice();hideContactFallback();lastTripDay=d.day||'';passengerStatus.set('connection');
       const departure=d.kind!=='arrival';isDeparture=departure;
       document.title='Easy Pickup｜'+rideKindLabel(d.kind)+'進度';
@@ -1206,6 +1239,8 @@ if (document.body.dataset.role === 'passenger') {
       }else clearLocation();
       reportOpened();
     } catch(e) {
+      if(passengerTerminal())return;
+      if(e.code==='trip_completed'){finishPassenger(e);return;}
       if(!e.status||e.status===429||e.status>=500){
         if(lastTripDay===taipeiYmd()){
           driverMapUntil=0;clearTimeout(expiryTimer);paintMap();
@@ -1215,26 +1250,7 @@ if (document.body.dataset.role === 'passenger') {
         }
         passengerNotice('network');scheduleUpdate(10000);return;
       }
-      // Remove old trip cards first, before any contact or map update can repaint.
-      $('driver-panel').hidden=true;$('rider').hidden=true;
-      lastTripDay='';
-      document.title='Easy Pickup｜接送行程';
-      clearLocation();
-      passengerStatus.clear();paintLatestReport();paintDriverTitle();passengerPhoto();passengerChat.configure();showContact();driverPanel();
-      setMeetingPicker(false);$('rider').hidden=true;
-      if(e.status===410&&e.code==='trip_completed'){
-        // Older completion responses may contain a previously shared LINE even
-        // when the separate contact request times out.
-        if(e.followupLine&&!fallbackContact.line)updateFallbackContact(fallbackContact.phone,e.followupLine);
-        passengerNotice('complete');
-        if(Number.isFinite(e.remainingMs)){
-          const ttl=Math.max(0,Math.min(e.remainingMs,86400000));
-          completionDeadline=Date.now()+ttl;
-          hideExpiredCompletion();
-          if(completionDeadline)setTimeout(hideExpiredCompletion,ttl);
-        }
-        return;
-      }
+      resetPassengerView();
       if(e.status===409&&e.code==='not_open_yet'){
         passengerNotice('early',e.message+'，請於行程當天開啟。');
         const wait=Date.parse(e.opensAt)-Date.now()+500;
@@ -1245,7 +1261,7 @@ if (document.body.dataset.role === 'passenger') {
       passengerNotice(boundElsewhere?'bound':e.status===401?'claim':e.status===404?'invalid':'update_error');
       if(e.status===404||e.status===401)return;
     }finally{updateRunning=false;}
-    scheduleUpdate(10000);
+    if(!passengerTerminal())scheduleUpdate(urgentStateCheck?0:10000);
   }
   $('passenger-retry').onclick=()=>{void update();};
   $('claim').onclick=async()=>{

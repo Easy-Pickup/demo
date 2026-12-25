@@ -401,6 +401,10 @@ class HTTP(unittest.TestCase):
             self.assertEqual(self.req('/api/passenger/chat',key,cookie=mine)[0],404)
             self.assertEqual(self.req('/api/passenger/vehicle-photo',key,cookie=mine)[0],404)
             self.assertEqual(self.req('/api/passenger/meeting',key,{'number':4},mine)[0],404)
+            for endpoint,body in (('opened',{}),('chat',None),('seen',{}),('vehicle-photo',None),('progress',{'stage':'getting_ready'})):
+                url='/api/passenger/'+endpoint
+                self.assertEqual(self.req(url,key,body,mine),(404,result[1],None))
+                self.assertEqual(self.req(url,key,body,wrong),(404,{'error':'連結目前無法使用'},None))
             self.assertNotIn(ride['id'],dict(store.load()))
             record=dict(store.load_completed())[ride['id']]
             self.assertEqual(set(record),{'invite_hash','until','viewer','line'})

@@ -1348,10 +1348,10 @@ class Pickup:
                 self.cleanup(now)
                 hashed=self.canonical_invite_hash(key)
                 if not hashed:return 404,notfound,None
-                if path=='/api/passenger/state' and hashed in self.completed:
+                if hashed in self.completed:
                     _,until,viewer,line=self.completed[hashed]
                     if passenger_ticket_valid(env,hashed,viewer):
-                        return 410, {'code':'trip_completed','line':line if self.passenger_line in (None,line) else '','remaining_ms':int((until-now).total_seconds()*1000)},None
+                        return (410 if path=='/api/passenger/state' else 404), {'code':'trip_completed','line':line if self.passenger_line in (None,line) else '','remaining_ms':int((until-now).total_seconds()*1000)},None
                 ride = self.rides.get(self.by_hash.get(hashed))
                 if not ride or ride['day'] < now.date().isoformat():
                     return 404, notfound, None
