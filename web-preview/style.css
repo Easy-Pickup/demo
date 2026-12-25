@@ -263,36 +263,46 @@ body[data-role="driver"] main:has(#login:not([hidden])){
   --login-amber:#fff7e9;
   --login-teal:#174c44;
   color:var(--login-ink);padding:0 17px 17px;border-radius:21px;
-  background:#fffdfa;border:1px solid #e7d9c5;
+  background:#fff;border:1px solid #e7d9c5;
   box-shadow:0 12px 32px #513a1612;
 }
 #login .driver-welcome{
-  margin:0 -17px 15px;
+  margin:0 -17px 15px;position:relative;
   border-radius:20px 20px 0 0;overflow:hidden;
-  border-bottom:1px solid #eddfc9;background:var(--login-amber);
+  border-bottom:1px solid #eddfc9;background:#403a3b;
 }
 #login .driver-welcome img{
-  display:block;width:100%;height:clamp(150px,49vw,214px);
-  object-fit:cover;object-position:center 17%;
+  display:block;width:100%;height:auto;
+  object-fit:contain;object-position:center;
   background:#403a3b;
 }
-#login .driver-welcome figcaption{padding:13px 16px 14px;text-align:center}
+#login .driver-welcome figcaption{
+  position:absolute;inset:auto 0 0;padding:7px 9px 12px;text-align:center;
+  color:#fff9ed;background:linear-gradient(180deg,rgba(20,22,24,.60),rgba(20,22,24,.93));
+  text-shadow:0 1px 3px #171717;
+}
+#login .driver-welcome figcaption::before{
+  content:"";position:absolute;inset:-20px 0 auto;height:20px;pointer-events:none;
+  background:linear-gradient(180deg,transparent,rgba(20,22,24,.60));
+}
 #login .driver-welcome strong{
-  display:block;font-size:clamp(1.05rem,4.7vw,1.32rem);
-  font-weight:760;line-height:1.36;letter-spacing:.045em;
+  display:block;font-size:clamp(1.02rem,4.5vw,1.25rem);
+  font-weight:760;line-height:1.25;letter-spacing:.04em;
 }
 #login .welcome-poem{
-  margin:.45rem 0 0;color:#644e38;font-size:.86rem;line-height:1.52;overflow-wrap:normal;
+  margin:.25rem 0 0;color:#fff3dc;font-size:clamp(.76rem,3.35vw,.86rem);
+  line-height:1.35;overflow-wrap:normal;
 }
-#login .welcome-poem span{display:block}
+#login .welcome-poem span{display:inline}
+#login .welcome-poem span:nth-child(2)::after{content:"";display:block}
 #login label[for="secret"]{margin:0;font-size:.94rem}
 #login #secret{
   min-height:46px;margin:5px 0 10px;border:1px solid #b5a796;
-  background:#fffdf9;color:#252b29;border-radius:10px;
+  background:#fff;color:#252b29;border-radius:10px;
 }
-#login #secret:autofill{box-shadow:0 0 0 1000px #fff5e4 inset}
+#login #secret:autofill{box-shadow:0 0 0 1000px #fff inset}
 #login #secret:-webkit-autofill{
-  -webkit-box-shadow:0 0 0 1000px #fff5e4 inset;
+  -webkit-box-shadow:0 0 0 1000px #fff inset;
   -webkit-text-fill-color:#252b29;caret-color:#252b29;
 }
 #login #sign-in{min-height:46px;background:var(--login-teal);border-radius:10px}
