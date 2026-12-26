@@ -983,6 +983,24 @@ class HTTP(unittest.TestCase):
         self.assertTrue(data['passenger_shared'])
         self.assertEqual(data['latest_report']['location_state'],'shared')
         self.assertNotIn('lat',data['latest_report'])
+        self.assertEqual(data['receipt_report']['number'],6)
+        self.assertIn('seen_at',data['receipt_report'])
+        point_version=point['version']
+        self.driver(a,'seen',{'versions':{'location':point_version}})
+        self.assertEqual(self.req(status,key,cookie=cookie)[1]['receipt_report']['number'],6)
+        self.clock=dt.datetime.fromisoformat(meeting['meeting']['updated']) # equal timestamp must still be a new report
+        new=self.req('/api/passenger/meeting',key,{'number':7},cookie)[1]['receipt_report']
+        self.assertEqual(new['number'],7)
+        self.assertNotIn('seen_at',new)
+        self.req('/api/passenger/point',key,{'lat':25.01,'lon':121,'accuracy':10},cookie)
+        pending=self.req(status,key,cookie=cookie)[1]['receipt_report']
+        self.assertEqual(pending['number'],7)
+        self.assertNotIn('seen_at',pending)
+        self.driver(a,'seen',{'versions':{'meeting':new['version']}})
+        self.assertIn('seen_at',self.req(status,key,cookie=cookie)[1]['receipt_report'])
+        self.clock+=dt.timedelta(seconds=1)
+        self.req('/api/passenger/progress',key,{'stage':'ready_for_pickup'},cookie)
+        self.assertEqual(self.req(status,key,cookie=cookie)[1]['receipt_report']['kind'],'progress')
 
     def test_ready_for_pickup_ack_is_versioned_and_not_sticky(self):
         a,b=self.book(),self.book('BR810')

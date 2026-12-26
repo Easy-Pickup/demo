@@ -68,7 +68,7 @@ const seen_at='2026-12-24T09:00:00+08:00';
 for(const report of [{kind:'progress',stage:'at_pickup'},{kind:'progress',stage:'bags_collected'},{kind:'progress',stage:'ready_for_pickup'},{kind:'progress',stage:'customs'},{kind:'progress',stage:'hall'}]){
  assert.equal(c.passengerReceiptLabel({...report,seen_at}),'司機已收到，正前往中，請稍候。');assert.equal(c.passengerReceiptLabel(report),'');
 }
-assert.equal(c.passengerReceiptLabel({kind:'meeting',number:15,seen_at}),'司機已收到，正前往 15 號中，請稍候。');
+assert.equal(c.passengerReceiptLabel({kind:'meeting',number:15,seen_at}),'司機已收到，將前往 15 號。');
 assert.equal(c.passengerReceiptLabel({kind:'meeting',number:15}),'');
 assert.equal(c.passengerReceiptLabel({kind:'progress',stage:'hall',seen_at}),'司機已收到，正前往中，請稍候。');
 assert.equal(c.passengerReceiptLabel({kind:'progress',stage:'bags',seen_at}),'司機已收到。');
@@ -86,7 +86,7 @@ c.paintPassengerReceipt(receiptNode,'司機已收到。',true);
 assert(classes.has('driver-receipt-confirmed'));
 c.paintPassengerReceipt(receiptNode,'正在回報…',false);
 assert(!classes.has('driver-receipt-confirmed'));
-c.paintPassengerReceipt(receiptNode,'司機已收到，正前往 15 號中，請稍候。',true);
+c.paintPassengerReceipt(receiptNode,'司機已收到，將前往 15 號。',true);
 assert(classes.has('driver-receipt-confirmed'));
 c.paintPassengerReceipt(receiptNode,'已告知司機您在 16 號',false);
 assert(!classes.has('driver-receipt-confirmed'));
@@ -101,5 +101,5 @@ c.paintPassengerReceipt(timeNodeMock,'正在回報…',false,'09:05');assert.equ
 assert.equal(c.locationNumberLabel(15),'15 號');assert.equal(c.locationNumberLabel(0),'');assert.equal(c.locationNumberLabel('15'),'');
 console.log('PASS: separate receipt time and consistent position number');
 
-assert.equal(c.passengerReceiptLabel({kind:'meeting',number:21,seen_at}),'司機已收到，正前往 21 號中，請稍候。');
+assert.equal(c.passengerReceiptLabel({kind:'meeting',number:21,seen_at}),'司機已收到，將前往 21 號。');
 assert(code.includes("'已告知司機您在 '+pillar" )||fs.readFileSync(path.join(__dirname,'ui.js'),'utf8').includes("'已告知司機您在 '+pillar"));

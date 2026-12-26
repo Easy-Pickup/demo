@@ -35,8 +35,16 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  await p.locator('#hall-step').click();await p.locator('#meeting-grid button[data-number="21"]').click();
  await d.locator('#passenger-update-seen').waitFor({state:'visible',timeout:15000});
  await d.locator('#passenger-update-seen').click();
- await p.waitForFunction(()=>document.querySelector('#arrival-receipt').textContent.includes('21 號'),null,{timeout:15000});
+ await p.waitForFunction(()=>document.querySelector('#arrival-receipt').textContent.includes('司機已收到，將前往 21 號。'),null,{timeout:15000});
+ await pctx.grantPermissions(['geolocation']);await pctx.setGeolocation({latitude:25.01,longitude:121.005,accuracy:10});
+ await p.locator('#send-point').click();await p.locator('#clear-point').waitFor({state:'visible'});
+ assert((await p.locator('#arrival-receipt').textContent()).includes('司機已收到，將前往 21 號。'));
+ await d.locator('#passenger-update-seen').waitFor({state:'visible',timeout:15000});await d.locator('#passenger-update-seen').click();
+ await p.reload();await p.waitForFunction(()=>document.querySelector('#arrival-receipt').textContent.includes('司機已收到，將前往 21 號。'),null,{timeout:15000});
+ await p.locator('#hall-step').click();await p.locator('#meeting-grid button[data-number="22"]').click();
+ await p.waitForFunction(()=>document.querySelector('#arrival-receipt').textContent.includes('已告知司機您在 22 號'));
+ assert(!(await p.locator('#arrival-receipt').textContent()).includes('21 號'));
  assert.deepEqual(errors,[]);
- console.log('PASS: mobile GPS map refresh no red prompt, reload stays quiet, passenger progress and meeting receipt unchanged, ETA controls absent');
+ console.log('PASS: quiet GPS, meeting receipt persists across passenger GPS share, driver acknowledgement, reload; new number pending');
  }finally{if(browser)await browser.close();server.kill();await new Promise(r=>server.once('exit',r));const resolved=fs.realpathSync(temp);assert.equal(path.dirname(resolved),fs.realpathSync(os.tmpdir()));assert(path.basename(resolved).startsWith('ep-quiet-gps-'));fs.rmSync(resolved,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});

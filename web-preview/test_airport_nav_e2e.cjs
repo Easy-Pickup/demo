@@ -26,6 +26,7 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  for(let i=0;i<5;i++){
    await page.locator('#trip-tabs button').filter({hasText:payloads[i].flight||'測*丁'}).click();await page.locator('#manage').waitFor({state:'visible'});
    await page.locator('#route-link').waitFor({state:'visible'});
+   assert.equal(await page.locator('#route-link').textContent(),payloads[i].kind==='arrival'?'預覽下車路線':'預覽上車路線');
    const target=['桃園國際機場第二航廈','松山機場','桃園機場','',''][i];
    const link=page.locator('#airport-nav');
    if(target){

@@ -935,7 +935,7 @@ def passenger_status_kind(ride):
     return 'progress' if dt.datetime.fromisoformat(progress['updated'])>dt.datetime.fromisoformat(meeting['updated']) else 'meeting'
 
 
-def passenger_report(ride):
+def passenger_report(ride, *, prefer_meeting=False):
     reports=[]
     progress,meeting=ride.get('progress'),ride.get('meeting')
     point=ride.get('passenger_position_event')
@@ -948,7 +948,8 @@ def passenger_report(ride):
                         'location_state':point['state'] if ride.get('passenger_point') or ride.get('passenger_last_point') or point['state']=='cleared' else 'expired'})
     if not reports:return None
     priority={'progress':0,'meeting':1,'location':2}
-    current=max(reports,key=lambda row:(dt.datetime.fromisoformat(row['version']),priority[row['kind']]))
+    current=(next((row for row in reports if row['kind']=='meeting'),None) if prefer_meeting else None)
+    if current is None:current=max(reports,key=lambda row:(dt.datetime.fromisoformat(row['version']),priority[row['kind']]))
     kind=current['kind']
     if ride.get('driver_seen',{}).get(kind)==current['version']:
         current['seen_at']=ride.get('driver_seen_time',{}).get(kind)
@@ -1472,7 +1473,7 @@ class Pickup:
                     ride['progress']=dict(stage=stage,updated=now.isoformat())
                     ride['passenger_status_kind']='progress'
                     return 200, {'progress':ride['progress'],'meeting':ride.get('meeting'),
-                                 'passenger_status_kind':'progress','latest_report':passenger_report(ride)}, None
+                                 'passenger_status_kind':'progress','latest_report':passenger_report(ride),'receipt_report':passenger_report(ride,prefer_meeting=True)}, None
                 if path == '/api/passenger/meeting':
                     status,data=self.body(env)
                     if status!=200:return status, {'error':'會面點格式錯誤'}, None
@@ -1480,10 +1481,14 @@ class Pickup:
                     if ride['kind']=='business':return 400, {'error':'請回報上車進度'},None
                     if type(n) is not int or not 1<=n<=99:
                         return 400, {'error':'請填 1–99 號柱'}, None
-                    ride['meeting']=dict(number=n,updated=now.isoformat())
+                    # Even two rapid submissions of different numbers must require
+                    # separate confirmations, including a repeated clock tick.
+                    prior=(ride.get('meeting') or {}).get('updated')
+                    version=max(now,dt.datetime.fromisoformat(prior)+dt.timedelta(microseconds=1)) if prior else now
+                    ride['meeting']=dict(number=n,updated=version.isoformat())
                     if ride['kind']=='arrival':ride['passenger_status_kind']='meeting'
                     return 200, {'meeting':ride['meeting'],'progress':ride.get('progress'),
-                                 'passenger_status_kind':passenger_status_kind(ride),'latest_report':passenger_report(ride)}, None
+                                 'passenger_status_kind':passenger_status_kind(ride),'latest_report':passenger_report(ride),'receipt_report':passenger_report(ride,prefer_meeting=True)}, None
                 if path == '/api/passenger/point':
                     status, data = self.body(env)
                     if status != 200:
@@ -1491,7 +1496,7 @@ class Pickup:
                     if data.get('clear') is True:
                         ride.update(passenger_point=None,passenger_last_point=None)
                         ride['passenger_position_event']={'version':now.isoformat(),'state':'cleared'}
-                        return 200, {'saved':False,'latest_report':passenger_report(ride)}, None
+                        return 200, {'saved':False,'latest_report':passenger_report(ride),'receipt_report':passenger_report(ride,prefer_meeting=True)}, None
                     lat,lon,acc=(data.get(k) for k in ('lat','lon','accuracy'))
                     if not all(type(x) in (int,float) and math.isfinite(x) for x in (lat,lon,acc)) or not (-90<=lat<=90 and -180<=lon<=180 and 0<=acc<=5000):
                         return 400, {'error':'定位資料無效或精度不足'}, None
@@ -1500,7 +1505,7 @@ class Pickup:
                                                   navigation_allowed=data.get('map_allowed') is True and data.get('navigation_allowed') is True)
                     ride['passenger_last_point']=ride['passenger_point']
                     ride['passenger_position_event']={'version':now.isoformat(),'state':'shared'}
-                    return 200, {'saved':True,'latest_report':passenger_report(ride)}, None
+                    return 200, {'saved':True,'latest_report':passenger_report(ride),'receipt_report':passenger_report(ride,prefer_meeting=True)}, None
                 flight_ride = dict(ride)
                 is_arrival = ride['kind']=='arrival'
                 eta_request=None
@@ -1541,7 +1546,7 @@ class Pickup:
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
                              'line':(self.passenger_line if self.passenger_line is not None else ride.get('line','')) if path=='/api/passenger/state' else '',
                              'photo_version':visible_photo_version(ride), 'passenger_seen':ride.get('passenger_seen',{}),
-                             'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}), 'driver_last_seen':ride.get('driver_last_seen'), 'latest_report':passenger_report(ride),
+                             'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}), 'driver_last_seen':ride.get('driver_last_seen'), 'latest_report':passenger_report(ride),'receipt_report':passenger_report(ride,prefer_meeting=True),
                              'passenger_version':passenger_location['received'].isoformat() if passenger_location else '',
                              'passenger_shared':bool(passenger_location), 'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
                              'passenger_status_kind':passenger_status_kind(ride),'eta_target':self.eta_target(ride,now),'eta_retry_after_ms':self.eta_retry_ms(ride,now)}, None

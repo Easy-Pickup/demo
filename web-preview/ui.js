@@ -795,7 +795,7 @@ function parseExistingDispatch(input,today){
 function passengerReceiptLabel(report){
   if(!report||!Number.isFinite(Date.parse(report.seen_at)))return '';
   if(report.kind==='meeting'&&Number.isInteger(report.number)&&report.number>=1&&report.number<=99)
-    return '司機已收到，正前往 '+report.number+' 號中，請稍候。';
+    return '司機已收到，將前往 '+report.number+' 號。';
   if(report.kind==='progress'&&['ready_for_pickup','bags_collected','customs','hall','at_pickup'].includes(report.stage))return '司機已收到，正前往中，請稍候。';
   if(report.kind==='progress'&&['deplaned','passport','bags','shopping'].includes(report.stage))return '司機已收到。';
   if(report.kind==='progress')return '司機已收到，請稍候。';
@@ -1086,7 +1086,7 @@ if (document.body.dataset.role === 'passenger') {
     passengerStatus.paint();
   }
   function recordLocalReport(result){
-    if(Object.hasOwn(result,'latest_report')){reportEpoch++;paintLatestReport(result.latest_report);}
+    if(Object.hasOwn(result,'latest_report')){reportEpoch++;paintLatestReport(Object.hasOwn(result,'receipt_report')?result.receipt_report:result.latest_report);}
   }
   const progressButtons=[...$('progress-options').querySelectorAll('button'),...$('departure-options').querySelectorAll('button')];
   function setMeetingPicker(open){
@@ -1289,7 +1289,7 @@ if (document.body.dataset.role === 'passenger') {
       $('arrival-report').hidden=departure;$('arrival-note').hidden=departure;
       $('departure-report').hidden=!departure;
       $('rider').hidden=false;
-      if(requestedEpoch===reportEpoch)paintLatestReport(d.latest_report);
+      if(requestedEpoch===reportEpoch)paintLatestReport(Object.hasOwn(d,'receipt_report')?d.receipt_report:d.latest_report);
       const v=d.vehicle||{};
       paintDriverTitle(v);passengerPhoto(d.photo_version);
       passengerChat.configure('/api/passenger/chat',key);
@@ -1448,6 +1448,7 @@ if (document.body.dataset.role === 'passenger') {
     tell('business-dropoff-label',saved.dropoff_pending==='1'?'下車地點（待確認）':'下車地點');
     const departure=r.kind!=='arrival', address=(departure?saved.pickup:saved.dropoff)||'';
     tell('route-label',departure?'上車地點':'下車地點');
+    tell('route-link',departure?'預覽上車路線':'預覽下車路線');
     tell('route-address',address);
     $('route-preview').hidden=!address;
     link.hidden=!address;
