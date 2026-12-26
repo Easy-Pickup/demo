@@ -20,7 +20,20 @@ def main():
         if not f: raise AssertionError("empty flight hit provider")
         print("LOOKUP "+f+" "+d,flush=True)
         return {'state':'unavailable'}
-    app=Pickup('isolated-test-secret-20261223',clock,lookup,store=RideStore(path=path),departure_lookup=lookup)
+    store=RideStore(path=path)
+    if '--fake-eta' in sys.argv:
+        import io,json
+        from google_eta import GoogleETA
+        def fake_routes(req,timeout):
+            obj=json.loads(req.data)
+            assert obj['routingPreference']=='TRAFFIC_AWARE_OPTIMAL'
+            assert obj['destination']['address']=='桃園國際機場第二航廈'
+            return io.BytesIO(b'{"routes":[{"duration":"480s"}]}')
+        eta=GoogleETA(store,routes_key='fake-routes-test-key-0000000000',embed_key='fake-embed-test-key-000000000000',open_url=fake_routes)
+    else:
+        from google_eta import GoogleETA
+        eta=GoogleETA(store,routes_key='',embed_key='')
+    app=Pickup('isolated-test-secret-20261223',clock,lookup,store=store,departure_lookup=lookup,google_eta=eta)
     with make_server('127.0.0.1',0,app,server_class=LocalServer,handler_class=Quiet) as http:
         print("PORT "+str(http.server_port),flush=True)
         http.serve_forever()

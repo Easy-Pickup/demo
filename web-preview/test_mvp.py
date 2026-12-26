@@ -565,7 +565,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(location()['notice_version'],first)
         self.clock+=dt.timedelta(seconds=8)
         self.assertEqual(self.driver(ride,'point',dict(sample,lat=25.002))[0],200)
-        self.assertNotEqual(location()['notice_version'],first)
+        self.assertEqual(location()['notice_version'],first)
         self.assertEqual(self.req(state,key,cookie=cookie)[1]['passenger_seen']['location'],first)
         self.req('/api/passenger/meeting',key,{'number':6},cookie)
         route='/api/driver/rides/'+ride['id']+'/passenger-point'

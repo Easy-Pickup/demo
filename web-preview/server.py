@@ -2093,10 +2093,7 @@ class Pickup:
             if ride.get('map_allowed'):ride['last_location']=ride['latest']
             if ride.get('map_allowed'):
                 anchor=ride.get('location_notice')
-                if anchor is None or (
-                    (now-anchor['at']).total_seconds()>=60 and
-                    math.hypot(lat-anchor['lat'], (lon-anchor['lon'])*math.cos(math.radians(lat)))*111000>=80
-                ):
+                if anchor is None:
                     ride['location_notice']={'at':now,'lat':round(lat,5),'lon':round(lon,5)}
             ride['location_versions'] = (ride.get('location_versions',[])+[now.isoformat()])[-12:]
             return 200, {'sharing':True},None

@@ -1248,7 +1248,8 @@ if (document.body.dataset.role === 'passenger') {
         const ttl=d.location?Math.max(0,Math.min(d.location.ttl_ms,45000)):0;
         driverMapUntil=ttl?Date.now()+ttl:0;
         if(ttl)expiryTimer=setTimeout(()=>{driverMapUntil=0;paintMap();},ttl);
-        trackUpdate(driverUpdates,'location',point.notice_version||point.received,'司機位置有更新',d.passenger_seen?.location);
+        // GPS is a quiet live map update, never a new acknowledgement task.
+        trackUpdate(driverUpdates,'location',null);
         paintDriverUpdates();paintMap();
       }else clearLocation();
       reportOpened();
