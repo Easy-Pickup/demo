@@ -23,6 +23,7 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  await p.locator('#ready-step').click();await d.locator('#passenger-update-seen').waitFor({state:'visible',timeout:15000});await d.locator('#passenger-update-seen').click();
  await p.waitForFunction(()=>document.querySelector('#arrival-receipt').textContent.includes('正前往'),null,{timeout:15000});
  const prefix='/api/driver/rides/'+ride.id, stream=(await post(prefix+'/start',{map_allowed:true})).stream;
+ let etaCalls=0;p.on('request',r=>{if(r.url().endsWith('/api/passenger/eta'))etaCalls++;});
  await post(prefix+'/point',{lat:25,lon:121,accuracy:12,stream});
  await p.waitForFunction(()=>document.querySelector('#driver-eta-text').textContent.includes('8 分鐘')&&!document.querySelector('#driver-eta').hidden,null,{timeout:15000});
  let url=new URL(await p.locator('#mapframe').getAttribute('src'));assert.equal(url.hostname,'www.google.com');assert.equal(url.searchParams.get('q'),'25,121');
@@ -34,6 +35,17 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  assert.equal(new URL(await p.locator('#mapframe').getAttribute('src')).hostname,'www.google.com');
  assert(!(await p.locator('#driver-update-seen').isVisible()));
  await post(prefix+'/pause',{});await p.locator('#driver-eta').waitFor({state:'hidden',timeout:15000});await p.locator('#mapframe').waitFor({state:'hidden'});
+ assert.equal(etaCalls,1);
+ const resume=(await post(prefix+'/start',{map_allowed:true})).stream;
+ await post(prefix+'/point',{lat:25.01,lon:121.01,accuracy:12,stream:resume});
+ await p.locator('#driver-eta').waitFor({state:'visible',timeout:15000});
+ assert.equal(etaCalls,1);assert((await p.locator('#driver-eta-text').textContent()).includes('8 分鐘'));
+ await post(prefix+'/pause',{});await p.locator('#driver-eta').waitFor({state:'hidden',timeout:15000});
+ const distant=(await post(prefix+'/start',{map_allowed:true})).stream;
+ await post(prefix+'/point',{lat:25.03,lon:121.03,accuracy:12,stream:distant});
+ await p.locator('#mapframe').waitFor({state:'visible',timeout:15000});assert.equal(new URL(await p.locator('#mapframe').getAttribute('src')).hostname,'www.openstreetmap.org');
+ assert(!(await p.locator('#driver-eta').isVisible()));assert.equal(etaCalls,1);
+ await post(prefix+'/pause',{});await p.locator('#mapframe').waitFor({state:'hidden'});
  assert.deepEqual(errors,[]);
  // Google fake rejects T1. Existing OSM is preserved and page stays active.
  const failed=await post('/api/driver/rides',{kind:'arrival',day:'2026-12-23',flight:'ZZ112',dispatch_time:'17:00',phone:'0900000001',plate:'TEST-123',details:{pickup:'桃園國際機場第一航廈'}});
@@ -48,6 +60,6 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  assert.equal(new URL(await p2.locator('#mapframe').getAttribute('src')).hostname,'www.openstreetmap.org');
  assert(!(await p2.locator('#driver-eta').isVisible()));assert(await p2.locator('#rider').isVisible());
  assert.deepEqual(errors,[]);
- console.log('PASS: T2 traffic estimate and Google-only map with quiet GPS; pause clears; failed T1 query silent OSM fallback');
+ console.log('PASS: quiet Google map; pause hides, same-point resume restores without API call, distant resume hides, failed T1 query silent OSM fallback');
  }finally{if(browser)await browser.close();server.kill();await new Promise(r=>server.once('exit',r));const resolved=fs.realpathSync(temp);assert.equal(path.dirname(resolved),fs.realpathSync(os.tmpdir()));assert(path.basename(resolved).startsWith('ep-google-eta-'));fs.rmSync(resolved,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});

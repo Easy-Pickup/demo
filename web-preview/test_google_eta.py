@@ -98,8 +98,17 @@ class GoogleETAHTTP(unittest.TestCase):
         self.assertEqual(read()['minutes'],8)
         self.assertIsNone(read())
         self.assertEqual(len(self.calls),1)
+        self.clock+=dt.timedelta(seconds=90)
+        self.driver(ride,'pause')
+        sample['stream']=self.driver(ride,'start',{'map_allowed':True})[1]['stream']
+        self.driver(ride,'point',sample)
+        self.assertEqual(self.req(state,key,cookie=cookie)[1]['eta_retry_after_ms'],210000)
+        limited=self.req(path,key,cookie=cookie)[1]
+        self.assertIsNone(limited['eta'])
+        self.assertEqual(limited['retry_after_ms'],210000)
+        self.assertEqual(len(self.calls),1)
         self.assertNotIn(ROUTES,json.dumps(self.req(state,key,cookie=cookie)[1]))
-        self.clock+=dt.timedelta(seconds=301)
+        self.clock+=dt.timedelta(seconds=211)
         self.assertIsNone(read()) # stale GPS must not query
         self.driver(ride,'point',dict(sample,accuracy=200))
         self.assertIsNone(read())

@@ -942,9 +942,19 @@ if (document.body.dataset.role === 'passenger') {
     }catch{if(request===passengerPhotoRequest)passengerPhotoVersion='';}
   }
   let point=null, driverMapUntil=0, driverMapDay='', lastTripDay='', expiryTimer=null, isDeparture=false;
-  let eta=null, etaTarget='', etaNext=0, etaBusy=false, etaEpoch=0, etaTimer=null;
+  let eta=null, etaTarget='', etaNext=0, etaBusy=false, etaEpoch=0, etaTimer=null, etaSuspendedPoint=null;
   function clearETA(){
-    etaEpoch++;eta=null;etaTarget='';clearTimeout(etaTimer);
+    etaEpoch++;eta=null;etaTarget='';etaSuspendedPoint=null;clearTimeout(etaTimer);
+  }
+  function suspendETA(){
+    // Retain only the same page's already displayed, still-valid estimate.
+    // Do not share anything while the driver is paused; no server-side route cache.
+    if(etaTarget){etaSuspendedPoint=point?{lat:point.lat,lon:point.lon}:null;etaEpoch++;etaTarget='';}
+  }
+  function canRestoreETA(target){
+    if(!eta||eta.target!==target||eta.until<=Date.now()||!etaSuspendedPoint||!point)return false;
+    const lat=point.lat-etaSuspendedPoint.lat,lon=(point.lon-etaSuspendedPoint.lon)*Math.cos(point.lat*Math.PI/180);
+    return Math.hypot(lat,lon)*111000<=200;
   }
   function paintETA(){
     const valid=eta&&etaTarget===eta.target&&point&&Date.now()<driverMapUntil&&Date.now()<eta.until&&!document.hidden&&!document.prerendering;
@@ -954,20 +964,31 @@ if (document.body.dataset.role === 'passenger') {
     tell('driver-eta-time',eta.target+' ・ '+eta.time+' 更新');
     return 'https://www.google.com/maps/embed/v1/place?'+new URLSearchParams({key:eta.embed_key,q:point.lat+','+point.lon,zoom:'15',language:'zh-TW',region:'TW'});
   }
-  async function updateETA(target){
-    if(target!==etaTarget){clearETA();etaTarget=target;etaNext=0;}
-    if(!target||!point||Date.now()>=driverMapUntil||document.hidden||document.prerendering||etaBusy||Date.now()<etaNext)return;
+  async function updateETA(target,retryAfterMs){
+    if(target!==etaTarget){
+      if(!canRestoreETA(target))clearETA();
+      else {etaEpoch++;etaSuspendedPoint=null;}
+      etaTarget=target;etaNext=0;
+    }
+    // The server holds the original five-minute request deadline; reopening a page
+    // or sharing stream must not restart a full interval on the client.
+    if(!target||!point||Date.now()>=driverMapUntil||document.hidden||document.prerendering||etaBusy||
+        (Number.isFinite(retryAfterMs)&&retryAfterMs>0)||Date.now()<etaNext)return;
     etaBusy=true;etaNext=Date.now()+300000;
     const epoch=etaEpoch;
     // Optional ETA failure must never trigger the passenger page's global error view.
     const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),8000);
     try{
       const reply=await fetch('/api/passenger/eta',{headers:{Authorization:'Bearer '+key},cache:'no-store',credentials:'same-origin',signal:ctl.signal,redirect:'error'});
-      const result=reply.ok?(await reply.json()).eta:null;
+      const response=reply.ok?await reply.json():{};
+      const result=response.eta||null;
       if(epoch!==etaEpoch||passengerTerminal()||$('contact-fallback').dataset.state!=='active'||!point||Date.now()>=driverMapUntil)return;
-      eta=result&&result.target===etaTarget&&Number.isInteger(result.minutes)&&result.minutes>=0&&result.minutes<=360&&/^[A-Za-z0-9_-]{20,100}$/.test(result.embed_key)
-        ?{...result,until:Date.now()+300000,time:taipeiClock.format(new Date())}:null;
-      clearTimeout(etaTimer);if(eta)etaTimer=setTimeout(()=>{eta=null;paintMap();},300000);
+      if(Number.isFinite(response.retry_after_ms))etaNext=Date.now()+Math.max(1000,Math.min(300000,response.retry_after_ms));
+      if(result&&result.target===etaTarget&&Number.isInteger(result.minutes)&&result.minutes>=0&&result.minutes<=360&&/^[A-Za-z0-9_-]{20,100}$/.test(result.embed_key)){
+        const validFor=Number.isFinite(response.retry_after_ms)?Math.max(0,Math.min(300000,response.retry_after_ms)):300000;
+        eta={...result,until:Date.now()+validFor,time:taipeiClock.format(new Date())};
+        clearTimeout(etaTimer);etaTimer=setTimeout(()=>{eta=null;paintMap();},validFor);
+      }else if(!eta||Date.now()>=eta.until)eta=null;
       paintMap();
     }catch{if(epoch===etaEpoch){eta=null;paintMap();}}
     finally{clearTimeout(timeout);etaBusy=false;}
@@ -1031,9 +1052,10 @@ if (document.body.dataset.role === 'passenger') {
     passengerChat.setPhone(phone);passengerChat.setLine(line);
     if(phone!==undefined||line!==undefined)updateFallbackContact(phone,line);
   }
-  function clearLocation() {
+  function clearLocation(preserveETA=false) {
     clearTimeout(expiryTimer);
-    point=null;driverMapUntil=0;driverMapDay='';clearETA();etaNext=0;
+    if(preserveETA)suspendETA();else clearETA();
+    point=null;driverMapUntil=0;driverMapDay='';etaNext=0;
     trackUpdate(driverUpdates,'location',null);paintDriverUpdates();
     paintMap();
   }
@@ -1283,9 +1305,9 @@ if (document.body.dataset.role === 'passenger') {
         if(ttl)expiryTimer=setTimeout(()=>{driverMapUntil=0;paintMap();},ttl);
         // GPS is a quiet live map update, never a new acknowledgement task.
         trackUpdate(driverUpdates,'location',null);
-        if(!ttl||!d.eta_target){clearETA();etaNext=0;}else void updateETA(d.eta_target);
+        if(!ttl||!d.eta_target){suspendETA();etaNext=0;}else void updateETA(d.eta_target,d.eta_retry_after_ms);
         paintDriverUpdates();paintMap();
-      }else clearLocation();
+      }else clearLocation(true);
       reportOpened();
     } catch(e) {
       if(passengerTerminal())return;
@@ -1293,7 +1315,7 @@ if (document.body.dataset.role === 'passenger') {
       if(e.status===404){finishInvalidPassenger();return;}
       if(!e.status||e.status===429||e.status>=500){
         if(lastTripDay===taipeiYmd()){
-          driverMapUntil=0;clearTimeout(expiryTimer);paintMap();
+          suspendETA();driverMapUntil=0;clearTimeout(expiryTimer);paintMap();
           passengerStatus.set('connection','重新連線中');
         }else{
           clearLocation();passengerChat.configure();driverPanel();setMeetingPicker(false);$('rider').hidden=true;

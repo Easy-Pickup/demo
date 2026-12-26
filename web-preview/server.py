@@ -1220,6 +1220,9 @@ class Pickup:
         cached=self.trip_flights('arrival',ride.get('flight',''),ride['day'],allow=False,airport='TPE')
         return arrival_eta_target(ride,cached)
 
+    def eta_retry_ms(self, ride, now):
+        return max(0,min(ETA_INTERVAL*1000,math.ceil((ride.get('eta_next_at',now)-now).total_seconds()*1000)))
+
     def passenger_eta(self, hashed, request):
         if not request:return 200,{'eta':None},None
         point,target,stream=request
@@ -1231,7 +1234,8 @@ class Pickup:
             # End, renew, pause, new stream, stale GPS or corrected terminal fences late results.
             if (not ride or ride['day']!=now.date().isoformat() or ride.get('stream')!=stream
                     or self.eta_target(ride,now)!=target):result=None
-        return 200,{'eta':result},None
+            retry=self.eta_retry_ms(ride,now) if ride else ETA_INTERVAL*1000
+        return 200,{'eta':result,'retry_after_ms':retry},None
 
     def save_ride(self, ident, ride, **options):
         if self.store is not None:
@@ -1502,7 +1506,9 @@ class Pickup:
                 eta_request=None
                 if path=='/api/passenger/eta':
                     target=self.eta_target(ride,now)
-                    if target and now>=ride.get('eta_next_at',now):
+                    if target and self.eta_retry_ms(ride,now)>0:
+                        return 200,{'eta':None,'retry_after_ms':self.eta_retry_ms(ride,now)},None
+                    if target:
                         ride['eta_next_at']=now+dt.timedelta(seconds=ETA_INTERVAL)
                         eta_request=(dict(ride['latest']),target,ride['stream'])
             if path=='/api/passenger/eta':return self.passenger_eta(hashed,eta_request)
@@ -1538,7 +1544,7 @@ class Pickup:
                              'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}), 'driver_last_seen':ride.get('driver_last_seen'), 'latest_report':passenger_report(ride),
                              'passenger_version':passenger_location['received'].isoformat() if passenger_location else '',
                              'passenger_shared':bool(passenger_location), 'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
-                             'passenger_status_kind':passenger_status_kind(ride),'eta_target':self.eta_target(ride,now)}, None
+                             'passenger_status_kind':passenger_status_kind(ride),'eta_target':self.eta_target(ride,now),'eta_retry_after_ms':self.eta_retry_ms(ride,now)}, None
 
         if not path.startswith('/api/driver/') or method not in ('GET','POST'):
             return 404, notfound, None
