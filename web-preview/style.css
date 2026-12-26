@@ -503,3 +503,8 @@ body.meeting-modal-open{overflow:hidden}
  .history-edit label{margin:0}
  .history-edit input,.history-edit select{margin-bottom:8px}
 }
+
+.driver-eta{background:#f4f8fc;border:1px solid #d7e2ee;border-radius:10px;padding:10px 12px;margin:9px 0 4px;display:grid;gap:3px;color:#203b59}
+.driver-eta strong{font-size:1.05rem}
+#driver-eta-time{font-size:.81rem;color:#475569}
+.google-attribution{font-size:.81rem;color:#334155;justify-self:end;white-space:nowrap}

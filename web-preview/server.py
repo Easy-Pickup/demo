@@ -21,6 +21,7 @@ import urllib.parse
 from pathlib import Path
 from http.cookies import SimpleCookie, CookieError
 from ride_store import RideStore
+from google_eta import GoogleETA, ETA_INTERVAL
 from flight_capacity import model_for, capacity
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIServer, WSGIRequestHandler, make_server
@@ -56,7 +57,7 @@ HEADERS = [
     ('X-Content-Type-Options','nosniff'),
     ('X-Frame-Options','DENY'),
     ('Permissions-Policy','geolocation=(self)'),
-    ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; frame-src https://www.openstreetmap.org"),
+    ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; frame-src https://www.openstreetmap.org https://www.google.com"),
 ]
 
 def stamp(v):
@@ -732,6 +733,29 @@ def original_payment_note(ride):
             return '收 '+str(n)+' 元'+('，附收據' if receipt else '')
     return ''
 
+def arrival_eta_target(ride, cached_flight=None):
+    # The airport terminal is public; never submit passenger address/location/name.
+    if ride.get('kind')!='arrival':return ''
+    flight=cached_flight or {}
+    airport=dispatch_airport(ride)
+    if not airport and flight.get('state')=='available':airport=flight.get('airport','')
+    if airport!='TPE':return ''
+    terminal=dispatch_terminal(ride)
+    if not terminal and flight.get('state')=='available' and flight.get('airport')=='TPE':
+        terminal=_terminal_key(flight.get('terminal'))
+    return {'T1':'桃園國際機場第一航廈','T2':'桃園國際機場第二航廈'}.get(terminal,'')
+
+
+def arrival_eta_ready(ride,now):
+    point=ride.get('latest')
+    if not (ride.get('active') and ride.get('map_allowed') and point and point['accuracy']<=100
+            and 0<=(now-point['received']).total_seconds()<45):return False
+    # Wait for actual passenger departure/meeting request and driver confirmation.
+    progress=ride.get('progress') or {};meeting=ride.get('meeting') or {};seen=ride.get('driver_seen') or {}
+    return bool((progress.get('stage') in ('ready_for_pickup','bags_collected') and seen.get('progress')==progress.get('updated'))
+                or (meeting.get('updated') and seen.get('meeting')==meeting['updated']))
+
+
 def dispatch_payment_note(ride):
     original = original_payment_note(ride)
     details = ride.get('details') or {}
@@ -1064,7 +1088,7 @@ def ride_chat(ride, side, method, now, data=None):
 
 
 class Pickup:
-    def __init__(self, admin, clock=None, flight_lookup=None, store=None, departure_lookup=None):
+    def __init__(self, admin, clock=None, flight_lookup=None, store=None, departure_lookup=None, google_eta=None):
         self.admin = admin.encode()
         self.clock = clock or (lambda: dt.datetime.now(TW))
         self.flight_lookup = flight_lookup
@@ -1079,6 +1103,7 @@ class Pickup:
         self.history={}
         self.driver_sessions = {}
         self.store = store
+        self.google_eta = google_eta if google_eta is not None else GoogleETA(store)
         self.invite_key = store.invite_key if store else secrets.token_bytes(32)
         self.passenger_line=None
         self.contact_profile=None
@@ -1185,6 +1210,28 @@ class Pickup:
         expires=ride.get('expires')
         allow=not ride.get('link_expired',False) and (not expires or self.now()<expires)
         return self.trip_flights(kind,ride['flight'],day,ride.get('dispatch_time',''),allow=allow,airport=airport)
+
+    def eta_target(self, ride, now):
+        if not self.google_eta.enabled or not arrival_eta_ready(ride,now):return ''
+        target=arrival_eta_target(ride)
+        if target:return target
+        if dispatch_airport(ride) not in ('','TPE'):return ''
+        # Read only the existing, verified flight cache. No new TDX query for ETA.
+        cached=self.trip_flights('arrival',ride.get('flight',''),ride['day'],allow=False,airport='TPE')
+        return arrival_eta_target(ride,cached)
+
+    def passenger_eta(self, hashed, request):
+        if not request:return 200,{'eta':None},None
+        point,target,stream=request
+        result=self.google_eta.estimate(point,target,self.now())
+        with self.lock:
+            now=self.now()
+            self.cleanup(now)
+            ride=self.rides.get(self.by_hash.get(hashed))
+            # End, renew, pause, new stream, stale GPS or corrected terminal fences late results.
+            if (not ride or ride['day']!=now.date().isoformat() or ride.get('stream')!=stream
+                    or self.eta_target(ride,now)!=target):result=None
+        return 200,{'eta':result},None
 
     def save_ride(self, ident, ride, **options):
         if self.store is not None:
@@ -1341,7 +1388,7 @@ class Pickup:
                 if not hashed:return 404,notfound,None
                 contact=self.contact_for_invite(hashed,now)
                 return (200,contact,None) if contact is not None else (404,notfound,None)
-        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/vehicle-photo','GET'),('/api/passenger/chat','GET'),('/api/passenger/chat','POST'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST'),('/api/passenger/opened','POST'),('/api/passenger/seen','POST')):
+        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/eta','GET'),('/api/passenger/vehicle-photo','GET'),('/api/passenger/chat','GET'),('/api/passenger/chat','POST'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST'),('/api/passenger/opened','POST'),('/api/passenger/seen','POST')):
             if not INVITE_TOKEN.fullmatch(key):
                 return 404, notfound, None
             with self.lock:
@@ -1452,6 +1499,13 @@ class Pickup:
                     return 200, {'saved':True,'latest_report':passenger_report(ride)}, None
                 flight_ride = dict(ride)
                 is_arrival = ride['kind']=='arrival'
+                eta_request=None
+                if path=='/api/passenger/eta':
+                    target=self.eta_target(ride,now)
+                    if target and now>=ride.get('eta_next_at',now):
+                        ride['eta_next_at']=now+dt.timedelta(seconds=ETA_INTERVAL)
+                        eta_request=(dict(ride['latest']),target,ride['stream'])
+            if path=='/api/passenger/eta':return self.passenger_eta(hashed,eta_request)
             flight = self.ride_flight(flight_ride) if path=='/api/passenger' and is_arrival else None
             if flight:flight={k:v for k,v in flight.items() if k not in ('aircraft','seat_min','seat_max','seat_basis','baggage_claim','arrival_window')}
             with self.lock:
@@ -1484,7 +1538,7 @@ class Pickup:
                              'opened_at':ride.get('opened_at',''), 'driver_seen':ride.get('driver_seen',{}), 'driver_last_seen':ride.get('driver_last_seen'), 'latest_report':passenger_report(ride),
                              'passenger_version':passenger_location['received'].isoformat() if passenger_location else '',
                              'passenger_shared':bool(passenger_location), 'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
-                             'passenger_status_kind':passenger_status_kind(ride)}, None
+                             'passenger_status_kind':passenger_status_kind(ride),'eta_target':self.eta_target(ride,now)}, None
 
         if not path.startswith('/api/driver/') or method not in ('GET','POST'):
             return 404, notfound, None

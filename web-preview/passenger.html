@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Easy Pickup｜接送行程</title><link rel="stylesheet" href="/style.css?v=0.15.34"><link rel="stylesheet" href="/pickup-status.css?v=0.15.18"><script type="module" src="/ui.js?v=0.15.36"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Easy Pickup｜接送行程</title><link rel="stylesheet" href="/style.css?v=0.15.37"><link rel="stylesheet" href="/pickup-status.css?v=0.15.18"><script type="module" src="/ui.js?v=0.15.37"></script></head>
 <body data-role="passenger"><main>
 
 <section id="contact-fallback" class="pickup-status-card" data-state="loading" aria-labelledby="status-heading">
@@ -28,7 +28,7 @@
 <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-label="對話內容"></div>
 <form id="chat-form" class="chat-form"><label class="sr-only" for="chat-input">訊息</label><textarea id="chat-input" rows="2" maxlength="300" placeholder="輸入訊息" required></textarea><button id="chat-send" type="submit" disabled>送出</button></form>
 </div>
-<p id="driver-map-last" class="map-last-point" aria-label="非即時：司機最後分享的位置" hidden>非即時</p><iframe id="mapframe" title="司機位置" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe>
+<div id="driver-eta" class="driver-eta" hidden><strong id="driver-eta-text" role="status"></strong><span id="driver-eta-time"></span><span class="google-attribution" translate="no">Google Maps</span></div><p id="driver-map-last" class="map-last-point" aria-label="非即時：司機最後分享的位置" hidden>非即時</p><iframe id="mapframe" title="司機位置" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups" hidden></iframe>
 <div id="driver-update" class="trip-update" hidden><span id="driver-update-text" class="sr-only" role="status" aria-atomic="true"></span><button type="button" id="driver-update-seen" class="quiet">知道了</button></div>
 </section>
 <section class="card" id="rider" hidden><div id="arrival-report"><div class="rider-heading"><h2>我到哪了？</h2></div>

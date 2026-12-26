@@ -33,6 +33,7 @@ class RideStore:
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_contact_fallback (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS ep_driver_profile (id TEXT PRIMARY KEY, revision BIGINT NOT NULL, body TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS ep_trip_setting (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS ep_route_usage (bucket TEXT PRIMARY KEY, calls INTEGER NOT NULL)')
             db.execute(f"INSERT INTO ep_trip_setting VALUES ('invite', {self.mark}) ON CONFLICT (id) DO NOTHING",
                        (secrets.token_hex(32),))
             self.invite_key=bytes.fromhex(db.execute("SELECT body FROM ep_trip_setting WHERE id = 'invite'").fetchone()[0])
@@ -107,6 +108,20 @@ class RideStore:
         with self.db() as db:
             db.execute(f"INSERT INTO ep_trip_setting VALUES ({m},{m}) ON CONFLICT (id) DO UPDATE SET body = excluded.body",
                        (key,json.dumps(value,ensure_ascii=False)))
+
+    def reserve_google_route(self, now, daily_limit=100, monthly_limit=3100):
+        # Atomic across concurrent requests and independent processes (including restart).
+        # Monthly row first gives a consistent lock order; both counters roll back on failure.
+        class LimitReached(Exception):pass
+        m=self.mark
+        buckets=(('month:'+now.strftime('%Y-%m'),monthly_limit),('day:'+now.date().isoformat(),daily_limit))
+        try:
+            with self.db() as db:
+                for bucket,limit in buckets:
+                    sql=f"INSERT INTO ep_route_usage (bucket,calls) VALUES ({m},1) ON CONFLICT (bucket) DO UPDATE SET calls=ep_route_usage.calls+1 WHERE ep_route_usage.calls < {m}"
+                    if db.execute(sql,(bucket,limit)).rowcount!=1:raise LimitReached()
+            return True
+        except LimitReached:return False
 
     def load_completed(self):
         with self.db() as db:

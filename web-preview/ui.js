@@ -942,6 +942,36 @@ if (document.body.dataset.role === 'passenger') {
     }catch{if(request===passengerPhotoRequest)passengerPhotoVersion='';}
   }
   let point=null, driverMapUntil=0, driverMapDay='', lastTripDay='', expiryTimer=null, isDeparture=false;
+  let eta=null, etaTarget='', etaNext=0, etaBusy=false, etaEpoch=0, etaTimer=null;
+  function clearETA(){
+    etaEpoch++;eta=null;etaTarget='';clearTimeout(etaTimer);
+  }
+  function paintETA(){
+    const valid=eta&&etaTarget===eta.target&&point&&Date.now()<driverMapUntil&&Date.now()<eta.until&&!document.hidden&&!document.prerendering;
+    $('driver-eta').hidden=!valid;
+    if(!valid)return null;
+    tell('driver-eta-text','預估抵達航廈：'+(eta.minutes<=1?'1 分鐘內':'約 '+eta.minutes+' 分鐘'));
+    tell('driver-eta-time',eta.target+' ・ '+eta.time+' 更新');
+    return 'https://www.google.com/maps/embed/v1/place?'+new URLSearchParams({key:eta.embed_key,q:point.lat+','+point.lon,zoom:'15',language:'zh-TW',region:'TW'});
+  }
+  async function updateETA(target){
+    if(target!==etaTarget){clearETA();etaTarget=target;etaNext=0;}
+    if(!target||!point||Date.now()>=driverMapUntil||document.hidden||document.prerendering||etaBusy||Date.now()<etaNext)return;
+    etaBusy=true;etaNext=Date.now()+300000;
+    const epoch=etaEpoch;
+    // Optional ETA failure must never trigger the passenger page's global error view.
+    const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),8000);
+    try{
+      const reply=await fetch('/api/passenger/eta',{headers:{Authorization:'Bearer '+key},cache:'no-store',credentials:'same-origin',signal:ctl.signal,redirect:'error'});
+      const result=reply.ok?(await reply.json()).eta:null;
+      if(epoch!==etaEpoch||passengerTerminal()||$('contact-fallback').dataset.state!=='active'||!point||Date.now()>=driverMapUntil)return;
+      eta=result&&result.target===etaTarget&&Number.isInteger(result.minutes)&&result.minutes>=0&&result.minutes<=360&&/^[A-Za-z0-9_-]{20,100}$/.test(result.embed_key)
+        ?{...result,until:Date.now()+300000,time:taipeiClock.format(new Date())}:null;
+      clearTimeout(etaTimer);if(eta)etaTimer=setTimeout(()=>{eta=null;paintMap();},300000);
+      paintMap();
+    }catch{if(epoch===etaEpoch){eta=null;paintMap();}}
+    finally{clearTimeout(timeout);etaBusy=false;}
+  }
   const driverUpdates=updateState();
   const paintDriverUpdates=()=>renderUpdate('driver-panel','driver',driverUpdates);
   $('driver-update-seen').onclick=async()=>{
@@ -1003,13 +1033,16 @@ if (document.body.dataset.role === 'passenger') {
   }
   function clearLocation() {
     clearTimeout(expiryTimer);
-    point=null;driverMapUntil=0;driverMapDay='';
+    point=null;driverMapUntil=0;driverMapDay='';clearETA();etaNext=0;
     trackUpdate(driverUpdates,'location',null);paintDriverUpdates();
     paintMap();
   }
   function paintMap() {
-    const url=!document.hidden&&!document.prerendering&&point?osmUrl(point):null;
+    const google=paintETA();
+    const url=google||(!document.hidden&&!document.prerendering&&point?osmUrl(point):null);
     const frame=$('mapframe');
+    // Google route content is shown with Google Maps only; never with OSM.
+    frame.referrerPolicy=google?'strict-origin-when-cross-origin':'no-referrer';
     frame.hidden=!url;$('driver-map-last').hidden=!url||Date.now()<driverMapUntil;
     if(!url)frame.removeAttribute('src');
     else if(frame.getAttribute('src')!==url)frame.src=url;
@@ -1250,6 +1283,7 @@ if (document.body.dataset.role === 'passenger') {
         if(ttl)expiryTimer=setTimeout(()=>{driverMapUntil=0;paintMap();},ttl);
         // GPS is a quiet live map update, never a new acknowledgement task.
         trackUpdate(driverUpdates,'location',null);
+        if(!ttl||!d.eta_target){clearETA();etaNext=0;}else void updateETA(d.eta_target);
         paintDriverUpdates();paintMap();
       }else clearLocation();
       reportOpened();
