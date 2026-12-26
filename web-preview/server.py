@@ -2176,6 +2176,10 @@ class Pickup:
         body = value if mime else json.dumps(value,ensure_ascii=False,allow_nan=False).encode()
         content_type=mime if mime and mime.startswith('image/') else (mime or 'application/json')+'; charset=utf-8'
         headers=HEADERS+[('Content-Type',content_type),('Content-Length',str(len(body)))]
+        # Safari may honor the document policy over the Google iframe policy.
+        # Only the passenger HTML shell sends its origin, never the invite or path.
+        if status==200 and mime=='text/html' and env.get('PATH_INFO') in ('/p','/p/'):
+            headers=[(name,'strict-origin' if name=='Referrer-Policy' else val) for name,val in headers]
         if env.get('PATH_INFO')=='/pickup-ready' and env.get('REQUEST_METHOD')=='GET':
             headers.append(('Vary','Origin'))
             if env.get('HTTP_ORIGIN')==WAIT_ORIGIN:

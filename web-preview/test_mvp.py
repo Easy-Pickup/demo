@@ -43,7 +43,8 @@ class HTTP(unittest.TestCase):
                 body=None if data is None else json.dumps(data),headers=head)
             r=with_client.getresponse(); raw=r.read()
             self.assertIn('no-store',r.getheader('Cache-Control',''))
-            self.assertEqual(r.getheader("Referrer-Policy"), "no-referrer")
+            expected_referrer = "strict-origin" if path.split("?",1)[0] in ("/p","/p/") and r.status == 200 else "no-referrer"
+            self.assertEqual(r.getheader("Referrer-Policy"), expected_referrer)
             return r.status,(json.loads(raw) if 'json' in r.getheader('Content-Type','') else raw),r.getheader('Set-Cookie')
         finally:
             with_client.close()
