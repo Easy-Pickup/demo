@@ -26,15 +26,15 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  let etaCalls=0;p.on('request',r=>{if(r.url().endsWith('/api/passenger/eta'))etaCalls++;});
  await post(prefix+'/point',{lat:25,lon:121,accuracy:12,stream});
  await p.waitForFunction(()=>document.querySelector('#driver-eta-text').textContent.includes('8 分鐘')&&!document.querySelector('#driver-eta').hidden,null,{timeout:15000});
- let url=new URL(await p.locator('#mapframe').getAttribute('src'));assert.equal(url.hostname,'www.google.com');assert.equal(url.searchParams.get('q'),'25,121');
+ let url=new URL(await p.locator('#mapframe').getAttribute('src'));assert.equal(url.hostname,'www.google.com');assert.equal(url.searchParams.get('q'),'25,121');assert.equal(url.searchParams.get('zoom'),'16');assert(await p.locator('#driver-map-guide').isVisible());assert((await p.locator('#driver-map-guide').innerText()).includes('司機分享的位置'));assert((await p.locator('#driver-map-open').getAttribute('href')).includes('25.00000%2C121.00000'));assert((await p.locator('#driver-map-time').innerText()).includes('位置更新'));
  assert(!(await p.locator('#driver-update-seen').isVisible()));
  assert(!(await p.locator('#driver-panel').evaluate(e=>e.classList.contains('trip-has-update'))));
  assert.equal(await p.locator('.google-attribution').textContent(),'Google Maps');
  await post(prefix+'/point',{lat:25.01,lon:121.01,accuracy:12,stream});
  await p.waitForFunction(()=>document.querySelector('#mapframe').src.includes('25.01%2C121.01'),null,{timeout:15000});
- assert.equal(new URL(await p.locator('#mapframe').getAttribute('src')).hostname,'www.google.com');
+ assert.equal(new URL(await p.locator('#mapframe').getAttribute('src')).hostname,'www.google.com');assert((await p.locator('#driver-map-open').getAttribute('href')).includes('25.01000%2C121.01000'));
  assert(!(await p.locator('#driver-update-seen').isVisible()));
- await post(prefix+'/pause',{});await p.locator('#driver-eta').waitFor({state:'hidden',timeout:15000});await p.locator('#mapframe').waitFor({state:'hidden'});
+ await post(prefix+'/pause',{});await p.locator('#driver-eta').waitFor({state:'hidden',timeout:15000});await p.locator('#mapframe').waitFor({state:'hidden'});assert(!(await p.locator('#driver-map-guide').isVisible()));assert.equal(await p.locator('#driver-map-open').getAttribute('href'),null);
  assert.equal(etaCalls,1);
  const resume=(await post(prefix+'/start',{map_allowed:true})).stream;
  await post(prefix+'/point',{lat:25.01,lon:121.01,accuracy:12,stream:resume});
@@ -58,7 +58,7 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  await post(prefix2+'/point',{lat:25,lon:121,accuracy:12,stream:stream2});
  assert.equal((await (await etaResponse).json()).eta,null);
  assert.equal(new URL(await p2.locator('#mapframe').getAttribute('src')).hostname,'www.openstreetmap.org');
- assert(!(await p2.locator('#driver-eta').isVisible()));assert(await p2.locator('#rider').isVisible());
+ assert(await p2.locator('#driver-map-guide').isVisible());assert((await p2.locator('#driver-map-open').getAttribute('href')).includes('openstreetmap.org'));assert(!(await p2.locator('#driver-eta').isVisible()));assert(await p2.locator('#rider').isVisible());
  assert.deepEqual(errors,[]);
  console.log('PASS: quiet Google map; pause hides, same-point resume restores without API call, distant resume hides, failed T1 query silent OSM fallback');
  }finally{if(browser)await browser.close();server.kill();await new Promise(r=>server.once('exit',r));const resolved=fs.realpathSync(temp);assert.equal(path.dirname(resolved),fs.realpathSync(os.tmpdir()));assert(path.basename(resolved).startsWith('ep-google-eta-'));fs.rmSync(resolved,{recursive:true,force:true});}

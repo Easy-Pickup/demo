@@ -156,12 +156,12 @@ function paintFlight(f, stateId, rowsId, kind='passenger', timeInHeader=false) {
   }));
   return Boolean($(stateId).textContent || rows.length);
 }
-function osmUrl({lat,lon}) {
+function osmUrl({lat,lon},closer=false) {
   if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85||Math.abs(lon)>180)return null;
   const clamp=(x,m)=>Math.max(-m,Math.min(m,x)).toFixed(5);
   const url=new URL('https://www.openstreetmap.org/export/embed.html');
   url.search=new URLSearchParams({
-    bbox:[clamp(lon-.007,180),clamp(lat-.005,85),clamp(lon+.007,180),clamp(lat+.005,85)].join(','),
+    bbox:[clamp(lon-(closer ? .004 : .007),180),clamp(lat-(closer ? .003 : .005),85),clamp(lon+(closer ? .004 : .007),180),clamp(lat+(closer ? .003 : .005),85)].join(','),
     layer:'mapnik',marker:lat.toFixed(5)+','+lon.toFixed(5)
   });
   return url.href;
@@ -970,7 +970,7 @@ if (document.body.dataset.role === 'passenger') {
     if(!valid)return null;
     tell('driver-eta-text','預估抵達航廈：'+(eta.minutes<=1?'1 分鐘內':'約 '+eta.minutes+' 分鐘'));
     tell('driver-eta-time',eta.target+' ・ '+eta.time+' 更新');
-    return 'https://www.google.com/maps/embed/v1/place?'+new URLSearchParams({key:eta.embed_key,q:point.lat+','+point.lon,zoom:'15',language:'zh-TW',region:'TW'});
+    return 'https://www.google.com/maps/embed/v1/place?'+new URLSearchParams({key:eta.embed_key,q:point.lat+','+point.lon,zoom:'16',language:'zh-TW',region:'TW'});
   }
   async function updateETA(target,retryAfterMs){
     if(target!==etaTarget){
@@ -1067,13 +1067,24 @@ if (document.body.dataset.role === 'passenger') {
     trackUpdate(driverUpdates,'location',null);paintDriverUpdates();
     paintMap();
   }
+  function paintDriverMapGuide(url,google) {
+    const guide=$('driver-map-guide'),link=$('driver-map-open');
+    guide.hidden=!url;
+    if(!url||!point){link.removeAttribute('href');tell('driver-map-time','');return;}
+    const stamp=Date.parse(point.received);
+    const fresh=Date.now()<driverMapUntil;
+    tell('driver-map-time',(fresh?'位置更新':'最後分享')+(Number.isFinite(stamp)?' '+taipeiClock.format(new Date(stamp)):''));
+    const lat=point.lat.toFixed(5),lon=point.lon.toFixed(5);
+    link.href=google?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(lat+','+lon):
+      'https://www.openstreetmap.org/?mlat='+lat+'&mlon='+lon+'#map=16/'+lat+'/'+lon;
+  }
   function paintMap() {
     const google=paintETA();
-    const url=google||(!document.hidden&&!document.prerendering&&point?osmUrl(point):null);
+    const url=google||(!document.hidden&&!document.prerendering&&point?osmUrl(point,true):null);
     const frame=$('mapframe');
     // Google route content is shown with Google Maps only; never with OSM.
     frame.referrerPolicy=google?'strict-origin-when-cross-origin':'no-referrer';
-    frame.hidden=!url;$('driver-map-last').hidden=!url||Date.now()<driverMapUntil;
+    frame.hidden=!url;$('driver-map-last').hidden=!url||Date.now()<driverMapUntil;paintDriverMapGuide(url,google);
     if(!url)frame.removeAttribute('src');
     else if(frame.getAttribute('src')!==url)frame.src=url;
     driverPanel();

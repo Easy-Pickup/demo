@@ -516,3 +516,6 @@ body.meeting-modal-open{overflow:hidden}
 .trip-heading-notices{display:flex;align-items:baseline;flex-wrap:wrap;gap:.35rem .7rem;justify-content:flex-end;margin-left:auto}
 .trip-signature-note{color:#b91c1c;font-weight:800;white-space:nowrap}
 .trip-signature-note.signature-exempt{color:#087f8c}
+
+.driver-map-guide{margin:10px 0 0;padding:10px 12px;border:1px solid #a1c7c8;border-radius:10px;background:#f1f9f8;color:#1a454b}.driver-map-guide>div{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}.driver-map-guide strong{font-size:1.05rem}.driver-map-guide #driver-map-time{font-size:.82rem;color:#465750}.driver-map-guide p{margin:5px 0;font-size:.9rem;line-height:1.5}.driver-map-guide a{display:inline-flex;align-items:center;min-height:44px;font-weight:700;color:#075d68;text-decoration:underline}
+.driver-map-car{width:1.25em;height:1.25em;vertical-align:-.22em;margin-right:.35em;color:#087f8c}
