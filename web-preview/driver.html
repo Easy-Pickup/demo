@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.15.37"><script type="module" src="/ui.js?v=0.15.39"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.15.40"><script type="module" src="/ui.js?v=0.15.40"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden>
@@ -48,10 +48,12 @@
 <div id="flight-field"><label id="flight-label" for="flight">航班</label><input id="flight" placeholder="例如 5J310" maxlength="10" required autocomplete="off"></div>
 <div id="departure-flight-day" hidden><label for="flight-day">起飛日</label><input id="flight-day" type="date"><label for="flight-scheduled-draft">派單表訂起飛時間（選填）</label><input id="flight-scheduled-draft" type="time"></div>
 <label for="ride-time" id="time-label">預計班機到達時間</label><input id="ride-time" type="text" inputmode="numeric" placeholder="24 小時制，如 0600" maxlength="5" autocomplete="off" aria-describedby="feedback">
+<label for="designated-draft">指定接送時間（選填，優先顯示）</label><input id="designated-draft" type="time">
 <label for="recipient-draft">聯絡電話</label><input id="recipient-draft" type="tel" maxlength="28" autocomplete="off" list="recipient-options"><datalist id="recipient-options"></datalist>
 <label for="pickup-draft">上車地址</label><input id="pickup-draft" maxlength="120" autocomplete="off">
 <label for="dropoff-draft">下車地址</label><input id="dropoff-draft" maxlength="120" autocomplete="off">
 <label for="name-draft">乘客／聯絡人</label><input id="name-draft" maxlength="60" autocomplete="off">
+<fieldset class="entry-section"><legend>簽單</legend><label><input type="radio" name="signature-draft" value="1" checked> 需簽單</label><label><input type="radio" name="signature-draft" value="0"> 免簽單</label></fieldset>
 <label for="payment-draft">收款金額（元，選填）</label><input id="payment-draft" inputmode="numeric" pattern="[1-9][0-9]{0,5}" maxlength="6" placeholder="無收款留空" autocomplete="off">
 <div id="business-fields" hidden>
 <label for="until-draft">至（選填）</label><input id="until-draft" type="time">
@@ -122,6 +124,8 @@
 </div>
 <details id="driver-location"><summary>我的位置</summary><div class="actions"><button id="start">開始分享</button><button id="pause" class="quiet" hidden>關閉位置分享</button></div>
 </details>
+<details id="designated-edit" class="entry-section"><summary id="designated-summary">指定接送時間</summary><form id="designated-form"><label for="designated-value">指定接送時間（無指定留空）</label><div class="recipient-row"><input id="designated-value" type="time"><button id="designated-save" type="submit" class="quiet">儲存</button></div><p id="designated-status" role="status"></p></form></details>
+<details id="signature-edit" class="entry-section"><summary id="signature-summary">需簽單</summary><form id="signature-form"><fieldset><legend>簽單</legend><label><input type="radio" name="signature-edit" value="1" checked> 需簽單</label><label><input type="radio" name="signature-edit" value="0"> 免簽單</label></fieldset><button id="signature-save" type="submit" class="quiet">儲存</button><p id="signature-status" role="status"></p></form></details>
 <details id="payment-edit" class="entry-section"><summary>收款金額</summary><form id="payment-form"><label for="payment-amount">收款金額（元，無收款留空）</label><div class="recipient-row"><input id="payment-amount" inputmode="numeric" pattern="[1-9][0-9]{0,5}" maxlength="6" autocomplete="off" placeholder="無收款"><button id="payment-save" type="submit" class="quiet">儲存</button></div><p id="payment-status" role="status"></p></form></details>
 <details class="entry-section"><summary>上下車地址</summary><form id="route-form">
 <label for="route-pickup">上車地址</label><input id="route-pickup" maxlength="120" autocomplete="off">

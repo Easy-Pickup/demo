@@ -508,3 +508,7 @@ body.meeting-modal-open{overflow:hidden}
 .driver-eta strong{font-size:1.05rem}
 #driver-eta-time{font-size:.81rem;color:#475569}
 .google-attribution{font-size:.81rem;color:#334155;justify-self:end;white-space:nowrap}
+
+/* Driver-only signature controls */
+#book input[type=radio],#business-batch input[type=radio],#signature-form input[type=radio]{display:inline-block;width:20px;min-height:20px;margin:4px 6px 4px 0;padding:0;vertical-align:middle;accent-color:#087f8c}
+#book fieldset:has(input[type=radio]) label,#business-batch fieldset:has(input[type=radio])>label:has(input[type=radio]),#signature-form label{display:inline-block;margin:0 16px 4px 0;white-space:nowrap}

@@ -260,6 +260,8 @@ def driver_flight_labels(info, now, kind):
     completed=status in ('已抵達','已出發')
     if actual and dt.datetime.fromisoformat(actual)<=now:
         result['flight_time']={'type':'actual','at':actual}
+        if kind=='arrival' and scheduled and scheduled[:16]!=actual[:16]:
+            result['flight_change']={'scheduled':scheduled,'actual':actual}
     elif estimated and not completed:
         result['flight_time']={'type':'estimated','at':estimated}
         if scheduled and scheduled[:16]!=estimated[:16]:
@@ -833,8 +835,16 @@ def inferred_dispatch_name(ride):
         if linked and any(nr!=recipient for _,nr in linked):return ''
     return unique([n for n,_ in linked]+named)
 
+def signature_required(ride):
+    saved=ride.get('details',{}).get('signature_required')
+    if saved in ('0','1'):return saved
+    raw=str(ride.get('dispatch_original',''))
+    if '來來簽單' in raw or '來來租賃簽單' in raw or '需簽單' in raw:return '1'
+    return '0' if re.search(r'(?:^|[\s，,。；;])免簽(?:收|單)(?=$|[\s，,。；;])',raw) else '1'
+
 def driver_display_details(ride):
     details=dict(ride.get('details',{}))
+    if 'signature_required' not in details and signature_required(ride)=='0':details['signature_required']='0'
     recovered=inferred_dispatch_name(ride)
     if recovered and not details.get('rider_name'):details['rider_name']=recovered
     if 'payment_amount' not in details and payment_amount(ride):details['payment_amount']=payment_amount(ride)
@@ -842,7 +852,7 @@ def driver_display_details(ride):
 
 
 def dispatch_fields(data):
-    limits={'recipient':16,'pickup':120,'dropoff':120,'note':300,'approach_minutes':3,'stop':120,'rider_name':60,'pickup_until':5,'dropoff_pending':1,'flight_scheduled':5,'payment_amount':6}
+    limits={'recipient':16,'pickup':120,'dropoff':120,'note':300,'approach_minutes':3,'stop':120,'rider_name':60,'pickup_until':5,'dropoff_pending':1,'flight_scheduled':5,'payment_amount':6,'designated_time':5,'signature_required':1}
     if not isinstance(data,dict) or data.keys()-limits.keys():
         return None
     fields={}
@@ -854,9 +864,11 @@ def dispatch_fields(data):
             return None
         if key=='approach_minutes' and value and (not re.fullmatch(r'[1-9][0-9]{0,2}',value) or int(value)>180):
             return None
-        if key in ('pickup_until','flight_scheduled') and value and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',value):
+        if key in ('pickup_until','flight_scheduled','designated_time') and value and not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',value):
             return None
         if key=='payment_amount' and value and not re.fullmatch(r'[1-9][0-9]{0,5}',value):
+            return None
+        if key=='signature_required' and value not in ('0','1'):
             return None
         if key=='dropoff_pending' and value not in ('','1'):
             return None
@@ -1809,7 +1821,7 @@ class Pickup:
             with self.lock:
                 self.cleanup(now)
                 rows=[dict(id=i,day=r['day'],flight=r['flight'],kind=r['kind'],active=r['active'],
-                           dispatch_time=r['dispatch_time'],
+                           dispatch_time=r['dispatch_time'],designated_time=r.get('details',{}).get('designated_time',''),signature_required=signature_required(r),
                            rider_name=inferred_dispatch_name(r),
                            flight_scheduled=r.get('details',{}).get('flight_scheduled','') if r['kind']=='departure' and r['flight'] else '',
                            pickup_until=r.get('details',{}).get('pickup_until','') if r['kind']=='business' else '',

@@ -103,3 +103,18 @@ console.log('PASS: separate receipt time and consistent position number');
 
 assert.equal(c.passengerReceiptLabel({kind:'meeting',number:21,seen_at}),'司機已收到，將前往 21 號。');
 assert(code.includes("'已告知司機您在 '+pillar" )||fs.readFileSync(path.join(__dirname,'ui.js'),'utf8').includes("'已告知司機您在 '+pillar"));
+
+const assigned={kind:'arrival',day:date,designated_time:'13:10',flight_time:{type:'estimated',at:'2026-12-24T14:32:00+08:00'}};
+assert.equal(c.tripTimeline(assigned,'12:00').shownTime,'13:10');
+assert.equal(c.tripTimeline({...assigned,flight_time:{type:'actual',at:'2026-12-25T00:15:00+08:00'}},'12:00').day,date);
+assert.equal(c.flightTimeParts(null,'arrival',assigned.flight_time,date).after,'14:32');
+const actualChange=c.flightTimeParts({scheduled:'2026-12-24T14:10:00+08:00',actual:'2026-12-24T14:40:00+08:00'},'arrival',{type:'actual',at:'2026-12-24T14:40:00+08:00'},date);
+assert.equal(actualChange.after,'14:40');assert.equal(actualChange.before,'14:10');assert.equal(actualChange.label,'實際抵達');
+assert.equal(c.flightTimeParts({scheduled:assigned.flight_time.at,estimated:assigned.flight_time.at},'arrival',assigned.flight_time,date).before,undefined);
+assert.equal(c.tripTimeline({kind:'departure',day:date,designated_time:'10:00',flight_time:{type:'estimated',at:'2026-12-24T13:15:00+08:00'}},'09:00').shownTime,'10:00');
+assert.equal(c.designatedDispatchTime('指定接送時間：9:30'), '09:30');
+assert.equal(c.designatedDispatchTime('指定接機時間: 09:30\n指定時間: 10:00'), '');
+assert.equal(c.designatedDispatchTime('上車時間：08:00'), '');
+for(const source of ['免簽收','免簽單','\n免簽收\n']) assert.equal(c.signatureDispatch(source),'0');
+for(const source of ['','來來簽單','來來租賃簽單','免簽收\n來來簽單']) assert.equal(c.signatureDispatch(source),'1');
+console.log('PASS: designated time priority, live actual vs estimate, explicit signatures and conflict safety');

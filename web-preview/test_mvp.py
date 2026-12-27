@@ -759,7 +759,7 @@ class HTTP(unittest.TestCase):
         self.assertEqual(driver_flight_labels(record,now,'arrival')['flight_change']['estimated'],record['estimated'])
         with_actual=dict(record,actual='2026-12-20T06:48:00+08:00')
         self.assertEqual(driver_flight_labels(with_actual,now,'arrival')['flight_time']['type'],'estimated')
-        self.assertNotIn('flight_change',driver_flight_labels(with_actual,now+dt.timedelta(days=1),'arrival'))
+        self.assertEqual(driver_flight_labels(with_actual,now+dt.timedelta(days=1),'arrival')['flight_change'],{'scheduled':record['scheduled'],'actual':with_actual['actual']})
         self.assertNotIn('flight_change',driver_flight_labels(dict(record,estimated='2026-12-19T23:20:58Z'),now,'arrival'))
         self.assertNotIn('flight_change',driver_flight_labels(dict(record,remark='取消'),now,'arrival'))
 
