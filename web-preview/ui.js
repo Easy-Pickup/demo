@@ -1503,9 +1503,14 @@ if (document.body.dataset.role === 'passenger') {
     $('approach-save').disabled=$('approach-minutes').disabled;
     for(const id of ['route-pickup','route-dropoff','route-stop','route-rider-name','route-dropoff-pending','pickup-until-edit','recipient'])$(id).disabled=!local&&(busy||!r.detailsReady);
   }
+  function paintTripSignature(r){
+    const required=(r.details?.signature_required??r.signature_required??'1')!=='0';
+    tell('trip-signature-note',required?'需簽單':'免簽單');
+    $('trip-signature-note').classList.toggle('signature-exempt',!required);
+  }
   function paintDetails(r){
     paintRecipient(r.id);paintRoute(r);
-    shown('trip-payment-note',r.payment_note||'');
+    shown('trip-payment-note',r.payment_note||'');paintTripSignature(r);
     const signature=r.details?.signature_required??r.signature_required??'1';
     tell('signature-summary',signature==='0'?'免簽單':'需簽單');if(!$('signature-edit').open)$('signature-form').querySelector('input[value="'+signature+'"]').checked=true;
     const designated=r.details?.designated_time??r.designated_time??'';
@@ -2617,7 +2622,7 @@ if (document.body.dataset.role === 'passenger') {
     $('enable-link').hidden=!local||r.link_expired;
     clearTimeout(riderTimer);riderRevision++;resetRiderMap();paintRiderProgress(null);tell('meeting-driver','');tell('passenger-point','');if(!local&&!r.link_expired)riderPoint(r.id);
     tell('trip',[r.flight,rideKindLabel(r.kind),r.day.slice(5).replace('-','/'),maskedTripName(r.details?.rider_name||r.rider_name||'')].filter(Boolean).join('　'));
-    $('edit-pickup-time').open=false;$('signature-edit').open=false;tell('signature-status','');tell('signature-summary',r.signature_required==='0'?'免簽單':'需簽單');$('signature-form').querySelector('input[value="'+(r.signature_required||'1')+'"]').checked=true;$('designated-edit').open=false;tell('designated-status','');tell('designated-summary',(r.details?.designated_time||r.designated_time)?'指定接送時間 '+(r.details?.designated_time||r.designated_time):'指定接送時間');$('designated-value').value=r.details?.designated_time||r.designated_time||'';driverStatus.set('pickup-time-status','');paintPickupTime(r);
+    paintTripSignature(r);$('edit-pickup-time').open=false;$('signature-edit').open=false;tell('signature-status','');tell('signature-summary',r.signature_required==='0'?'免簽單':'需簽單');$('signature-form').querySelector('input[value="'+(r.signature_required||'1')+'"]').checked=true;$('designated-edit').open=false;tell('designated-status','');tell('designated-summary',(r.details?.designated_time||r.designated_time)?'指定接送時間 '+(r.details?.designated_time||r.designated_time):'指定接送時間');$('designated-value').value=r.details?.designated_time||r.designated_time||'';driverStatus.set('pickup-time-status','');paintPickupTime(r);
     resetDispatchNote(true);
     paintDriverTerminal(r.terminal,r.flight_label,r.flight_change,r.kind,r.flight_time);
     paintDriverLoad(r);
