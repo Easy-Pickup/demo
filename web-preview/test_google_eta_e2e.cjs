@@ -34,12 +34,15 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  await p.waitForFunction(()=>document.querySelector('#mapframe').src.includes('25.01%2C121.01'),null,{timeout:15000});
  assert.equal(new URL(await p.locator('#mapframe').getAttribute('src')).hostname,'www.google.com');assert((await p.locator('#driver-map-open').getAttribute('href')).includes('25.01000%2C121.01000'));
  assert(!(await p.locator('#driver-update-seen').isVisible()));
+ await p.evaluate(()=>{Date.now=()=>Date.parse('2026-12-23T17:52:00+08:00');});
+ await post(prefix+'/point',{lat:25.01,lon:121.01,accuracy:12,stream});
+ await p.waitForFunction(()=>!document.querySelector('#driver-eta').hidden&&document.querySelector('#driver-eta-text').textContent.includes('6 分鐘'),null,{timeout:15000});assert.equal(etaCalls,1);
  await post(prefix+'/pause',{});await p.locator('#driver-eta').waitFor({state:'hidden',timeout:15000});await p.locator('#mapframe').waitFor({state:'hidden'});assert(!(await p.locator('#driver-map-guide').isVisible()));assert.equal(await p.locator('#driver-map-open').getAttribute('href'),null);
  assert.equal(etaCalls,1);
  const resume=(await post(prefix+'/start',{map_allowed:true})).stream;
  await post(prefix+'/point',{lat:25.01,lon:121.01,accuracy:12,stream:resume});
  await p.locator('#driver-eta').waitFor({state:'visible',timeout:15000});
- assert.equal(etaCalls,1);assert((await p.locator('#driver-eta-text').textContent()).includes('8 分鐘'));
+ assert.equal(etaCalls,1);assert((await p.locator('#driver-eta-text').textContent()).includes('6 分鐘'));
  await post(prefix+'/pause',{});await p.locator('#driver-eta').waitFor({state:'hidden',timeout:15000});
  const distant=(await post(prefix+'/start',{map_allowed:true})).stream;
  await post(prefix+'/point',{lat:25.03,lon:121.03,accuracy:12,stream:distant});

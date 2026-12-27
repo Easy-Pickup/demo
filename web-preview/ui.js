@@ -156,6 +156,11 @@ function paintFlight(f, stateId, rowsId, kind='passenger', timeInHeader=false) {
   }));
   return Boolean($(stateId).textContent || rows.length);
 }
+function etaCountdownText(minutes,measuredAt,now=Date.now()){
+  const elapsed=Number.isFinite(measuredAt)?Math.max(0,now-measuredAt):0;
+  const left=Math.max(0,Math.ceil(minutes-elapsed/60000));
+  return left===0?'預估時間已到，請稍候':left===1?'1 分鐘內':'約 '+left+' 分鐘';
+}
 function osmUrl({lat,lon},closer=false) {
   if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85||Math.abs(lon)>180)return null;
   const clamp=(x,m)=>Math.max(-m,Math.min(m,x)).toFixed(5);
@@ -950,9 +955,9 @@ if (document.body.dataset.role === 'passenger') {
     }catch{if(request===passengerPhotoRequest)passengerPhotoVersion='';}
   }
   let point=null, driverMapUntil=0, driverMapDay='', lastTripDay='', expiryTimer=null, isDeparture=false;
-  let eta=null, etaTarget='', etaNext=0, etaBusy=false, etaEpoch=0, etaTimer=null, etaSuspendedPoint=null;
+  let eta=null, etaTarget='', etaNext=0, etaBusy=false, etaEpoch=0, etaTimer=null, etaCountdownTimer=null, etaSuspendedPoint=null;
   function clearETA(){
-    etaEpoch++;eta=null;etaTarget='';etaSuspendedPoint=null;clearTimeout(etaTimer);
+    etaEpoch++;eta=null;etaTarget='';etaSuspendedPoint=null;clearTimeout(etaTimer);clearTimeout(etaCountdownTimer);
   }
   function suspendETA(){
     // Retain only the same page's already displayed, still-valid estimate.
@@ -965,10 +970,12 @@ if (document.body.dataset.role === 'passenger') {
     return Math.hypot(lat,lon)*111000<=200;
   }
   function paintETA(){
+    clearTimeout(etaCountdownTimer);
     const valid=eta&&etaTarget===eta.target&&point&&Date.now()<driverMapUntil&&Date.now()<eta.until&&!document.hidden&&!document.prerendering;
     $('driver-eta').hidden=!valid;
     if(!valid)return null;
-    tell('driver-eta-text','預估抵達航廈：'+(eta.minutes<=1?'1 分鐘內':'約 '+eta.minutes+' 分鐘'));
+    tell('driver-eta-text','預估抵達航廈：'+etaCountdownText(eta.minutes,eta.measuredAt));
+    etaCountdownTimer=setTimeout(paintETA,1000);
     tell('driver-eta-time',eta.target+' ・ '+eta.time+' 更新');
     return 'https://www.google.com/maps/embed/v1/place?'+new URLSearchParams({key:eta.embed_key,q:point.lat+','+point.lon,zoom:'16',language:'zh-TW',region:'TW'});
   }
@@ -994,7 +1001,8 @@ if (document.body.dataset.role === 'passenger') {
       if(Number.isFinite(response.retry_after_ms))etaNext=Date.now()+Math.max(1000,Math.min(300000,response.retry_after_ms));
       if(result&&result.target===etaTarget&&Number.isInteger(result.minutes)&&result.minutes>=0&&result.minutes<=360&&/^[A-Za-z0-9_-]{20,100}$/.test(result.embed_key)){
         const validFor=Number.isFinite(response.retry_after_ms)?Math.max(0,Math.min(300000,response.retry_after_ms)):300000;
-        eta={...result,until:Date.now()+validFor,time:taipeiClock.format(new Date())};
+        const measuredAt=Date.now();
+         eta={...result,measuredAt,until:measuredAt+validFor,time:taipeiClock.format(new Date(measuredAt))};
         clearTimeout(etaTimer);etaTimer=setTimeout(()=>{eta=null;paintMap();},validFor);
       }else if(!eta||Date.now()>=eta.until)eta=null;
       paintMap();
@@ -1352,7 +1360,7 @@ if (document.body.dataset.role === 'passenger') {
       passengerNotice(boundElsewhere?'bound':e.status===401?'claim':e.status===404?'invalid':'update_error');
       if(e.status===404||e.status===401)return;
     }finally{updateRunning=false;}
-    if(!passengerTerminal())scheduleUpdate(urgentStateCheck?0:10000);
+    if(!passengerTerminal())scheduleUpdate(urgentStateCheck?0:point&&Date.now()<driverMapUntil&&!document.hidden&&!document.prerendering?8000:10000);
   }
   $('passenger-retry').onclick=()=>{void update();};
   $('claim').onclick=async()=>{

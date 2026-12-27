@@ -17,3 +17,5 @@ point={lat:25.1,lon:121.2};document.hidden=true;paintMap();if(!$('driver-map-gui
 return true;`);
 assert(fixture());
 console.log('PASS: map label, provider-specific map link, fresh/stale indicator, revoked location and background privacy');
+
+const anchor=1000000;assert.equal(context.etaCountdownText(8,anchor,anchor),'約 8 分鐘');assert.equal(context.etaCountdownText(8,anchor,anchor+120000),'約 6 分鐘');assert.equal(context.etaCountdownText(8,anchor,anchor+420000),'1 分鐘內');assert.equal(context.etaCountdownText(8,anchor,anchor+480000),'預估時間已到，請稍候');assert.equal(context.etaCountdownText(8,anchor,anchor+720000),'預估時間已到，請稍候');assert.equal(context.etaCountdownText(8,anchor,anchor-1000),'約 8 分鐘');console.log('PASS: local ETA countdown uses absolute elapsed time, never negative, no arrived claim');
