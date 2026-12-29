@@ -13,7 +13,7 @@ const extract=code.slice(code.indexOf('function createMarkerMap('),code.indexOf(
  const tick=()=>new Promise(r=>setImmediate(r));
  const p={lat:25,lon:121};
  const url='https://www.openstreetmap.org/export/embed.html';
- map.paint(url,false,p,true,config);map.paint(url,false,p,true,config);
+ map.paint(url,false,p,true,config);assert.equal(attrs.src,undefined,'no initial fallback flash');map.paint(url,false,p,true,config);
  await tick();assert.equal(calls,1);assert.equal(attrs.src,'/google-marker-map.html');assert.equal(attrs.sandbox,'allow-scripts');
  const send=(type,source=win,origin='null')=>events[0]({source,origin,data:{type}});
  send('ep-map-ready',{});assert.equal(messages.length,0);
@@ -27,8 +27,13 @@ const extract=code.slice(code.indexOf('function createMarkerMap('),code.indexOf(
  map.paint(url,false,p,true,()=>new Promise(r=>{finish=r}));
  await tick();map.paint(null,false,null,true,config);finish({config:{key:'test'}});await tick();assert.equal(attrs.src,undefined);
  console.log('PASS: late config cannot resurrect revoked location');
+ // A foreground reopen must not flash a fallback before Google is configured.
+ map.paint(url,false,p,true,config);assert.equal(attrs.src,undefined);
+ await tick();assert.equal(attrs.src,'/google-marker-map.html');send('ep-map-ready');send('ep-map-drawn');
+ map.paint(null,false,null,true,config);assert.equal(attrs.src,undefined);
+ console.log('PASS: foreground reopen selects Google directly; background still clears location');
  map.paint(url,false,p,true,config);await tick();send('ep-map-ready');send('ep-map-error');
- map.paint(url,false,p,true,config);assert.equal(attrs.src,url);await tick();assert.equal(calls,2);
+ map.paint(url,false,p,true,config);assert.equal(attrs.src,url);await tick();assert.equal(calls,3);
  console.log('PASS: SDK failure falls back and does not repeatedly reserve');
  const childCode=fs.readFileSync('google-marker-map.js','utf8');
  for(const kind of ['car','person']){

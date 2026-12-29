@@ -214,21 +214,28 @@ function createMarkerMap(frame,kind,changed){
       if(!enabled){clear();point={lat:p.lat,lon:p.lon};}
       else {send();return true;}
     }
+    // Prefer the configured map from the start. Do not flash an OSM/Embed
+    // iframe while obtaining the Google configuration on every foreground open.
+    if(enabled&&!failed){
+      if(mode!=='pending'){
+        mode='pending';frame.removeAttribute('src');
+        busy=true;const epoch=++seq;
+        Promise.resolve().then(request).then(result=>{
+          if(epoch!==seq||!point||mode!=='pending')return;
+          busy=false;
+          if(!result?.config){failed=true;mode='';changed();return;}
+          config=result.config;mode='dynamic';ready=false;drawn=false;last='';
+          frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='strict-origin';
+          frame.src='/google-marker-map.html';
+          timer=setTimeout(()=>{if(mode==='dynamic'&&!drawn){failed=true;clear();changed();}},14000);
+          changed();
+        }).catch(()=>{if(epoch===seq){failed=true;busy=false;mode='';changed();}});
+      }
+      return true;
+    }
+    if(mode==='pending'){clear();point={lat:p.lat,lon:p.lon};}
     mode='fallback';frame.referrerPolicy=google?'strict-origin-when-cross-origin':'no-referrer';
     if(frame.getAttribute('src')!==url)frame.src=url;
-    if(enabled&&!failed&&!busy){
-      busy=true;const epoch=++seq;
-      Promise.resolve().then(request).then(result=>{
-        if(epoch!==seq||!point||mode!=='fallback')return;
-        busy=false;
-        if(!result?.config){failed=true;return;}
-        config=result.config;mode='dynamic';ready=false;drawn=false;last='';
-        frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='strict-origin';
-        frame.src='/google-marker-map.html';
-        timer=setTimeout(()=>{if(mode==='dynamic'&&!drawn){failed=true;clear();changed();}},14000);
-        changed();
-      }).catch(()=>{if(epoch===seq){failed=true;busy=false;}});
-    }
     return Boolean(google);
   }
   return {paint,clear};
