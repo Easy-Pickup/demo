@@ -183,7 +183,7 @@ async function requestMarkerConfig(path,key){
   }catch{return null;}finally{clearTimeout(timeout);}
 }
 function createMarkerMap(frame,kind,changed,notice=null){
-  let mode='',seq=0,busy=false,failed=false,ready=false,drawn=false,config=null,point=null,last='',timer=null,googlePreferred=false;
+  let mode='',seq=0,busy=false,failed=false,ready=false,drawn=false,config=null,point=null,last='',timer=null,googlePreferred=false,vehicleArt='',lastArt='';
   const originalSandbox=frame.getAttribute('sandbox');
   const hideNotice=()=>{
     if(!notice)return;
@@ -200,7 +200,7 @@ function createMarkerMap(frame,kind,changed,notice=null){
     return true;
   }
   const clear=()=>{
-    seq++;busy=false;ready=false;drawn=false;config=null;point=null;last='';clearTimeout(timer);
+    seq++;busy=false;ready=false;drawn=false;config=null;point=null;last='';vehicleArt='';lastArt='';clearTimeout(timer);
     if(mode==='dynamic'){
       frame.contentWindow?.postMessage({type:'ep-map-clear'},'*');
       frame.removeAttribute('src');frame.setAttribute('sandbox',originalSandbox);
@@ -210,8 +210,9 @@ function createMarkerMap(frame,kind,changed,notice=null){
   const send=()=>{
     if(!ready||!point||mode!=='dynamic')return;
     const coord=point.lat+','+point.lon;
-    if(last===coord)return;
-    last=coord;frame.contentWindow?.postMessage({type:'ep-map-point',point,config:{...config,kind}},'*');
+    if(last===coord&&lastArt===vehicleArt)return;
+    last=coord;lastArt=vehicleArt;
+    frame.contentWindow?.postMessage({type:'ep-map-point',point,config:{...config,kind},...(kind==='car'?{vehicleArt}: {})},'*');
   };
   addEventListener('message',e=>{
     if(e.source!==frame.contentWindow||e.origin!=='null'||mode!=='dynamic')return;
@@ -219,12 +220,12 @@ function createMarkerMap(frame,kind,changed,notice=null){
     else if(e.data?.type==='ep-map-drawn'){drawn=true;clearTimeout(timer);changed();}
     else if(e.data?.type==='ep-map-error'){failed=true;clear();changed();}
   });
-  function paint(url,google,p,enabled,request){
+  function paint(url,google,p,enabled,request,art=''){
     if(!url||!p){
       clear();googlePreferred=false;failed=false;hideNotice();frame.hidden=true;frame.removeAttribute('src');return false;
     }
     if(enabled)googlePreferred=true;
-    hideNotice();frame.hidden=false;point={lat:p.lat,lon:p.lon};
+    hideNotice();frame.hidden=false;point={lat:p.lat,lon:p.lon};vehicleArt=kind==='car'&&typeof art==='string'&&art.length<=65536&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(art)?art:'';
     if(mode==='dynamic'){
       if(!enabled){clear();point={lat:p.lat,lon:p.lon};}
       else {send();return true;}
@@ -261,7 +262,7 @@ function createMarkerMap(frame,kind,changed,notice=null){
     // Reuse only a successfully loaded, sandboxed map. No new positions
     // while hidden; explicit revoke/expiry/trip change still unloads it.
     if(mode==='dynamic'&&drawn){
-      point=null;last='';
+      point=null;last='';vehicleArt='';lastArt='';
       frame.contentWindow?.postMessage({type:'ep-map-clear'},'*');
     }else{
       clear();frame.removeAttribute('src');
@@ -347,6 +348,33 @@ const carPhotoKey='ep-driver-photo-v1';
 const photoPayloadMax=87384;
 function photoSource(jpeg){
   return typeof jpeg==='string'&&jpeg.length<=photoPayloadMax&&/^\/9j[A-Za-z0-9+/]+={0,2}$/.test(jpeg)?'data:image/jpeg;base64,'+jpeg:'';
+}
+// Only a tiny derived image of the already passenger-visible configured photo
+// enters the map iframe. No account, plate, trip, or original photo metadata.
+function vehicleMarkerThumbnail(img){
+  try{
+    if(!img?.naturalWidth||!img.naturalHeight)return '';
+    const c=document.createElement('canvas'),scale=Math.min(128/img.naturalWidth,88/img.naturalHeight,1);
+    c.width=Math.max(1,Math.round(img.naturalWidth*scale));c.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const ctx=c.getContext('2d');if(!ctx)return '';
+    ctx.drawImage(img,0,0,c.width,c.height);
+    // Remove only connected light neutral background, never interior highlights.
+    const pixels=ctx.getImageData(0,0,c.width,c.height),a=pixels.data,w=c.width,h=c.height,visited=new Uint8Array(w*h),stack=[];
+    for(let x=0;x<w;x++){stack.push(x,(h-1)*w+x);}
+    for(let y=0;y<h;y++){stack.push(y*w,y*w+w-1);}
+    while(stack.length){
+      const i=stack.pop();if(visited[i])continue;visited[i]=1;const k=i*4;
+      if(Math.min(a[k],a[k+1],a[k+2])<211||Math.max(a[k],a[k+1],a[k+2])-Math.min(a[k],a[k+1],a[k+2])>23)continue;
+      a[k+3]=0;const x=i%w,y=Math.floor(i/w);
+      if(x)stack.push(i-1);if(x<w-1)stack.push(i+1);if(y)stack.push(i-w);if(y<h-1)stack.push(i+w);
+    }
+    let x0=w,y0=h,x1=-1,y1=-1;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(a[(y*w+x)*4+3]){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}
+    if(x1<x0||y1<y0)return '';
+    ctx.putImageData(pixels,0,0);
+    const out=document.createElement('canvas');out.width=x1-x0+1;out.height=y1-y0+1;out.getContext('2d').drawImage(c,x0,y0,out.width,out.height,0,0,out.width,out.height);
+    const src=out.toDataURL('image/png');return src.length<=65536?src:'';
+  }catch{return '';}
 }
 function paintCarPhoto(id,jpeg){
   const img=$(id), src=photoSource(jpeg);
@@ -1040,12 +1068,12 @@ if (document.body.dataset.role === 'passenger') {
       paintPassengerReceipt($(id),value,!message&&latestReceiptConfirmed,!message?latestReceiptTime:'');
   });
   const passengerChat=makeRideChat('passenger','driver-contact','call','text-driver',passengerStatus.set);
-  let passengerPhotoVersion='', passengerPhotoRequest=0, passengerPhotoReady=false;
+  let passengerPhotoVersion='', passengerPhotoRequest=0, passengerPhotoReady=false, passengerMarkerArt='';
   async function passengerPhoto(version=''){
     if(version===passengerPhotoVersion)return;
     passengerPhotoVersion=version;
     const request=++passengerPhotoRequest, img=$('passenger-car-photo');
-    passengerPhotoReady=false;img.removeAttribute('src');paintCarIdentity();
+    passengerPhotoReady=false;passengerMarkerArt='';img.removeAttribute('src');paintCarIdentity();if(point)paintMap();
     if(!version)return;
     try{
       const photo=await api('/api/passenger/vehicle-photo',key);
@@ -1061,7 +1089,7 @@ if (document.body.dataset.role === 'passenger') {
         }
       }
       if(request!==passengerPhotoRequest)return;
-      passengerPhotoReady=true;paintCarIdentity();
+      passengerPhotoReady=true;passengerMarkerArt=vehicleMarkerThumbnail(img);paintCarIdentity();if(point)paintMap();
     }catch{if(request===passengerPhotoRequest)passengerPhotoVersion='';}
   }
   let point=null, driverMapUntil=0, driverMapDay='', lastTripDay='', expiryTimer=null, isDeparture=false, markerMapEnabled=false;
@@ -1202,7 +1230,7 @@ if (document.body.dataset.role === 'passenger') {
     const hidden=document.hidden||document.prerendering;
     if(hidden&&point){markerMap.suspend();$('driver-map-last').hidden=true;paintDriverMapGuide(null,false);driverPanel();return;}
     const url=google||(!hidden&&point?osmUrl(point,true):null);
-    const displayedGoogle=markerMap.paint(url,google,point,markerMapEnabled,()=>requestMarkerConfig('/api/passenger/map-config',key));
+    const displayedGoogle=markerMap.paint(url,google,point,markerMapEnabled,()=>requestMarkerConfig('/api/passenger/map-config',key),passengerMarkerArt);
     $('driver-map-last').hidden=!url||Date.now()<driverMapUntil;paintDriverMapGuide(url,displayedGoogle);
     driverPanel();
   }

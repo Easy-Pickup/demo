@@ -23,6 +23,11 @@ const extract=code.slice(code.indexOf('function createMarkerMap('),code.indexOf(
  map.suspend();assert.equal(frame.hidden,true);assert.equal(attrs.src,'/google-marker-map.html');assert.equal(messages.at(-1).msg.type,'ep-map-clear');
  map.suspend();map.paint(url,false,{lat:25.039,lon:121},true,config);assert.equal(frame.hidden,false);assert.equal(messages.at(-1).msg.point.lat,25.039);assert.equal(calls,1);
  assert.equal(calls,1);assert.equal(attrs.src,'/google-marker-map.html');assert.equal(messages.at(-1).msg.point.lat,25.039);
+ const custom='data:image/png;base64,iVBORw0KGgo=';
+ map.paint(url,false,{lat:25.039,lon:121},true,config,custom);
+ assert.equal(messages.at(-1).msg.vehicleArt,custom);assert.equal(calls,1);
+ map.paint(url,false,{lat:25.039,lon:121},true,config,'');
+ assert.equal(messages.at(-1).msg.vehicleArt,'');assert.equal(calls,1);
  map.paint(null,false,null,true,config);assert.equal(frame.hidden,true);assert.equal(attrs.src,undefined);assert.equal(messages.at(-1).msg.type,'ep-map-clear');assert.equal(attrs.sandbox,'allow-scripts allow-same-origin allow-popups');
  console.log('PASS: one charged-map reservation per session, 40 updates do not reload, isolation, revoked location cleared');
  let finish;
@@ -50,11 +55,16 @@ const extract=code.slice(code.indexOf('function createMarkerMap('),code.indexOf(
   const google={maps:{importLibrary:async(name)=>name==='maps'?{Map:class{constructor(n,o){mapCalls.push(o)}panTo(p){this.position=p}addListener(n,fn){if(n==="tilesloaded")queueMicrotask(fn)}}}:{AdvancedMarkerElement:class{constructor(o){markerCalls.push(o);Object.assign(this,o)}}}}};
   const c={location:{href:'https://example.test/google-marker-map.html'},URL,URLSearchParams,parent,document,google,window:{google},setTimeout,clearTimeout,addEventListener:(t,f)=>listeners.push(f)};
   vm.runInNewContext(childCode,c);
-  const message=(point,source=parent,origin='https://example.test')=>listeners[0]({source,origin,data:{type:'ep-map-point',point,config:{key:'test-public-js-key-00000000000',map_id:'test-map-id',kind}}});
+  const message=(point,source=parent,origin='https://example.test',vehicleArt='')=>listeners[0]({source,origin,data:{type:'ep-map-point',point,vehicleArt,config:{key:'test-public-js-key-00000000000',map_id:'test-map-id',kind}}});
   message(p,{},'https://example.test');assert.equal(mapCalls.length,0);
   message(p);await tick();assert.equal(mapCalls.length,1);assert.equal(markerCalls.length,1);assert.equal(markerCalls[0].content.className.endsWith(' person'),kind==='person');assert(markerCalls[0].content.children[0].attrs.src.startsWith('data:image/png;base64,'));assert.equal(markerCalls[0].content.children[0].attrs['aria-hidden'],'true');
   message({lat:25.1,lon:121.1});await tick();assert.equal(mapCalls.length,1);assert.equal(markerCalls.length,1);
   assert.equal(sent.at(-1).msg.type,'ep-map-drawn');
+  const before=markerCalls[0].content.children[0].attrs.src;
+  message({lat:25.1,lon:121.1},parent,'https://example.test','data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(markerCalls[0].content.children[0].attrs.src,kind==='car'?'data:image/png;base64,iVBORw0KGgo=':before);
+  listeners[0]({source:parent,origin:'https://example.test',data:{type:'ep-map-clear'}});
+  assert.equal(markerCalls[0].content.children[0].attrs.src,before);assert.equal(markerCalls.length,1);
  }
  const fix=(timestamp,latitude,longitude,accuracy)=>({timestamp,coords:{latitude,longitude,accuracy}});
  const a=fix(100000,25.0797,121.2342,10);
