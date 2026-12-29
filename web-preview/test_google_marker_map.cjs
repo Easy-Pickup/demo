@@ -20,6 +20,8 @@ const extract=code.slice(code.indexOf('function createMarkerMap('),code.indexOf(
  send('ep-map-ready');assert.equal(messages.length,1);assert.equal(messages[0].msg.config.kind,'car');assert.equal(messages[0].msg.point.lat,25);
  send('ep-map-drawn');
  for(let i=0;i<40;i++)map.paint(url,false,{lat:25+i/1000,lon:121},true,config);
+ map.suspend();assert.equal(frame.hidden,true);assert.equal(attrs.src,'/google-marker-map.html');assert.equal(messages.at(-1).msg.type,'ep-map-clear');
+ map.suspend();map.paint(url,false,{lat:25.039,lon:121},true,config);assert.equal(frame.hidden,false);assert.equal(messages.at(-1).msg.point.lat,25.039);assert.equal(calls,1);
  assert.equal(calls,1);assert.equal(attrs.src,'/google-marker-map.html');assert.equal(messages.at(-1).msg.point.lat,25.039);
  map.paint(null,false,null,true,config);assert.equal(frame.hidden,true);assert.equal(attrs.src,undefined);assert.equal(messages.at(-1).msg.type,'ep-map-clear');assert.equal(attrs.sandbox,'allow-scripts allow-same-origin allow-popups');
  console.log('PASS: one charged-map reservation per session, 40 updates do not reload, isolation, revoked location cleared');
@@ -50,5 +52,12 @@ const extract=code.slice(code.indexOf('function createMarkerMap('),code.indexOf(
   message({lat:25.1,lon:121.1});await tick();assert.equal(mapCalls.length,1);assert.equal(markerCalls.length,1);
   assert.equal(sent.at(-1).msg.type,'ep-map-drawn');
  }
+ const fix=(timestamp,latitude,longitude,accuracy)=>({timestamp,coords:{latitude,longitude,accuracy}});
+ const a=fix(100000,25.0797,121.2342,10);
+ assert(!ctx.driverFixIsUsable(fix(99999,24.84,120.93,10),a));
+ assert(!ctx.driverFixIsUsable(fix(100001,24.84,120.93,1000),a));
+ assert(ctx.driverFixIsUsable(fix(100002,25.06,121.23,10),a));
+ assert(ctx.driverFixIsUsable(fix(145001,24.84,120.93,1000),a));
+ console.log('PASS: older and conflicting coarse fixes cannot replace recent accurate GPS');
  console.log('PASS: mocked Maps SDK car and person, marker updates without constructing new map');
 })().catch(e=>{console.error(e);process.exitCode=1});

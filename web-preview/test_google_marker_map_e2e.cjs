@@ -25,20 +25,39 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  await d.locator('#refresh').click();await d.locator('#trip-tabs button').filter({hasText:'ZZ111'}).click();await d.locator('#manage').waitFor({state:'visible'});
  await p.goto(origin+'/p#'+ride.passenger.slice(0,22));await p.locator('#claim').click();await p.locator('#rider').waitFor({state:'visible'});
  const prefix='/api/driver/rides/'+ride.id;
- await dctx.grantPermissions(['geolocation']);await dctx.setGeolocation({latitude:25,longitude:121,accuracy:12});
+ await dctx.grantPermissions(['geolocation']);await dctx.setGeolocation({latitude:25.0600,longitude:121.2300,accuracy:10});
  if(!(await d.locator('#start').isVisible()))await d.locator('#driver-location summary').click();
  await d.locator('#start').click();
  const pf=p.frameLocator('#mapframe');await pf.locator('.ep-map-marker:not(.person)').waitFor({state:'visible',timeout:25000});
- assert.equal(await pf.locator('#map').getAttribute('data-loads'),'1');assert.equal(etaCalls,0);assert.equal(configCalls,1);
+ assert.equal(await pf.locator('#map').getAttribute('data-loads'),'1');assert.equal(etaCalls,0);assert.equal(configCalls,1);await pf.locator('#map[data-center*="25.06"]').waitFor();
+ // Passenger GPS override is isolated from the driver's browser GPS source.
+ await pctx.grantPermissions(['geolocation']);await pctx.setGeolocation({latitude:25.0797,longitude:121.2342,accuracy:10});
+ await p.locator('#send-point').click();await p.locator('#clear-point').waitFor({state:'visible'});
+ const df=d.frameLocator('#rider-frame');await df.locator('.ep-map-marker.person').waitFor({state:'visible',timeout:25000});
+ assert.equal(await df.locator('#map').getAttribute('data-loads'),'1');assert.equal(configCalls,2);assert.equal(sdkLoads,2);assert.equal(fallbackLoads,0);
+ await df.locator('#map[data-center*="25.0797"]').waitFor();
+ assert.equal(await pf.locator('.ep-map-marker.person').count(),0);
+ assert.equal(await df.locator('.ep-map-marker:not(.person)').count(),0);
  // GPS watch throttles to eight seconds; wait before simulating another fix.
  await new Promise(r=>setTimeout(r,8500));
  await dctx.setGeolocation({latitude:25.0797,longitude:121.2342,accuracy:10});
- await pf.locator('#map[data-center*="25.0797"]').waitFor({timeout:20000});assert.equal(await pf.locator('#map').getAttribute('data-loads'),'1');assert.equal(configCalls,1);
- const shared=await pctx.request.post(origin+'/api/passenger/point',{headers:{Authorization:'Bearer '+ride.passenger.slice(0,22)},data:{lat:25.02,lon:121.02,accuracy:9,map_allowed:true,navigation_allowed:true}});assert(shared.ok(),await shared.text());
- const df=d.frameLocator('#rider-frame');await df.locator('.ep-map-marker.person').waitFor({state:'visible',timeout:25000});
- assert.equal(await df.locator('#map').getAttribute('data-loads'),'1');assert.equal(configCalls,2);assert.equal(sdkLoads,2);assert.equal(fallbackLoads,0);
+ await pf.locator('#map[data-center*="25.0797"]').waitFor({timeout:20000});assert.equal(await pf.locator('#map').getAttribute('data-loads'),'1');assert.equal(configCalls,2);
+ await df.locator('#map[data-center*="25.0797"]').waitFor();
+ await d.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));});
+ await d.locator('#rider-frame').waitFor({state:'hidden'});
+ assert.equal(await d.locator('#rider-frame').getAttribute('src'),'/google-marker-map.html');
+ await d.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.dispatchEvent(new Event('visibilitychange'));});
+ await df.locator('.ep-map-marker.person').waitFor({state:'visible'});assert.equal(await df.locator('#map').getAttribute('data-loads'),'1');assert.equal(configCalls,2);assert.equal(sdkLoads,2);
+ await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));});
+ await p.locator('#mapframe').waitFor({state:'hidden'});assert.equal(await p.locator('#mapframe').getAttribute('src'),'/google-marker-map.html');
+ // Leave the simulated vehicle at the airport through at least one GPS resample.
+ await new Promise(r=>setTimeout(r,25000));
+ await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.dispatchEvent(new Event('visibilitychange'));});
+ await pf.locator('.ep-map-marker:not(.person)').waitFor({state:'visible'});
+ await pf.locator('#map[data-center*="25.0797"]').waitFor();assert.equal(await pf.locator('#map').getAttribute('data-loads'),'1');
+ assert.equal(configCalls,2);assert.equal(sdkLoads,2);assert.equal(fallbackLoads,0);
  await d.locator('#pause').click();await p.locator('#mapframe').waitFor({state:'hidden',timeout:15000});assert.equal(await p.locator('#mapframe').getAttribute('src'),null);
  const clear=await pctx.request.post(origin+'/api/passenger/point',{headers:{Authorization:'Bearer '+ride.passenger.slice(0,22)},data:{clear:true}});assert(clear.ok());await d.locator('#rider-frame').waitFor({state:'hidden',timeout:20000});
- assert.deepEqual(errors,[]);assert.equal(etaCalls,0);console.log('PASS: real browser, sandboxed mocked Google SDK: both roles, no ETA calls before readiness, real driver GPS event moves marker without reload or OSM flash, revoke removes both maps');
+ assert.deepEqual(errors,[]);assert.equal(etaCalls,0);console.log('PASS: real browser, sandboxed mocked Google SDK: both roles, no ETA calls before readiness, separate passenger/driver GPS overrides, tab suspend/resume, 25-second resample without position reversal or map reload, revoke clears both');
  }finally{if(browser)await browser.close();server.kill();await new Promise(r=>server.once('exit',r));const resolved=fs.realpathSync(temp);assert.equal(path.dirname(resolved),fs.realpathSync(os.tmpdir()));assert(path.basename(resolved).startsWith('ep-marker-map-'));fs.rmSync(resolved,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});

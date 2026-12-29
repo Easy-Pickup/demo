@@ -238,7 +238,30 @@ function createMarkerMap(frame,kind,changed){
     if(frame.getAttribute('src')!==url)frame.src=url;
     return Boolean(google);
   }
-  return {paint,clear};
+  function suspend(){
+    frame.hidden=true;
+    // Reuse only a successfully loaded, sandboxed map. No new positions
+    // while hidden; explicit revoke/expiry/trip change still unloads it.
+    if(mode==='dynamic'&&drawn){
+      point=null;last='';
+      frame.contentWindow?.postMessage({type:'ep-map-clear'},'*');
+    }else{
+      clear();frame.removeAttribute('src');
+    }
+  }
+  return {paint,clear,suspend};
+}
+// Watch and one-shot position callbacks may arrive out of capture order.
+function driverFixIsUsable(next,previous){
+  if(!previous||!Number.isFinite(next?.timestamp)||!Number.isFinite(previous.timestamp))return true;
+  if(next.timestamp<previous.timestamp)return false;
+  const a=next.coords,b=previous.coords;
+  if(next.timestamp===previous.timestamp&&(a.latitude!==b.latitude||a.longitude!==b.longitude))return false;
+  if(next.timestamp-previous.timestamp<45000&&b.accuracy<=100&&a.accuracy>Math.max(200,b.accuracy*4)){
+    const lat=(a.latitude-b.latitude)*111000,lon=(a.longitude-b.longitude)*111000*Math.cos(b.latitude*Math.PI/180);
+    if(Math.hypot(lat,lon)>Math.max(200,a.accuracy*2+b.accuracy))return false;
+  }
+  return true;
 }
 function passengerUrl(invite, origin, waitPage) {
   if(!/^[A-Za-z0-9_-]{43}$/.test(invite))return '';
@@ -1158,7 +1181,9 @@ if (document.body.dataset.role === 'passenger') {
   }
   function paintMap() {
     const google=paintETA();
-    const url=google||(!document.hidden&&!document.prerendering&&point?osmUrl(point,true):null);
+    const hidden=document.hidden||document.prerendering;
+    if(hidden&&point){markerMap.suspend();$('driver-map-last').hidden=true;paintDriverMapGuide(null,false);driverPanel();return;}
+    const url=google||(!hidden&&point?osmUrl(point,true):null);
     const displayedGoogle=markerMap.paint(url,google,point,markerMapEnabled,()=>requestMarkerConfig('/api/passenger/map-config',key));
     $('driver-map-last').hidden=!url||Date.now()<driverMapUntil;paintDriverMapGuide(url,displayedGoogle);
     driverPanel();
@@ -2093,6 +2118,9 @@ if (document.body.dataset.role === 'passenger') {
     const active=riderUrl&&!document.hidden&&!document.prerendering&&!$('manage').hidden;
     const frame=$('rider-frame');
     frame.title=active&&Date.now()>=riderMapUntil?'乘客最後分享的位置':'乘客回傳位置地圖';
+    if(!active&&riderUrl&&riderMapPoint&&!$('manage').hidden&&(document.hidden||document.prerendering)){
+      riderMarkerMap.suspend();return;
+    }
     riderMarkerMap.paint(active?riderUrl:null,false,riderMapPoint,riderMarkerEnabled,
       ()=>requestMarkerConfig('/api/driver/rides/'+current.id+'/map-config',null));
   }
@@ -3108,7 +3136,7 @@ if (document.body.dataset.role === 'passenger') {
   $('sms').onclick=()=>{if(!$('sms').disabled) return copyField('message');};
   function requestDriverPosition(push,error=()=>{}, fresh=false){
     navigator.geolocation.getCurrentPosition?.(push,error,
-      {enableHighAccuracy:true,maximumAge:fresh?0:10000,timeout:15000});
+      {enableHighAccuracy:true,maximumAge:0,timeout:15000});
   }
   $('start').onclick=()=>startDriverPosition();
   async function startDriverPosition(resumeTab=''){
@@ -3122,7 +3150,7 @@ if (document.body.dataset.role === 'passenger') {
       autoUntilFirst=false;stopWatch();paintDriverSharing();
       driverStatus.set('gps','請手動繼續定位');
     }
-    let firstPoint=null, firstError=null, locate=null, reportError=null;
+    let firstPoint=null, firstError=null, locate=null, reportError=null, lastAcceptedFix=null;
     // Begin the first fresh GPS request during the click, even before the server responds.
     function firstFix(p){
       if(seq!==session||current?.id!==id||document.hidden)return;
@@ -3147,10 +3175,12 @@ if (document.body.dataset.role === 'passenger') {
       stream=result.stream;current.active=true;last=0;pending=false;
       const pushPosition=async(p)=>{
         if(seq!==session||document.hidden||Date.now()-last<8000||pending)return;
+        if(!driverFixIsUsable(p,lastAcceptedFix))return;
         pending=true;
         try{
           const {latitude,longitude,accuracy}=p.coords;
           await command('point',{lat:latitude,lon:longitude,accuracy,stream},id);
+          lastAcceptedFix=p;
           if(seq===session&&!document.hidden){
             autoUntilFirst=false;autoResuming=false;clearTimeout(resumeFixTimer);resumeFixTimer=null;rememberLocationResume(id);
             last=Date.now();driverGPSUpdated=last;clearTimeout(gpsFreshTimer);
@@ -3202,7 +3232,7 @@ if (document.body.dataset.role === 'passenger') {
       pushDriverPosition=pushPosition;locate=pushPosition;reportError=locationError;
       if(document.hidden&&autoUntilFirst){failedResume();return;}
       watch=navigator.geolocation.watchPosition(pushPosition,locationError,
-        {enableHighAccuracy:true,maximumAge:autoUntilFirst?0:10000,timeout:20000});
+        {enableHighAccuracy:true,maximumAge:0,timeout:20000});
       if(autoUntilFirst){
         resumeFixTimer=setTimeout(failedResume,16000);
         requestDriverPosition(pushPosition,locationError,true);
