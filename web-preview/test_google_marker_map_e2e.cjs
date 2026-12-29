@@ -14,7 +14,7 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  for(const c of [dctx,pctx]){
   await c.addInitScript(()=>{const start=Date.now(),base=Date.parse('2026-12-23T17:50:00+08:00'),real=Date.now.bind(Date);Date.now=()=>base+real()-start});
   await c.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort());
-  await c.route('https://maps.googleapis.com/maps/api/js?*',r=>{sdkLoads++;return r.fulfill({status:200,contentType:'application/javascript',body:sdk})});
+  await c.route('https://maps.googleapis.com/maps/api/js?*',r=>{sdkLoads++;if(process.env.EP_FAIL_MAP)return r.abort();return r.fulfill({status:200,contentType:'application/javascript',body:sdk})});
   await c.route('https://www.google.com/maps/embed/**',r=>r.fulfill({status:200,contentType:'text/html',body:'Google embed mock'}));
   await c.route('https://www.openstreetmap.org/**',r=>{fallbackLoads++;return r.fulfill({status:200,contentType:'text/html',body:'OSM mock'})});
  }
@@ -28,6 +28,22 @@ let output='';server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>p
  await dctx.grantPermissions(['geolocation']);await dctx.setGeolocation({latitude:25.0600,longitude:121.2300,accuracy:10});
  if(!(await d.locator('#start').isVisible()))await d.locator('#driver-location summary').click();
  await d.locator('#start').click();
+ if(process.env.EP_FAIL_MAP){
+   await p.locator('#driver-map-unavailable').waitFor({state:'visible',timeout:30000});
+   assert.equal(await p.locator('#mapframe').getAttribute('src'),null);
+   assert((await p.locator('#driver-map-open').getAttribute('href')).startsWith('https://www.google.com/maps/search/'));
+   await pctx.grantPermissions(['geolocation']);await pctx.setGeolocation({latitude:25.0797,longitude:121.2342,accuracy:10});
+   await p.locator('#send-point').click();await p.locator('#clear-point').waitFor({state:'visible'});
+   await d.locator('#rider-map-unavailable').waitFor({state:'visible',timeout:30000});
+   assert.equal(await d.locator('#rider-frame').getAttribute('src'),null);
+   assert((await d.locator('#rider-map-unavailable a').getAttribute('href')).startsWith('https://www.google.com/maps/search/'));
+   assert.equal(fallbackLoads,0);assert.equal(configCalls,2);
+   await d.locator('#pause').click();await p.locator('#driver-map-unavailable').waitFor({state:'hidden',timeout:15000});
+   assert.equal(await p.locator('#driver-map-open').getAttribute('href'),null);
+   await p.locator('#clear-point').click();await d.locator('#rider-map-unavailable').waitFor({state:'hidden',timeout:20000});
+   assert.equal(await d.locator('#rider-map-unavailable a').getAttribute('href'),null);assert.equal(fallbackLoads,0);
+   console.log('PASS: both Google SDK failures preserve direct Google links, never load OSM, revocation removes links');return;
+ }
  const pf=p.frameLocator('#mapframe');await pf.locator('.ep-map-marker:not(.person)').waitFor({state:'visible',timeout:25000});
  assert.equal(await pf.locator('#map').getAttribute('data-loads'),'1');assert.equal(etaCalls,0);assert.equal(configCalls,1);await pf.locator('#map[data-center*="25.06"]').waitFor();
  // Passenger GPS override is isolated from the driver's browser GPS source.

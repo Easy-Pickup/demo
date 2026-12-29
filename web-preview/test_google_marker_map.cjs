@@ -8,7 +8,7 @@ const extract=code.slice(code.indexOf('function createMarkerMap('),code.indexOf(
  const ctx=vm.createContext({addEventListener:(t,f)=>events.push(f),setTimeout,clearTimeout,Promise,console});
  vm.runInContext(extract,ctx);
  let calls=0,changes=0;
- const map=ctx.createMarkerMap(frame,'car',()=>changes++);
+ const noticeLink={removeAttribute(k){delete this[k]}};const notice={hidden:true,querySelector:()=>noticeLink};const map=ctx.createMarkerMap(frame,'car',()=>changes++,notice);
  const config=()=>{calls++;return {config:{key:'test-public-js-key-00000000000',map_id:'test-map-id'}}};
  const tick=()=>new Promise(r=>setImmediate(r));
  const p={lat:25,lon:121};
@@ -35,8 +35,12 @@ const extract=code.slice(code.indexOf('function createMarkerMap('),code.indexOf(
  map.paint(null,false,null,true,config);assert.equal(attrs.src,undefined);
  console.log('PASS: foreground reopen selects Google directly; background still clears location');
  map.paint(url,false,p,true,config);await tick();send('ep-map-ready');send('ep-map-error');
- map.paint(url,false,p,true,config);assert.equal(attrs.src,url);await tick();assert.equal(calls,3);
- console.log('PASS: SDK failure falls back and does not repeatedly reserve');
+ map.paint(url,false,p,true,config);assert.equal(attrs.src,undefined);assert.equal(notice.hidden,false);assert(noticeLink.href.startsWith('https://www.google.com/maps/search/'));await tick();assert.equal(calls,3);
+ map.paint(url,false,{lat:25.0797,lon:121.2342},false,config);assert.equal(attrs.src,undefined);assert(noticeLink.href.includes('25.0797'));
+ map.suspend();assert.equal(notice.hidden,true);assert.equal(noticeLink.href,undefined);
+ map.paint(null,false,null,true,config);assert.equal(notice.hidden,true);assert.equal(noticeLink.href,undefined);
+ map.paint(url,false,p,false,config);assert.equal(attrs.src,url);
+ console.log('PASS: configured Google never falls back to OSM, Google link updates and clears; unconfigured legacy mode preserved');
  const childCode=fs.readFileSync('google-marker-map.js','utf8');
  for(const kind of ['car','person']){
   const sent=[],mapCalls=[],markerCalls=[],listeners=[];

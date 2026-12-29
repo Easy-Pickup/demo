@@ -182,9 +182,23 @@ async function requestMarkerConfig(path,key){
     return reply.ok?await reply.json():null;
   }catch{return null;}finally{clearTimeout(timeout);}
 }
-function createMarkerMap(frame,kind,changed){
-  let mode='',seq=0,busy=false,failed=false,ready=false,drawn=false,config=null,point=null,last='',timer=null;
+function createMarkerMap(frame,kind,changed,notice=null){
+  let mode='',seq=0,busy=false,failed=false,ready=false,drawn=false,config=null,point=null,last='',timer=null,googlePreferred=false;
   const originalSandbox=frame.getAttribute('sandbox');
+  const hideNotice=()=>{
+    if(!notice)return;
+    notice.hidden=true;
+    notice.querySelector('a')?.removeAttribute('href');
+  };
+  function googleUnavailable(p){
+    frame.hidden=true;frame.removeAttribute('src');
+    if(notice){
+      const link=notice.querySelector('a');
+      if(link)link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.lat+','+p.lon);
+      notice.hidden=false;
+    }
+    return true;
+  }
   const clear=()=>{
     seq++;busy=false;ready=false;drawn=false;config=null;point=null;last='';clearTimeout(timer);
     if(mode==='dynamic'){
@@ -207,9 +221,10 @@ function createMarkerMap(frame,kind,changed){
   });
   function paint(url,google,p,enabled,request){
     if(!url||!p){
-      clear();frame.hidden=true;frame.removeAttribute('src');return false;
+      clear();googlePreferred=false;failed=false;hideNotice();frame.hidden=true;frame.removeAttribute('src');return false;
     }
-    frame.hidden=false;point={lat:p.lat,lon:p.lon};
+    if(enabled)googlePreferred=true;
+    hideNotice();frame.hidden=false;point={lat:p.lat,lon:p.lon};
     if(mode==='dynamic'){
       if(!enabled){clear();point={lat:p.lat,lon:p.lon};}
       else {send();return true;}
@@ -234,12 +249,15 @@ function createMarkerMap(frame,kind,changed){
       return true;
     }
     if(mode==='pending'){clear();point={lat:p.lat,lon:p.lon};}
+    // Once configured for Google, never silently change to OSM/Embed. An
+    // actual SDK/config failure keeps a direct Google link to the valid point.
+    if(googlePreferred){mode='unavailable';return googleUnavailable(p);}
     mode='fallback';frame.referrerPolicy=google?'strict-origin-when-cross-origin':'no-referrer';
     if(frame.getAttribute('src')!==url)frame.src=url;
     return Boolean(google);
   }
   function suspend(){
-    frame.hidden=true;
+    hideNotice();frame.hidden=true;
     // Reuse only a successfully loaded, sandboxed map. No new positions
     // while hidden; explicit revoke/expiry/trip change still unloads it.
     if(mode==='dynamic'&&drawn){
@@ -1047,7 +1065,7 @@ if (document.body.dataset.role === 'passenger') {
     }catch{if(request===passengerPhotoRequest)passengerPhotoVersion='';}
   }
   let point=null, driverMapUntil=0, driverMapDay='', lastTripDay='', expiryTimer=null, isDeparture=false, markerMapEnabled=false;
-  const markerMap=createMarkerMap($('mapframe'),'car',()=>paintMap());
+  const markerMap=createMarkerMap($('mapframe'),'car',()=>paintMap(),$('driver-map-unavailable'));
   let eta=null, etaTarget='', etaNext=0, etaBusy=false, etaEpoch=0, etaTimer=null, etaCountdownTimer=null, etaSuspendedPoint=null;
   function clearETA(){
     etaEpoch++;eta=null;etaTarget='';etaSuspendedPoint=null;clearTimeout(etaTimer);clearTimeout(etaCountdownTimer);
@@ -1155,7 +1173,7 @@ if (document.body.dataset.role === 'passenger') {
   function driverPanel(){
     const state=$('contact-fallback').dataset.state;
     const exclusive=state!=='active';
-    $('driver-panel').hidden=exclusive||($('driver-contact').hidden&&!hasVehicle&&$('mapframe').hidden);
+    $('driver-panel').hidden=exclusive||($('driver-contact').hidden&&!hasVehicle&&$('mapframe').hidden&&$('driver-map-guide').hidden);
   }
   function showContact(phone,line) {
     passengerChat.setPhone(phone);passengerChat.setLine(line);
@@ -2113,7 +2131,7 @@ if (document.body.dataset.role === 'passenger') {
     options.hidden=!parsed.rows.length;
   }
   let riderTimer=null, riderRevision=0, riderUrl=null, riderMapUntil=0, riderMapTimer=null, remoteSharingTimer=null, riderMapPoint=null, riderMarkerEnabled=false;
-  const riderMarkerMap=createMarkerMap($('rider-frame'),'person',()=>paintRiderMap());
+  const riderMarkerMap=createMarkerMap($('rider-frame'),'person',()=>paintRiderMap(),$('rider-map-unavailable'));
   function paintRiderMap() {
     const active=riderUrl&&!document.hidden&&!document.prerendering&&!$('manage').hidden;
     const frame=$('rider-frame');
