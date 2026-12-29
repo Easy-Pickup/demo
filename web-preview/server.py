@@ -21,7 +21,7 @@ import urllib.parse
 from pathlib import Path
 from http.cookies import SimpleCookie, CookieError
 from ride_store import RideStore
-from google_eta import GoogleETA, ETA_INTERVAL
+from google_eta import GoogleETA, ETA_INTERVAL, valid_key
 from flight_capacity import model_for, capacity
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIServer, WSGIRequestHandler, make_server
@@ -41,7 +41,10 @@ STATIC = {'/': ('driver.html', 'text/html'), '/p': ('passenger.html', 'text/html
           '/help': ('help.html', 'text/html'), '/ui.js': ('ui.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'),
           '/line-brand.png': ('line-brand.png', 'image/png'),
           '/pickup-status.css': ('pickup-status.css', 'text/css'),
-          '/driver-welcome.webp': ('driver-welcome.webp', 'image/webp')}
+          '/driver-welcome.webp': ('driver-welcome.webp', 'image/webp'),
+          '/google-marker-map.html': ('google-marker-map.html', 'text/html'),
+          '/google-marker-map.js': ('google-marker-map.js', 'text/javascript'),
+          '/google-marker-map.css': ('google-marker-map.css', 'text/css')}
 FLIGHT = re.compile(r'(?=[A-Z0-9]{2}[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[0-9]{1,4}[A-Z]?\Z')
 PASSENGER_STAGES = frozenset(('deplaned','passport','bags','bags_collected','ready_for_pickup','customs','hall','shopping'))
 DEPARTURE_STAGES = frozenset({'getting_ready','at_pickup'})
@@ -57,7 +60,7 @@ HEADERS = [
     ('X-Content-Type-Options','nosniff'),
     ('X-Frame-Options','DENY'),
     ('Permissions-Policy','geolocation=(self)'),
-    ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; frame-src https://www.openstreetmap.org https://www.google.com"),
+    ('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; frame-src 'self' https://www.openstreetmap.org https://www.google.com"),
 ]
 
 def stamp(v):
@@ -1117,6 +1120,10 @@ class Pickup:
         self.driver_sessions = {}
         self.store = store
         self.google_eta = google_eta if google_eta is not None else GoogleETA(store)
+        self.js_map_key=valid_key(os.getenv('PICKUP_GOOGLE_JS_KEY',''))
+        map_id=os.getenv('PICKUP_GOOGLE_MAP_ID','')
+        self.js_map_id=map_id if re.fullmatch(r'[A-Za-z0-9_-]{3,100}',map_id) and map_id!='DEMO_MAP_ID' else ''
+        self.js_map_enabled=bool(store and self.js_map_id and self.js_map_key and self.js_map_key not in (self.google_eta.routes_key,self.google_eta.embed_key))
         self.invite_key = store.invite_key if store else secrets.token_bytes(32)
         self.passenger_line=None
         self.contact_profile=None
@@ -1223,6 +1230,13 @@ class Pickup:
         expires=ride.get('expires')
         allow=not ride.get('link_expired',False) and (not expires or self.now()<expires)
         return self.trip_flights(kind,ride['flight'],day,ride.get('dispatch_time',''),allow=allow,airport=airport)
+
+    def map_config(self, now):
+        if not self.js_map_enabled:return None
+        try:
+            if not self.store.reserve_google_map(now):return None
+        except Exception:return None
+        return {'key':self.js_map_key,'map_id':self.js_map_id}
 
     def eta_target(self, ride, now):
         if not self.google_eta.enabled or not arrival_eta_ready(ride,now):return ''
@@ -1393,7 +1407,12 @@ class Pickup:
             return 200, {'service':'easy-pickup','ready':True}, None
         if path in STATIC and method == 'GET':
             file, mime = STATIC[path]
-            return 200, (ROOT/file).read_bytes(), mime
+            body=(ROOT/file).read_bytes()
+            if path=='/google-marker-map.html':
+                nonce=secrets.token_urlsafe(24)
+                env['ep.map_nonce']=nonce
+                body=body.replace(b'__EP_MAP_NONCE__',nonce.encode('ascii'))
+            return 200, body, mime
         unauthorized = {'error':'密碼不正確'}
         notfound = {'error':'連結目前無法使用'}
         key = env.get('HTTP_AUTHORIZATION','').removeprefix('Bearer ') if env.get('HTTP_AUTHORIZATION','').startswith('Bearer ') else ''
@@ -1405,7 +1424,7 @@ class Pickup:
                 if not hashed:return 404,notfound,None
                 contact=self.contact_for_invite(hashed,now)
                 return (200,contact,None) if contact is not None else (404,notfound,None)
-        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/eta','GET'),('/api/passenger/vehicle-photo','GET'),('/api/passenger/chat','GET'),('/api/passenger/chat','POST'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST'),('/api/passenger/opened','POST'),('/api/passenger/seen','POST')):
+        if (path,method) in (('/api/passenger','GET'),('/api/passenger/state','GET'),('/api/passenger/eta','GET'),('/api/passenger/map-config','POST'),('/api/passenger/vehicle-photo','GET'),('/api/passenger/chat','GET'),('/api/passenger/chat','POST'),('/api/passenger/claim','POST'),('/api/passenger/point','POST'),('/api/passenger/meeting','POST'),('/api/passenger/progress','POST'),('/api/passenger/opened','POST'),('/api/passenger/seen','POST')):
             if not INVITE_TOKEN.fullmatch(key):
                 return 404, notfound, None
             with self.lock:
@@ -1452,6 +1471,11 @@ class Pickup:
                     if path == '/api/passenger/state' and ride['viewer']:
                         return 401, {'code':'browser_bound','error':'請用原本的瀏覽器開啟，或聯絡司機。'},None
                     return 401, {'error':'請先按「查看行程」'},None
+                if path == '/api/passenger/map-config':
+                    status,_=self.body(env)
+                    if status!=200:return status,{'config':None},None
+                    allowed=bool(ride.get('active') and ride.get('map_allowed') and (ride.get('latest') or ride.get('last_location')))
+                    return 200,{'config':self.map_config(now) if allowed else None},None
                 if path == '/api/passenger/vehicle-photo':
                     return 200, vehicle_photo_payload(ride), None
                 if path == '/api/passenger/chat':
@@ -1554,7 +1578,7 @@ class Pickup:
                 return 200, {'day':ride['day'], 'flight':ride['flight'], 'kind':ride['kind'],
                              'sharing':ride['active'], 'location':point if fresh else None,
                              'last_location':point if not fresh else None,'chat_unread':chat_unread(ride,'passenger'),
-                             'map_allowed':bool(point and ride.get('map_allowed')),
+                             'map_allowed':bool(point and ride.get('map_allowed')),'google_marker_map':bool(self.js_map_enabled and point and ride.get('map_allowed')),
                              'flight_status':flight, 'airport_url':AIRPORT, 'vehicle':ride.get('vehicle',{}),
                              'line':(self.passenger_line if self.passenger_line is not None else ride.get('line','')) if path=='/api/passenger/state' else '',
                              'photo_version':visible_photo_version(ride), 'passenger_seen':ride.get('passenger_seen',{}),
@@ -2027,6 +2051,15 @@ class Pickup:
                 if now>=ride['expires']: return 409, {'code':'chat_closed','error':'行程已到期，對話已關閉。'},None
                 if ride['day']!=now.date().isoformat(): return 409, {'code':'chat_closed','error':'行程當天才開放對話。'},None
                 return ride_chat(ride,'driver',method,now,data if method=='POST' else None)
+        gm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/map-config',path)
+        if gm and method=='POST':
+            if not signed_in:return 401,unauthorized,None
+            with self.lock:
+                self.cleanup(now)
+                ride=self.rides.get(gm.group(1))
+                point=(ride.get('passenger_point') or ride.get('passenger_last_point')) if ride else None
+                allowed=bool(ride and ride['day']==now.date().isoformat() and now<ride['expires'] and point and point.get('map_allowed'))
+                return 200,{'config':self.map_config(now) if allowed else None},None
         pm = re.fullmatch(r'/api/driver/rides/([A-Za-z0-9_-]{16})/passenger-point',path)
         if pm and method == 'GET':
             with self.lock:
@@ -2043,7 +2076,7 @@ class Pickup:
                 fresh=ride['latest'] if ride.get('active') and ride.get('map_allowed') else None
                 remote_ttl=max(0,int((45-(now-fresh['received']).total_seconds())*1000)) if fresh and signed_in and owner and owner!=ticket else 0
                 return 200, {'driver_sharing':bool(ride['active']),'remote_location_ttl_ms':remote_ttl,
-                             'page_online':online,'map_viewing':map_viewing,'chat_open':ride['day']==now.date().isoformat() and now<ride['expires'],
+                             'page_online':online,'map_viewing':map_viewing,'google_marker_map':bool(self.js_map_enabled and signed_in and ride['day']==now.date().isoformat() and now<ride['expires'] and (point or last) and (point or last).get('map_allowed')),'chat_open':ride['day']==now.date().isoformat() and now<ride['expires'],
                              'chat_unread':chat_unread(ride,'driver'),'point':dict(point,received=point['received'].isoformat(),
                                      ttl_ms=max(0,int((120-(now-point['received']).total_seconds())*1000))) if point else None,
                              'last_point':dict(last,received=last['received'].isoformat(),ttl_ms=0,navigation_allowed=False) if last else None,'meeting':ride.get('meeting'), 'progress':ride.get('progress'),
@@ -2188,6 +2221,12 @@ class Pickup:
         body = value if mime else json.dumps(value,ensure_ascii=False,allow_nan=False).encode()
         content_type=mime if mime and mime.startswith('image/') else (mime or 'application/json')+'; charset=utf-8'
         headers=HEADERS+[('Content-Type',content_type),('Content-Length',str(len(body)))]
+        if status==200 and env.get('PATH_INFO')=='/google-marker-map.html':
+            # Only this isolated, sandboxed document may contact the Maps JS SDK.
+            # Parent application CSP remains strict for all scripts/connects.
+            nonce=env['ep.map_nonce']
+            map_csp=f"default-src 'none'; script-src 'nonce-{nonce}' 'strict-dynamic' https://maps.googleapis.com https://maps.gstatic.com 'unsafe-eval' blob:; style-src 'nonce-{nonce}' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com; connect-src https://*.googleapis.com https://*.gstatic.com https://*.google.com data: blob:; frame-src https://*.google.com; worker-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; sandbox allow-scripts"
+            headers=[(n, map_csp if n=='Content-Security-Policy' else 'SAMEORIGIN' if n=='X-Frame-Options' else 'strict-origin' if n=='Referrer-Policy' else v) for n,v in headers]
         # Safari may honor the document policy over the Google iframe policy.
         # Only the passenger HTML shell sends its origin, never the invite or path.
         if status==200 and mime=='text/html' and env.get('PATH_INFO') in ('/p','/p/'):

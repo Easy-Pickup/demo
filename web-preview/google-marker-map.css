@@ -1,0 +1,1 @@
+html,body,#map{margin:0;width:100%;height:100%;overflow:hidden;background:#e8efed}.ep-map-marker{width:38px;height:38px;border:2px solid white;box-shadow:0 2px 5px #183f4870;background:#075d59;border-radius:50%;display:grid;place-items:center}.ep-map-marker svg{width:26px;height:26px;color:white}.ep-map-marker.person{background:#245a91}

@@ -171,6 +171,68 @@ function osmUrl({lat,lon},closer=false) {
   });
   return url.href;
 }
+// Isolated Maps JS iframe. One map instance per visible sharing session;
+// subsequent points are messages, never a new map load.
+async function requestMarkerConfig(path,key){
+  const ctl=new AbortController();const timeout=setTimeout(()=>ctl.abort(),8000);
+  try{
+    const headers={'Content-Type':'application/json'};
+    if(key)headers.Authorization='Bearer '+key;
+    const reply=await fetch(path,{method:'POST',headers,body:'{}',credentials:'same-origin',cache:'no-store',redirect:'error',signal:ctl.signal});
+    return reply.ok?await reply.json():null;
+  }catch{return null;}finally{clearTimeout(timeout);}
+}
+function createMarkerMap(frame,kind,changed){
+  let mode='',seq=0,busy=false,failed=false,ready=false,drawn=false,config=null,point=null,last='',timer=null;
+  const originalSandbox=frame.getAttribute('sandbox');
+  const clear=()=>{
+    seq++;busy=false;ready=false;drawn=false;config=null;point=null;last='';clearTimeout(timer);
+    if(mode==='dynamic'){
+      frame.contentWindow?.postMessage({type:'ep-map-clear'},'*');
+      frame.removeAttribute('src');frame.setAttribute('sandbox',originalSandbox);
+    }
+    mode='';
+  };
+  const send=()=>{
+    if(!ready||!point||mode!=='dynamic')return;
+    const coord=point.lat+','+point.lon;
+    if(last===coord)return;
+    last=coord;frame.contentWindow?.postMessage({type:'ep-map-point',point,config:{...config,kind}},'*');
+  };
+  addEventListener('message',e=>{
+    if(e.source!==frame.contentWindow||e.origin!=='null'||mode!=='dynamic')return;
+    if(e.data?.type==='ep-map-ready'){ready=true;send();}
+    else if(e.data?.type==='ep-map-drawn'){drawn=true;clearTimeout(timer);changed();}
+    else if(e.data?.type==='ep-map-error'){failed=true;clear();changed();}
+  });
+  function paint(url,google,p,enabled,request){
+    if(!url||!p){
+      clear();frame.hidden=true;frame.removeAttribute('src');return false;
+    }
+    frame.hidden=false;point={lat:p.lat,lon:p.lon};
+    if(mode==='dynamic'){
+      if(!enabled){clear();point={lat:p.lat,lon:p.lon};}
+      else {send();return true;}
+    }
+    mode='fallback';frame.referrerPolicy=google?'strict-origin-when-cross-origin':'no-referrer';
+    if(frame.getAttribute('src')!==url)frame.src=url;
+    if(enabled&&!failed&&!busy){
+      busy=true;const epoch=++seq;
+      Promise.resolve().then(request).then(result=>{
+        if(epoch!==seq||!point||mode!=='fallback')return;
+        busy=false;
+        if(!result?.config){failed=true;return;}
+        config=result.config;mode='dynamic';ready=false;drawn=false;last='';
+        frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='strict-origin';
+        frame.src='/google-marker-map.html';
+        timer=setTimeout(()=>{if(mode==='dynamic'&&!drawn){failed=true;clear();changed();}},14000);
+        changed();
+      }).catch(()=>{if(epoch===seq){failed=true;busy=false;}});
+    }
+    return Boolean(google);
+  }
+  return {paint,clear};
+}
 function passengerUrl(invite, origin, waitPage) {
   if(!/^[A-Za-z0-9_-]{43}$/.test(invite))return '';
   // A 132-bit HMAC alias, resolved to the same canonical invite by the server.
@@ -954,7 +1016,8 @@ if (document.body.dataset.role === 'passenger') {
       passengerPhotoReady=true;paintCarIdentity();
     }catch{if(request===passengerPhotoRequest)passengerPhotoVersion='';}
   }
-  let point=null, driverMapUntil=0, driverMapDay='', lastTripDay='', expiryTimer=null, isDeparture=false;
+  let point=null, driverMapUntil=0, driverMapDay='', lastTripDay='', expiryTimer=null, isDeparture=false, markerMapEnabled=false;
+  const markerMap=createMarkerMap($('mapframe'),'car',()=>paintMap());
   let eta=null, etaTarget='', etaNext=0, etaBusy=false, etaEpoch=0, etaTimer=null, etaCountdownTimer=null, etaSuspendedPoint=null;
   function clearETA(){
     etaEpoch++;eta=null;etaTarget='';etaSuspendedPoint=null;clearTimeout(etaTimer);clearTimeout(etaCountdownTimer);
@@ -1089,12 +1152,8 @@ if (document.body.dataset.role === 'passenger') {
   function paintMap() {
     const google=paintETA();
     const url=google||(!document.hidden&&!document.prerendering&&point?osmUrl(point,true):null);
-    const frame=$('mapframe');
-    // Google route content is shown with Google Maps only; never with OSM.
-    frame.referrerPolicy=google?'strict-origin-when-cross-origin':'no-referrer';
-    frame.hidden=!url;$('driver-map-last').hidden=!url||Date.now()<driverMapUntil;paintDriverMapGuide(url,google);
-    if(!url)frame.removeAttribute('src');
-    else if(frame.getAttribute('src')!==url)frame.src=url;
+    const displayedGoogle=markerMap.paint(url,google,point,markerMapEnabled,()=>requestMarkerConfig('/api/passenger/map-config',key));
+    $('driver-map-last').hidden=!url||Date.now()<driverMapUntil;paintDriverMapGuide(url,displayedGoogle);
     driverPanel();
   }
   let seenMeeting=null, meetingCurrent=null, reportBusy=false, reportEpoch=0, meetingPickerOpen=false;
@@ -1325,7 +1384,7 @@ if (document.body.dataset.role === 'passenger') {
       if(!reportBusy&&requestedEpoch===reportEpoch)paintRideReports(d);
       const displayLocation=d.location||d.last_location;
       if(d.map_allowed && displayLocation && osmUrl(displayLocation)){
-        point=displayLocation;driverMapDay=d.day||'';
+        markerMapEnabled=d.google_marker_map===true;point=displayLocation;driverMapDay=d.day||'';
         clearTimeout(expiryTimer);
         const ttl=d.location?Math.max(0,Math.min(d.location.ttl_ms,45000)):0;
         driverMapUntil=ttl?Date.now()+ttl:0;
@@ -2021,27 +2080,27 @@ if (document.body.dataset.role === 'passenger') {
     }));
     options.hidden=!parsed.rows.length;
   }
-  let riderTimer=null, riderRevision=0, riderUrl=null, riderMapUntil=0, riderMapTimer=null, remoteSharingTimer=null;
+  let riderTimer=null, riderRevision=0, riderUrl=null, riderMapUntil=0, riderMapTimer=null, remoteSharingTimer=null, riderMapPoint=null, riderMarkerEnabled=false;
+  const riderMarkerMap=createMarkerMap($('rider-frame'),'person',()=>paintRiderMap());
   function paintRiderMap() {
     const active=riderUrl&&!document.hidden&&!document.prerendering&&!$('manage').hidden;
     const frame=$('rider-frame');
-    frame.hidden=!active;
     frame.title=active&&Date.now()>=riderMapUntil?'乘客最後分享的位置':'乘客回傳位置地圖';
-    if(!active)frame.removeAttribute('src');
-    else if(frame.getAttribute('src')!==riderUrl)frame.src=riderUrl;
+    riderMarkerMap.paint(active?riderUrl:null,false,riderMapPoint,riderMarkerEnabled,
+      ()=>requestMarkerConfig('/api/driver/rides/'+current.id+'/map-config',null));
   }
   function clearRiderNav(){
     const nav=$('rider-nav');nav.hidden=true;nav.removeAttribute('href');
   }
   function resetRiderMap(){
-    clearTimeout(riderMapTimer);riderMapTimer=null;riderMapUntil=0;riderUrl=null;
+    clearTimeout(riderMapTimer);riderMapTimer=null;riderMapUntil=0;riderUrl=null;riderMapPoint=null;riderMarkerEnabled=false;
     paintRiderMap();clearRiderNav();
   }
-  function paintRiderLocation(point){
+  function paintRiderLocation(point,enabled=false){
     const url=point?.map_allowed?osmUrl(point):null;
     if(!url){resetRiderMap();return;}
     const age=Math.max(0,Math.min(120000,point.ttl_ms||0));
-    riderUrl=url;riderMapUntil=age?Date.now()+age:0;
+    riderUrl=url;riderMapPoint=point;riderMarkerEnabled=enabled;riderMapUntil=age?Date.now()+age:0;
     clearTimeout(riderMapTimer);
     if(age)riderMapTimer=setTimeout(markRiderLocationStale,age);
     paintRiderMap();
@@ -2114,7 +2173,7 @@ if (document.body.dataset.role === 'passenger') {
       if(typeof status.driver_sharing==='boolean'&&watch===null&&!gpsStarting&&!gpsStopping)current.active=status.driver_sharing;
       setRemoteSharing(current,status.remote_location_ttl_ms);
       const pillar=current.kind==='arrival'&&status.passenger_status_kind!=='progress'&&meeting?.number?locationNumberLabel(meeting.number):'';
-      paintRiderProgress(pillar?null:progress);paintRiderLocation(point);
+      paintRiderProgress(pillar?null:progress);paintRiderLocation(point,status.google_marker_map===true);
       paintRiderPresence(current,status);
       if(status.chat_open===false)driverChat.configure('',null,id);
       else if(!$('manage').hidden){

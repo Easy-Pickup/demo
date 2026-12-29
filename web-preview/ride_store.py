@@ -110,11 +110,18 @@ class RideStore:
                        (key,json.dumps(value,ensure_ascii=False)))
 
     def reserve_google_route(self, now, daily_limit=100, monthly_limit=3100):
+        return self._reserve_google_usage(now, daily_limit, monthly_limit, '')
+
+    def reserve_google_map(self, now, daily_limit=150, monthly_limit=4500):
+        # Separate counters; nothing about the ride or location is stored.
+        return self._reserve_google_usage(now, daily_limit, monthly_limit, 'map:')
+
+    def _reserve_google_usage(self, now, daily_limit, monthly_limit, prefix):
         # Atomic across concurrent requests and independent processes (including restart).
         # Monthly row first gives a consistent lock order; both counters roll back on failure.
         class LimitReached(Exception):pass
         m=self.mark
-        buckets=(('month:'+now.strftime('%Y-%m'),monthly_limit),('day:'+now.date().isoformat(),daily_limit))
+        buckets=((prefix+'month:'+now.strftime('%Y-%m'),monthly_limit),(prefix+'day:'+now.date().isoformat(),daily_limit))
         try:
             with self.db() as db:
                 for bucket,limit in buckets:

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.15.41"><script type="module" src="/ui.js?v=0.15.41"></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Easy Pickup｜司機</title><link rel="stylesheet" href="/style.css?v=0.15.44"><script type="module" src="/ui.js?v=0.15.44"></script></head>
 <body data-role="driver"><main>
 
 <form id="login" class="card" method="post" hidden>
@@ -122,7 +122,7 @@
   <section id="business-stop-row" class="entry-section" hidden><strong>停靠地點</strong><p id="business-stop-address"></p><a id="business-stop-nav" class="button" target="_blank" rel="noopener noreferrer">預覽停靠路線</a></section>
   <section id="business-dropoff-row" class="entry-section" hidden><strong id="business-dropoff-label">下車地點</strong><p id="business-dropoff-address"></p><a id="business-dropoff-nav" class="button" target="_blank" rel="noopener noreferrer">預覽下車路線</a></section>
 </div>
-<details id="driver-location"><summary>我的位置</summary><div class="actions"><button id="start">開始分享</button><button id="pause" class="quiet" hidden>關閉位置分享</button></div>
+<details id="driver-location"><summary>我的位置</summary><p class="location-map-disclosure">分享位置後，乘客可在 Google Maps 等地圖服務 查看座標；關閉分享會撤回位置。</p><div class="actions"><button id="start">開始分享</button><button id="pause" class="quiet" hidden>關閉位置分享</button></div>
 </details>
 <details id="designated-edit" class="entry-section"><summary id="designated-summary">指定接送時間</summary><form id="designated-form"><label for="designated-value">指定接送時間（無指定留空）</label><div class="recipient-row"><input id="designated-value" type="time"><button id="designated-save" type="submit" class="quiet">儲存</button></div><p id="designated-status" role="status"></p></form></details>
 <details id="signature-edit" class="entry-section"><summary id="signature-summary">需簽單</summary><form id="signature-form"><fieldset><legend>簽單</legend><label><input type="radio" name="signature-edit" value="1" checked> 需簽單</label><label><input type="radio" name="signature-edit" value="0"> 免簽單</label></fieldset><button id="signature-save" type="submit" class="quiet">儲存</button><p id="signature-status" role="status"></p></form></details>
