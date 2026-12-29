@@ -52,7 +52,7 @@ const extract=code.slice(code.indexOf('function createMarkerMap('),code.indexOf(
   vm.runInNewContext(childCode,c);
   const message=(point,source=parent,origin='https://example.test')=>listeners[0]({source,origin,data:{type:'ep-map-point',point,config:{key:'test-public-js-key-00000000000',map_id:'test-map-id',kind}}});
   message(p,{},'https://example.test');assert.equal(mapCalls.length,0);
-  message(p);await tick();assert.equal(mapCalls.length,1);assert.equal(markerCalls.length,1);assert.equal(markerCalls[0].content.className.endsWith(' person'),kind==='person');
+  message(p);await tick();assert.equal(mapCalls.length,1);assert.equal(markerCalls.length,1);assert.equal(markerCalls[0].content.className.endsWith(' person'),kind==='person');assert(markerCalls[0].content.children[0].attrs.src.startsWith('data:image/png;base64,'));assert.equal(markerCalls[0].content.children[0].attrs['aria-hidden'],'true');
   message({lat:25.1,lon:121.1});await tick();assert.equal(mapCalls.length,1);assert.equal(markerCalls.length,1);
   assert.equal(sent.at(-1).msg.type,'ep-map-drawn');
  }
