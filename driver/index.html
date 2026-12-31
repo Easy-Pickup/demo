@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://easy-pickup-preview.onrender.com; base-uri 'none'; form-action 'none'">
+<title>Easy Pickup｜司機登入</title>
+<link rel="stylesheet" href="../pickup-status.css?v=0.15.18">
+</head>
+<body class="pickup-status-page"><main class="pickup-status-main">
+<section id="wait-card" class="pickup-status-card" data-state="loading" aria-labelledby="headline">
+<div class="pickup-status-brand">Easy Pickup</div>
+<div class="pickup-status-top"><span id="marker" class="pickup-status-marker" aria-hidden="true">…</span><div class="pickup-status-title">
+<p id="label" class="pickup-status-label">司機入口</p>
+<h1 id="headline">正在開啟司機登入…</h1></div></div>
+<p id="status" class="pickup-status-copy" role="status" aria-live="polite">請稍候，服務就緒後將自動進入登入頁。</p>
+<button id="retry" type="button" class="pickup-status-button secondary" hidden>再試一次</button>
+<noscript><p class="pickup-status-note">請開啟 JavaScript，才能檢查服務是否就緒。</p></noscript>
+</section></main>
+<script src="../driver-wait.js?v=1" defer></script>
+</body></html>
