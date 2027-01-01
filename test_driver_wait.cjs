@@ -1,9 +1,13 @@
 const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
 const source=fs.readFileSync('driver-wait.js','utf8');
 const html=fs.readFileSync('driver/index.html','utf8');
-assert.match(html,/driver-wait\.js\?v=1/);
+assert.match(html,/driver-wait\.js\?v=2/);
 assert.match(html,/connect-src https:\/\/easy-pickup-preview\.onrender\.com/);
 assert.match(html,/name="referrer" content="no-referrer"/);
+assert.match(html, /class="pickup-status-marker pickup-driver-vehicle" aria-hidden="true"><svg viewBox="-6 -5 674 263"/);
+assert.doesNotMatch(source, /marker\.textContent/);
+const css=fs.readFileSync('pickup-status.css','utf8');
+assert.match(css,/\.pickup-status-card\[data-state\] \.pickup-driver-vehicle\{[^}]*background:transparent;[^}]*border-radius:0/);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function simulate(states) {
   let elapsed=0;

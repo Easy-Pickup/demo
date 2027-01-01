@@ -2,7 +2,6 @@
   'use strict';
   const backend = 'https://easy-pickup-preview.onrender.com';
   const card = document.getElementById('wait-card');
-  const marker = document.getElementById('marker');
   const headline = document.getElementById('headline');
   const status = document.getElementById('status');
   const retry = document.getElementById('retry');
@@ -12,7 +11,6 @@
     if (waiting) return;
     waiting = true;
     card.dataset.state = 'loading';
-    marker.textContent = '…';
     headline.textContent = '正在開啟司機登入…';
     status.textContent = '請稍候，服務就緒後將自動進入登入頁。';
     retry.hidden = true;
@@ -39,7 +37,6 @@
         if (Date.now() < deadline) await pause(3500);
       } while (Date.now() < deadline);
       card.dataset.state = 'network';
-      marker.textContent = '!';
       headline.textContent = '暫時無法連線';
       status.textContent = '服務尚未回應，請稍後再試。';
       retry.hidden = false;

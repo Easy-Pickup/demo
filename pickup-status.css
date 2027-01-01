@@ -33,3 +33,8 @@
 .pickup-status-card[data-state=invalid] .pickup-status-marker,.pickup-status-card[data-state=bound] .pickup-status-marker,.pickup-status-card[data-state=missing] .pickup-status-marker{background:#f8eedc;color:#976120}
 .pickup-status-card[data-state=network] .pickup-status-marker,.pickup-status-card[data-state=update_error] .pickup-status-marker{background:#f8eedc;color:#976120}
 @media(max-width:370px){.pickup-status-main{padding:14px 10px 30px}.pickup-status-card{padding:17px 14px}.pickup-status-top{gap:9px}.pickup-status-marker{flex-basis:35px;height:35px}}
+
+/* Driver entrance: exact Corolla Cross vector from the published EP journey, no icon tile. */
+.pickup-status-card[data-state] .pickup-driver-vehicle{flex:0 0 76px;width:76px;height:40px;display:grid;place-items:center;background:transparent;border:0;border-radius:0;box-shadow:none}
+.pickup-driver-vehicle svg{display:block;width:100%;height:auto;max-height:100%;overflow:visible}
+@media(max-width:370px){.pickup-status-card[data-state] .pickup-driver-vehicle{flex-basis:62px;width:62px;height:35px}}
